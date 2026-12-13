@@ -4,7 +4,7 @@ import { Host } from "../src/lib/sim/devices/host";
 import { Router } from "../src/lib/sim/devices/router";
 import { SwitchL2 } from "../src/lib/sim/devices/switch";
 import { SwitchL3 } from "../src/lib/sim/devices/switch3";
-import { LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF } from "../src/lib/sim/labs";
+import { LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE } from "../src/lib/sim/labs";
 import {
   LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL,
 } from "../src/lib/sim/labs";
@@ -536,6 +536,228 @@ console.log("=== Тест 15: ДЦ spine-leaf (полная сходимость
   // findPath: LF-1 → сервер стойки B
   const path = e.findPath("lf-1", "172.16.22.10");
   ok(path.complete && path.hops.some((h) => h.hostname === "SP-1" || h.hostname === "SP-2"), "findPath ведёт через спайн", JSON.stringify(path.hops.map((h) => h.hostname)));
+}
+
+
+/* ================================================================
+   Ревизия 4.0: кабели, разъёмы, питание, ОС, Proxmox, файрвол
+   ================================================================ */
+
+console.log("=== Тест 16: Кабели и разъёмы ===");
+{
+  const e = new Engine(deepClone(LAB_HOME));
+  // RJ45-кабель в RJ45-порт — ок
+  const r1 = e.addLink("r-1", "Gi0/2", "sw-1", "Gi0/3", "utp-cat5e", 4);
+  ok(r1.ok, "RJ45→RJ45 подключается");
+  // SFP-кабель в RJ45 — запрещено
+  const r2 = e.addLink("r-1", "Gi0/3", "sw-1", "Gi0/4", "smf-lc", 4);
+  ok(!r2.ok && (r2.reason || "").includes("Разъём"), "оптика в RJ45 не встанет", r2.reason);
+  // DAC в RJ45 — запрещено
+  const r3 = e.addLink("r-1", "Gi0/3", "sw-1", "Gi0/4", "dac-sfp", 2);
+  ok(!r3.ok, "DAC в RJ45 не встанет");
+  // превышение длины UTP
+  const r4 = e.addLink("r-1", "Gi0/3", "sw-1", "Gi0/4", "utp-cat5e", 150);
+  ok(!r4.ok && (r4.reason || "").includes("максимум"), "UTP длиннее 100 м отклоняется", r4.reason);
+  // консольный: usba → console
+  const rc = e.addLink("pc-vasya", "ttyUSB0", "r-1", "Con0/0", "console", 2);
+  ok(rc.ok, "консольный кабель usb→console подключается", rc.reason);
+  ok(e.consolePeerOf("pc-vasya") === "r-1", "consolePeerOf находит роутер");
+  // согласование скорости: Cat5 (100 Мбит/с) в 1G-порты
+  const r5 = e.addLink("sw-1", "Gi0/5", "r-1", "Gi0/3", "utp-cat5", 3);
+  ok(r5.ok, "Cat5 подключается");
+  const info = e.linkInfoOf("sw-1", "Gi0/5");
+  ok(info?.speedMbps === 100, "скорость согласована по кабелю (100 Мбит/с)", String(info?.speedMbps));
+}
+
+console.log("=== Тест 17: Питание и выключенное устройство ===");
+{
+  const e = new Engine(deepClone(LAB_HOME));
+  const pc = e.nodes.get("pc-vasya") as Host;
+  pc.setPower(false);
+  e.fastForward(100);
+  ok(!pc.powered, "питание отключено");
+  ok(!pc.mainPort?.operUp, "порт опустился при выключении");
+  const out = pc.cliExec("ip addr show").join("\n");
+  ok(out.includes("питание отключено"), "CLI мёртв без питания");
+  pc.setPower(true);
+  e.fastForward(100);
+  ok(pc.powered, "питание включено обратно");
+  ok(pc.os.state === "ready", "ОС на месте после перезагрузки");
+}
+
+console.log("=== Тест 18: Установка ОС (UEFI → готово) ===");
+{
+  const doc = deepClone(LAB_HOME);
+  const bare = {
+    id: "pc-bare", type: "pc", os: "none", label: "PC-bare",
+    position: { x: 60, y: 60 },
+    config: { hostname: "pc-bare", interfaces: [{ name: "eth0", up: true }], os: { kind: "linux", state: "none", distro: "—" } },
+  };
+  doc.nodes.push(bare as any);
+  doc.links.push({ id: "lb", from: "pc-bare:eth0", to: "sw-1:Gi0/6", type: "copper", cable: "utp-cat5e", length: 3 } as any);
+  const e = new Engine(doc);
+  const bareDev = e.nodes.get("pc-bare") as Host;
+  ok(bareDev.os.state === "none", "устройство без ОС");
+  const banner = bareDev.cliExec("help").join("\n");
+  ok(banner.includes("UEFI") || banner.includes("ОС не установлена"), "баннер UEFI вместо CLI");
+  e.installOs("pc-bare", "Debian 12");
+  ok(bareDev.os.state === "installing", "установка началась");
+  e.fastForward(8000);
+  ok(bareDev.os.state === "ready", "установка завершилась");
+  ok(bareDev.os.distro === "Debian 12", "дистрибутив записан");
+  const sh = bareDev.cliExec("hostname").join("");
+  ok(sh.includes("pc-bare"), "оболочка жива после установки");
+  bareDev.cliExec("ip addr add 192.168.1.77/24 dev eth0");
+  e.fastForward(50);
+  const p = pingViaCli(e, "pc-bare", "192.168.1.1");
+  ok(p.includes("2 received"), "ping после установки ОС");
+}
+
+console.log("=== Тест 19: Windows CLI ===");
+{
+  const doc = deepClone(LAB_HOME);
+  const wpc = {
+    id: "pc-win", type: "pc", os: "none", label: "PC-win",
+    position: { x: 60, y: 400 },
+    config: {
+      hostname: "pc-win", interfaces: [{ name: "eth0", ip: "192.168.1.60", prefix: 24, gateway: "192.168.1.1", up: true }],
+      os: { kind: "windows", state: "ready", distro: "Windows 11" },
+    },
+  };
+  doc.nodes.push(wpc as any);
+  doc.links.push({ id: "lw", from: "pc-win:eth0", to: "sw-1:Gi0/7", type: "copper", cable: "utp-cat5e", length: 5 } as any);
+  const e = new Engine(doc);
+  const w = e.nodes.get("pc-win") as Host;
+  ok(w.cliPrompt().startsWith("C:\\Users"), "prompt cmd.exe", w.cliPrompt());
+  const ipc = w.cliExec("ipconfig /all").join("\n");
+  ok(ipc.includes("192.168.1.60"), "ipconfig показывает адрес");
+  ok(ipc.includes("255.255.255.0"), "ipconfig показывает маску");
+  const ver = w.cliExec("ver").join("\n");
+  ok(ver.includes("Microsoft Windows"), "ver");
+  const pf = w.cliExec("ping -n 2 192.168.1.1");
+  e.fastForward(30000, () => w.lastPingStats != null);
+  const pfOut = collectOutput(e);
+  ok(pfOut.includes("Ответ от") || pfOut.includes("64 bytes"), "ping в cmd-стиле");
+  const bad = w.cliExec("lolka").join("\n");
+  ok(bad.includes("не является внутренней или внешней командой"), "ошибка cmd на русском");
+}
+
+console.log("=== Тест 20: Файрвол (зоны, ACL) ===");
+{
+  const doc = deepClone(LAB_HOME);
+  doc.nodes = doc.nodes.filter((n) => n.id !== "r-1");
+  doc.links = doc.links.filter((l) => !l.id.startsWith("l2") && !l.id.startsWith("l3"));
+  const fw = {
+    id: "fw-1", type: "firewall", os: "cisco-ios-15", label: "FW-1",
+    position: { x: 600, y: 190 },
+    config: {
+      hostname: "FW-1",
+      interfaces: [
+        { name: "Gi0/0", ip: "8.8.8.1", prefix: 24, up: true, description: "WAN" },
+        { name: "Gi0/1", ip: "192.168.1.1", prefix: 24, up: true, description: "LAN" },
+      ],
+      routes: [],
+    },
+  };
+  doc.nodes.push(fw as any);
+  doc.links.push({ id: "lf1", from: "sw-1:Gi0/2", to: "fw-1:Gi0/1", type: "copper", cable: "utp-cat5e", length: 3 } as any);
+  doc.links.push({ id: "lf2", from: "fw-1:Gi0/0", to: "srv-inet:eth0", type: "copper", cable: "utp-cat6a", length: 5 } as any);
+  const e = new Engine(doc);
+  const pc = e.nodes.get("pc-vasya") as Host;
+  const f = e.nodes.get("fw-1") as any;
+  ok(f.zoneOf(f.port("Gi0/0")) === "WAN", "зона WAN");
+  ok(f.zoneOf(f.port("Gi0/1")) === "LAN", "зона LAN");
+  f.cliExec("enable");
+  f.cliExec("configure terminal");
+  f.cliExec("access-list 100 permit ip any any");
+  f.cliExec("interface Gi0/1");
+  f.cliExec("ip access-group 100 in");
+  f.cliExec("exit");
+  e.fastForward(50);
+  pc.cliExec("ip addr add 192.168.1.10/24 dev eth0");
+  pc.cliExec("ip route add default via 192.168.1.1");
+  const p = pingViaCli(e, "pc-vasya", "8.8.8.8");
+  ok(p.includes("2 received"), "трафик через файрвол с permit-ACL");
+}
+
+console.log("=== Тест 21: Proxmox VE (бридж, ВМ, CT, CLI) ===");
+{
+  const e = new Engine(deepClone(LAB_PROXMOX_OFFICE));
+  const pve = e.nodes.get("pve-1") as any;
+  ok(e.nodes.has("pve-1-v100"), "гость ВМ 100 материализован");
+  ok(e.nodes.has("pve-1-v101"), "гость CT 101 материализован");
+  ok(!!pve.port("tap100i0"), "tap-порт ВМ на бридже");
+  const vmbr = pve.port("vmbr0");
+  ok((vmbr as any).ip === "10.10.0.5", "mgmt-адрес на vmbr0");
+
+  // CLI PVE
+  const qml = pve.cliExec("qm list").join("\n");
+  ok(qml.includes("100") && qml.includes("web-app"), "qm list показывает ВМ");
+  const pvesm = pve.cliExec("pvesm status").join("\n");
+  ok(pvesm.includes("local-lvm"), "pvesm status");
+  ok(pve.cliExec("pveversion").join("").includes("pve-manager"), "pveversion");
+
+  // запуск гостя через CLI
+  pve.cliExec("qm start 100");
+  pve.cliExec("pct start 101");
+  e.fastForward(200);
+  const vm = e.nodes.get("pve-1-v100") as Host;
+  const ct = e.nodes.get("pve-1-v101") as Host;
+  ok(vm.powered, "ВМ запущена (питание)");
+  ok(ct.powered, "CT запущен");
+  ok(!!vm.mainPort?.operUp, "eth0 ВМ поднят через tap");
+
+  // ВМ отвечает по сети: ping снаружи? У ВМ шлюз 10.10.10.1 — есть сеть
+  vm.cliExec("ip addr add 10.10.10.20/24 dev eth0");
+  vm.cliExec("ip route add default via 10.10.10.1");
+  ct.cliExec("ip addr add 10.10.10.30/24 dev eth0");
+  ct.cliExec("ip route add default via 10.10.10.1");
+  e.fastForward(200);
+  const p1 = pingViaCli(e, "pve-1-v100", "10.10.10.30");
+  ok(p1.includes("2 received"), "ping ВМ → CT через vmbr0", p1);
+  const p2 = pingViaCli(e, "pve-1-v101", "10.10.10.20");
+  ok(p2.includes("2 received"), "ping CT → ВМ");
+
+  // HTTP из ВМ (nginx внутри гостя)
+  const http = e.simHttp(vm, "127.0.0.1" as any, "/");
+  void http;
+  // консоль гостя
+  const con = pve.cliExec("qm console 100");
+  ok(pve.remoteCli?.deviceId === "pve-1-v100", "qm console подключает к гостю");
+  const guestOut = pve.cliExec("hostname").join("");
+  ok(guestOut.includes("web-app"), "команды идут в гостя");
+  pve.cliExec("exit");
+  ok(pve.remoteCli === null, "выход из консоли");
+
+  // создание ВМ через CLI
+  const created = pve.cliExec("qm create 102 --name test-vm --cores 2 --memory 1024 --net0 virtio,bridge=vmbr0,tag=1");
+  e.fastForward(100);
+  ok(e.nodes.has("pve-1-v102"), "qm create 102 создаёт ВМ-узел");
+  ok(pve.cliExec("qm list").join("\n").includes("test-vm"), "qm list видит новую ВМ");
+  pve.cliExec("qm destroy 102");
+  e.fastForward(100);
+  ok(!e.nodes.has("pve-1-v102"), "qm destroy удаляет ВМ");
+
+  // миссии лаборатории
+  const m2 = e.runMissions().find((m) => m.id === "pm2")!;
+  ok(m2.allPass, "миссия pm2 (гости запущены) пройдена");
+}
+
+console.log("=== Тест 22: show interfaces status и CDP ===");
+{
+  const e = new Engine(deepClone(LAB_HOME));
+  const sw = e.nodes.get("sw-1") as any;
+  const st = sw.cliExec("show interfaces status").join("\n");
+  ok(st.includes("Gi0/1") && st.includes("RJ45"), "show interfaces status: порты и разъёмы");
+  ok(st.includes("cat5e") || st.includes("cat"), "кабель в статусе");
+  e.fastForward(100);
+  const r = e.nodes.get("r-1") as any;
+  r.cliExec("enable");
+  const cdp = r.cliExec("show cdp neighbors").join("\n");
+  ok(cdp.includes("SW-1"), "CDP видит соседа SW-1");
+  ok(cdp.includes("GigabitEthernet"), "CDP показывает порты");
+  const ver = r.cliExec("show version").join("\n");
+  ok(ver.toLowerCase().includes("ios") || ver.includes("Version"), "show version");
 }
 
 console.log(`\nИтог: ${passed} OK, ${failed} FAIL`);

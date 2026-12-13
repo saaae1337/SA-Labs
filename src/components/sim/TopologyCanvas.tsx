@@ -1,12 +1,13 @@
-/* SA Labs — редактор топологии v2: SVG-канвас в стиле чертежа.
-   Точка-решётка, прямоугольные пластины устройств с угловыми засечками,
-   порты-квадраты, янтарные пакеты, зум/панорамирование, drag-and-drop.
-   Режимы канваса: Логика / Рентген (VLAN, IP, таблицы) / Маршруты (путь L3) / Трафик (загрузка линков). */
+/* SA Labs — редактор топологии v3: SVG-канвас в стиле чертежа.
+   Новое: правый клик — контекстное меню, двойной клик — плавающая панель,
+   прокладка кабеля через выбор конкретного порта и типа кабеля,
+   разные стили линий по типу кабеля, гостевые узлы Proxmox скрыты на канвасе. */
 "use client";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSim, sendRaw } from "@/lib/store";
-import { deviceIcon } from "./icons";
+import { deviceIcon, ConnectorGlyph, CableGlyph } from "./icons";
 import { TopoNodeView, TopoLinkView, fmtClock } from "@/lib/sim/core";
+import { CABLES, cableById, cableShort } from "@/lib/sim/hardware";
 
 const NODE_W = 96, NODE_H = 92;
 
@@ -16,6 +17,7 @@ function linkEndpoints(nodes: TopoNodeView[], link: TopoLinkView): { x1: number;
   const a = nodes.find((n) => n.id === link.fromNode);
   const b = nodes.find((n) => n.id === link.toNode);
   if (!a || !b) return null;
+  if (a.guestOf || b.guestOf) return null;
   return { x1: a.position.x + NODE_W / 2, y1: a.position.y + NODE_H / 2 - 8, x2: b.position.x + NODE_W / 2, y2: b.position.y + NODE_H / 2 - 8 };
 }
 
@@ -30,6 +32,10 @@ const PKT_COLORS: Record<string, string> = {
   "icmp-err": "#E5584E",
 };
 
+const OS_BADGE: Record<string, string> = {
+  linux: "Linux", windows: "Win", proxmox: "PVE", android: "And",
+};
+
 export default function TopologyCanvas() {
   const nodes = useSim((s) => s.nodes);
   const links = useSim((s) => s.links);
@@ -38,16 +44,23 @@ export default function TopologyCanvas() {
   const selectedLinkId = useSim((s) => s.selectedLinkId);
   const linkMode = useSim((s) => s.linkMode);
   const linkFrom = useSim((s) => s.linkFrom);
-  const canvasClickNode = useSim((s) => s.canvasClickNode);
+  const linkFromPort = useSim((s) => s.linkFromPort);
+  const cableId = useSim((s) => s.cableId);
+  const setLinkCable = useSim((s) => s.setLinkCable);
+  const portPick = useSim((s) => s.portPick);
+  const linkPortPick = useSim((s) => s.linkPortPick);
+  const closePortPick = useSim((s) => s.closePortPick);
+  const pickPort = useSim((s) => s.pickPort);
   const selectNode = useSim((s) => s.selectNode);
   const selectLink = useSim((s) => s.selectLink);
   const removeSelected = useSim((s) => s.removeSelected);
   const estClock = useSim((s) => s.estClock);
   const canvasMode = useSim((s) => s.canvasMode);
   const setCanvasMode = useSim((s) => s.setCanvasMode);
+  const openContextMenu = useSim((s) => s.openContextMenu);
+  const openDeviceWindow = useSim((s) => s.openDeviceWindow);
   const pathResult = useSim((s) => s.pathResult);
   const pathFrom = useSim((s) => s.pathFrom);
-  const pathDst = useSim((s) => s.pathDst);
   const pathRunning = useSim((s) => s.pathRunning);
   const buildPath = useSim((s) => s.buildPath);
   const clearPath = useSim((s) => s.clearPath);
@@ -56,18 +69,22 @@ export default function TopologyCanvas() {
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
   const [view, setView] = useState<View>({ x: 40, y: 30, k: 1 });
   const [tick, setTick] = useState(0);
+  const [cableMenuOpen, setCableMenuOpen] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{ id: string; dx: number; dy: number } | null>(null);
   const panRef = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
 
+  /* гости Proxmox не рисуются на канвасе */
+  const visibleNodes = nodes.filter((n) => !n.guestOf);
+
   useEffect(() => {
     setPositions((prev) => {
       const next: Record<string, { x: number; y: number }> = { ...prev };
-      for (const n of nodes) if (!next[n.id]) next[n.id] = { ...n.position };
-      for (const id of Object.keys(next)) if (!nodes.find((n) => n.id === id)) delete next[id];
+      for (const n of visibleNodes) if (!next[n.id]) next[n.id] = { ...n.position };
+      for (const id of Object.keys(next)) if (!visibleNodes.find((n) => n.id === id)) delete next[id];
       return next;
     });
-  }, [nodes]);
+  }, [visibleNodes.map((n) => `${n.id}:${n.position.x},${n.position.y}`).join("|")]);
 
   useEffect(() => {
     let raf = 0;
@@ -92,7 +109,7 @@ export default function TopologyCanvas() {
     if (!rect) return;
     const mx = e.clientX - rect.left, my = e.clientY - rect.top;
     const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-    const k = Math.min(2.2, Math.max(0.35, view.k * factor));
+    const k = Math.min(2.6, Math.max(0.3, view.k * factor));
     setView({
       k,
       x: mx - ((mx - view.x) / view.k) * k,
@@ -102,9 +119,9 @@ export default function TopologyCanvas() {
 
   const fit = () => {
     const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect || !nodes.length) return;
-    const xs = nodes.map((n) => (positions[n.id] || n.position).x);
-    const ys = nodes.map((n) => (positions[n.id] || n.position).y);
+    if (!rect || !visibleNodes.length) return;
+    const xs = visibleNodes.map((n) => (positions[n.id] || n.position).x);
+    const ys = visibleNodes.map((n) => (positions[n.id] || n.position).y);
     const minX = Math.min(...xs) - 70, maxX = Math.max(...xs) + NODE_W + 70;
     const minY = Math.min(...ys) - 60, maxY = Math.max(...ys) + NODE_H + 60;
     const k = Math.min(1.4, Math.min(rect.width / (maxX - minX), rect.height / (maxY - minY)));
@@ -112,12 +129,12 @@ export default function TopologyCanvas() {
   };
 
   useEffect(() => {
-    if (!nodes.length) return;
+    if (!visibleNodes.length) return;
     const t1 = setTimeout(fit, 60);
     const t2 = setTimeout(fit, 400);
     return () => { clearTimeout(t1); clearTimeout(t2); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bootedFitKey(nodes)]);
+  }, [bootedFitKey(visibleNodes)]);
 
   const onPointerDownDevice = (e: React.PointerEvent, n: TopoNodeView) => {
     e.stopPropagation();
@@ -158,7 +175,6 @@ export default function TopologyCanvas() {
 
   /* ---------- данные режимов ---------- */
 
-  // рентген: описание конца линка (VLAN / IP)
   const linkEndLabel = (nodeId: string, portName: string): string => {
     const n = nodes.find((x) => x.id === nodeId);
     const p = n?.ports.find((x) => x.name === portName);
@@ -169,7 +185,6 @@ export default function TopologyCanvas() {
     return "—";
   };
 
-  // трафик: интенсивность по каждому линку за последние ~3 виртуальные секунды
   const trafficByLink = (() => {
     const map = new Map<string, number>();
     if (canvasMode === "traffic") {
@@ -180,7 +195,6 @@ export default function TopologyCanvas() {
     return map;
   })();
 
-  // маршруты: пары узлов пути для подсветки
   const pathLinkIds = (() => {
     const set = new Set<string>();
     if (canvasMode === "routes" && pathResult?.complete) {
@@ -196,6 +210,72 @@ export default function TopologyCanvas() {
 
   const [pathInput, setPathInput] = useState("");
 
+  /* ---------- кабель: клик по устройству в режиме прокладки ---------- */
+
+  const deviceClick = (e: React.MouseEvent, n: TopoNodeView) => {
+    e.stopPropagation();
+    if (linkMode) {
+      // открытие выбора порта в экранных координатах
+      const rect = svgRef.current?.getBoundingClientRect();
+      const p = positions[n.id] || n.position;
+      if (rect) {
+        const sx = rect.left + view.x + (p.x + NODE_W / 2) * view.k;
+        const sy = rect.top + view.y + (p.y + NODE_H) * view.k;
+        if (!linkFrom || (linkFrom && linkFrom !== n.id && linkFromPort)) {
+          linkPortPick(n.id, sx, sy);
+          return;
+        }
+        if (linkFrom === n.id) { selectNode(n.id); return; }
+        // второй конец — тоже через выбор порта
+        linkPortPick(n.id, sx, sy);
+        return;
+      }
+    }
+    selectNode(n.id);
+  };
+
+  const deviceDoubleClick = (e: React.MouseEvent, n: TopoNodeView) => {
+    e.stopPropagation();
+    openDeviceWindow(n.id);
+  };
+
+  const deviceContext = (e: React.MouseEvent, n: TopoNodeView) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openContextMenu(e.clientX, e.clientY, "node", n.id);
+  };
+
+  const linkContext = (e: React.MouseEvent, l: TopoLinkView) => {
+    e.preventDefault();
+    e.stopPropagation();
+    selectLink(l.id);
+    openContextMenu(e.clientX, e.clientY, "link", l.id);
+  };
+
+  const canvasContext = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if ((e.target as Element).tagName !== "svg" && !(e.target as Element).classList?.contains("grid-rect")) return;
+    openContextMenu(e.clientX, e.clientY, "canvas");
+  };
+
+  /* ---------- стили кабелей ---------- */
+
+  const cableStyleOf = (l: TopoLinkView): { stroke: string; width: number; dash?: string } => {
+    const spec = cableById(l.cable || "utp-cat5e");
+    if (!l.up) return { stroke: "#6E2B26", width: 2, dash: "5 4" };
+    switch (spec?.style) {
+      case "fiber": return { stroke: "#C88A4E", width: 2.4, dash: "10 3" };
+      case "twinax": return { stroke: "#8FB6C0", width: 4 };
+      case "console": return { stroke: "#C88A4E", width: 1.4, dash: "2 3" };
+      default: return { stroke: "#3E443A", width: 2 };
+    }
+  };
+
+  /* ---------- выбор порта ---------- */
+
+  const pickNode = portPick ? nodes.find((n) => n.id === portPick.nodeId) : undefined;
+  const pickPorts = pickNode ? pickNode.ports.filter((p) => p.portKind === "eth" && p.connector !== "virtual" && !p.name.startsWith("tap") && !p.name.startsWith("vmbr")) : [];
+
   return (
     <div className="canvas-wrap" onWheel={onWheel}>
       <svg
@@ -205,10 +285,12 @@ export default function TopologyCanvas() {
           if ((e.target as Element).tagName === "svg" || (e.target as Element).classList.contains("grid-rect")) {
             panRef.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
             selectNode(null);
+            closePortPick();
           }
         }}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onContextMenu={canvasContext}
       >
         <defs>
           <pattern id="dotgrid" width="26" height="26" patternUnits="userSpaceOnUse">
@@ -219,16 +301,19 @@ export default function TopologyCanvas() {
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
           {/* связи */}
           {links.map((l) => {
-            const ep = linkEndpoints(nodes, l);
+            const ep = linkEndpoints(visibleNodes, l);
             if (!ep) return null;
             const sel = selectedLinkId === l.id;
             const onPath = pathLinkIds.has(l.id);
             const traffic = trafficByLink.get(l.id) || 0;
             const trafficW = Math.min(6, 2 + traffic * 0.8);
             const trafficColor = traffic === 0 ? "#3E443A" : traffic < 3 ? "#8FB6C0" : traffic < 6 ? "#FFB224" : "#E5584E";
-            const stroke = onPath ? "#FFB224" : sel ? "#FFB224" : canvasMode === "traffic" ? trafficColor : l.up ? "#3E443A" : "#6E2B26";
-            const width = onPath ? 3.5 : canvasMode === "traffic" ? trafficW : sel ? 3 : 2;
-            const dash = onPath ? undefined : !l.up ? "5 4" : undefined;
+            const base = cableStyleOf(l);
+            const stroke = onPath ? "#FFB224" : sel ? "#FFB224" : canvasMode === "traffic" ? trafficColor : base.stroke;
+            const width = onPath ? 3.5 : canvasMode === "traffic" ? trafficW : sel ? 3 : base.width;
+            const dash = onPath ? undefined : !l.up ? "5 4" : base.dash;
+            const isConsole = l.cable === "console";
+            const spec = cableById(l.cable || "utp-cat5e");
             return (
               <g key={l.id}>
                 <line
@@ -240,33 +325,37 @@ export default function TopologyCanvas() {
                   className="link-line"
                   style={{ cursor: "pointer" }}
                   onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
+                  onContextMenu={(e) => linkContext(e, l)}
                 />
                 <line className="link-hit" x1={ep.x1} y1={ep.y1} x2={ep.x2} y2={ep.y2} strokeWidth={14}
-                  style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); selectLink(l.id); }} />
+                  style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
+                  onContextMenu={(e) => linkContext(e, l)} />
                 <rect className={`link-port ${l.aOper ? "up" : "down"}`} x={ep.x1 - 3.5} y={ep.y1 - 3.5} width={7} height={7} />
                 <rect className={`link-port ${l.bOper ? "up" : "down"}`} x={ep.x2 - 3.5} y={ep.y2 - 3.5} width={7} height={7} />
-                {canvasMode === "xray" ? (
+                {!isConsole && (
                   <text x={(ep.x1 + ep.x2) / 2} y={(ep.y1 + ep.y2) / 2 - 7} textAnchor="middle" className="link-label">
-                    {linkEndLabel(l.fromNode, l.fromPort)} ⇄ {linkEndLabel(l.toNode, l.toPort)}
+                    {canvasMode === "xray"
+                      ? `${linkEndLabel(l.fromNode, l.fromPort)} ⇄ ${linkEndLabel(l.toNode, l.toPort)}`
+                      : canvasMode === "traffic"
+                        ? (traffic > 0 ? `${traffic} кадр/3с` : "")
+                        : `${cableShort(l.cable || "utp-cat5e")} · ${l.length} м${l.speedMbps ? ` · ${l.speedMbps >= 1000 ? `${l.speedMbps / 1000}G` : `${l.speedMbps}M`}` : ""}`}
                   </text>
-                ) : canvasMode === "traffic" ? (
-                  <text x={(ep.x1 + ep.x2) / 2} y={(ep.y1 + ep.y2) / 2 - 7} textAnchor="middle" className="link-label">
-                    {traffic > 0 ? `${traffic} кадр/3с` : ""}
-                  </text>
-                ) : (
-                  <text x={(ep.x1 + ep.x2) / 2} y={(ep.y1 + ep.y2) / 2 - 7} textAnchor="middle" className="link-label">
-                    {l.length} м
+                )}
+                {isConsole && (
+                  <text x={(ep.x1 + ep.x2) / 2} y={(ep.y1 + ep.y2) / 2 - 7} textAnchor="middle" className="link-label console">
+                    console → {l.toNode === l.fromNode ? "" : ""}
+                    {spec ? `${l.length} м` : ""}
                   </text>
                 )}
               </g>
             );
           })}
 
-          {/* анимация пакетов (в режиме трафика — усиленная) */}
+          {/* анимация пакетов */}
           {(settings.anims ? anims : []).map((a) => {
             const l = links.find((x) => x.id === a.linkId);
             if (!l) return null;
-            const ep = linkEndpoints(nodes, l);
+            const ep = linkEndpoints(visibleNodes, l);
             if (!ep) return null;
             const raw = (nowV - a.t0) / Math.max(1, a.dur);
             if (raw < 0 || raw > 1.2) return null;
@@ -279,23 +368,25 @@ export default function TopologyCanvas() {
           })}
 
           {/* устройства */}
-          {nodes.map((n) => {
+          {visibleNodes.map((n) => {
             const p = positions[n.id] || n.position;
             const sel = selectedNodeId === n.id;
             const linkCandidate = linkMode && linkFrom === n.id;
             const allUp = n.ports.every((pt) => !pt.connected || pt.operUp);
-            const statusColor = allUp ? "#67C97C" : "#E8A13C";
+            const statusColor = !n.powered ? "#6E7363" : allUp ? "#67C97C" : "#E8A13C";
+            const isBare = n.osState !== undefined && n.osState !== "ready";
             return (
               <g
                 key={n.id}
                 transform={`translate(${p.x},${p.y})`}
-                className={`node ${sel ? "selected" : ""} ${linkCandidate ? "link-from" : ""}`}
+                className={`node ${sel ? "selected" : ""} ${linkCandidate ? "link-from" : ""} ${!n.powered ? "unpowered" : ""}`}
                 onPointerDown={(e) => onPointerDownDevice(e, n)}
-                onClick={(e) => { e.stopPropagation(); canvasClickNode(n.id); }}
+                onClick={(e) => deviceClick(e, n)}
+                onDoubleClick={(e) => deviceDoubleClick(e, n)}
+                onContextMenu={(e) => deviceContext(e, n)}
                 style={{ cursor: linkMode ? "crosshair" : "pointer" }}
               >
                 <rect width={NODE_W} height={NODE_H} className="node-plate" />
-                {/* угловые засечки */}
                 {[
                   "M0 7V0H7", `M${NODE_W - 7} 0H${NODE_W}V7`,
                   `M${NODE_W} ${NODE_H - 7}V${NODE_H}H${NODE_W - 7}`, `M7 ${NODE_H}H0V${NODE_H - 7}`,
@@ -306,24 +397,28 @@ export default function TopologyCanvas() {
                 <g transform={`translate(${(NODE_W - 44) / 2}, 5)`} style={{ pointerEvents: "none" }}>
                   {deviceIcon(n.type, 44)}
                 </g>
-                <text x={NODE_W / 2} y={64} textAnchor="middle" className="node-label">{n.label || n.hostname}</text>
-                <text x={NODE_W / 2} y={77} textAnchor="middle" className="node-host">{n.hostname}{n.hasLease ? " · dhcp" : ""}</text>
+                <text x={NODE_W / 2} y={62} textAnchor="middle" className="node-label">{n.label || n.hostname}</text>
+                <text x={NODE_W / 2} y={75} textAnchor="middle" className="node-host">{n.hostname}{n.hasLease ? " · dhcp" : ""}</text>
                 {canvasMode === "xray" ? (() => {
                   const ipPort = n.ports.find((pt) => pt.ip);
                   const vlanPorts = n.ports.filter((pt) => pt.mode === "trunk");
                   const macCount = n.ports.reduce((s, pt) => s + (pt.counters?.rx || 0), 0);
                   const badge = n.ospf ? `ospf·${n.ospf.neighbors}` : n.ipRouting ? "ip routing" : "";
                   return (
-                    <>
-                      <text x={NODE_W / 2} y={87} textAnchor="middle" className="node-xray">
-                        {ipPort ? `${ipPort.ip}/${ipPort.prefix ?? 24}` : vlanPorts.length ? `trunk ${vlanPorts[0].allowedVlans?.length ? vlanPorts[0].allowedVlans.join(",") : "all"}` : `pkt ${macCount}`}
-                        {badge ? ` · ${badge}` : ""}
-                      </text>
-                    </>
+                    <text x={NODE_W / 2} y={86} textAnchor="middle" className="node-xray">
+                      {ipPort ? `${ipPort.ip}/${ipPort.prefix ?? 24}` : vlanPorts.length ? `trunk ${vlanPorts[0].allowedVlans?.length ? vlanPorts[0].allowedVlans.join(",") : "all"}` : `pkt ${macCount}`}
+                      {badge ? ` · ${badge}` : ""}
+                    </text>
                   );
-                })() : n.services && n.services.length > 0 && (
-                  <text x={NODE_W / 2} y={87} textAnchor="middle" className="node-svcs">
-                    {n.services.join(" ")}
+                })() : (
+                  <text x={NODE_W / 2} y={86} textAnchor="middle" className={`node-osbadge ${isBare ? "bare" : ""}`}>
+                    {isBare
+                      ? (n.osState === "installing" ? "установка ОС…" : "нет ОС — двойной клик")
+                      : n.type === "proxmox"
+                        ? `PVE${n.guests?.length ? ` · ${n.guests.filter((g) => g.state === "running").length}/${n.guests.length} гост.` : ""}`
+                        : n.services && n.services.length > 0
+                          ? n.services.join(" ")
+                          : OS_BADGE[n.osKind || "linux"]}
                   </text>
                 )}
                 <rect x={8} y={8} width={6} height={6} fill={statusColor} />
@@ -333,6 +428,42 @@ export default function TopologyCanvas() {
           })}
         </g>
       </svg>
+
+      {/* выбор порта при прокладке кабеля */}
+      {portPick && pickNode && (
+        <div className="port-pick" style={{ left: Math.max(10, portPick.screenX - 130), top: Math.max(10, portPick.screenY - 30) }}>
+          <div className="pp-head">
+            <b>{pickNode.hostname}</b>
+            <span className="dim">выберите порт</span>
+            <button className="pp-close" onClick={closePortPick}>×</button>
+          </div>
+          {linkFrom && linkFrom !== pickNode.id && linkFromPort && (
+            <div className="pp-from mono">от {nodes.find((n) => n.id === linkFrom)?.hostname}:{linkFromPort} · {cableById(cableId)?.name}</div>
+          )}
+          <div className="pp-ports">
+            {pickPorts.map((p) => {
+              const occupied = p.connected;
+              return (
+                <button
+                  key={p.name}
+                  className={`pp-port ${occupied ? "occ" : ""}`}
+                  disabled={occupied}
+                  onClick={() => { pickPort(p.name); }}
+                  title={p.connected ? `занят: ${p.connected}` : `${p.connector}, до ${p.speedMbps ? `${p.speedMbps >= 1000 ? `${p.speedMbps / 1000} Гбит/с` : `${p.speedMbps} Мбит/с`}` : "—"}`}
+                >
+                  <ConnectorGlyph connector={p.connector} />
+                  <span className="mono">{p.name}</span>
+                  <small className="dim">{p.connector === "sfp" ? "SFP+" : p.connector === "usba" ? "USB" : "RJ45"}</small>
+                </button>
+              );
+            })}
+            {pickPorts.length === 0 && <div className="empty">Нет Ethernet-портов</div>}
+          </div>
+          <div className="pp-note dim">
+            Кабель подойдёт только в подходящий разъём. Консольный — только ttyUSB → console.
+          </div>
+        </div>
+      )}
 
       <div className="canvas-hud">
         <div className="hud-modes" role="tablist" aria-label="Режим канваса">
@@ -350,14 +481,40 @@ export default function TopologyCanvas() {
         ) : null}
       </div>
       <div className="canvas-zoom">
-        <button className="hud-btn" onClick={() => setView((v) => ({ ...v, k: Math.min(2.2, v.k * 1.15) }))}>+</button>
-        <button className="hud-btn" onClick={() => setView((v) => ({ ...v, k: Math.max(0.35, v.k / 1.15) }))}>−</button>
+        <button className="hud-btn" onClick={() => setView((v) => ({ ...v, k: Math.min(2.6, v.k * 1.15) }))}>+</button>
+        <button className="hud-btn" onClick={() => setView((v) => ({ ...v, k: Math.max(0.3, v.k / 1.15) }))}>−</button>
       </div>
+
+      {/* баннер режима кабеля + выбор кабеля */}
       {linkMode && (
-        <div className="canvas-banner">
-          Прокладка кабеля: кликните первое и второе устройство · Esc — отмена
+        <div className="canvas-banner cable">
+          <CableGlyph cable={cableId} />
+          <b>{cableById(cableId)?.name}</b>
+          <span className="dim">{cableById(cableId)?.note}</span>
+          <button className="btn tiny ghost" onClick={() => setCableMenuOpen((x) => !x)}>Сменить кабель ▾</button>
+          {cableMenuOpen && (
+            <div className="cable-menu">
+              {["Медь (Ethernet)", "Оптика", "Служебные"].map((cat) => (
+                <div key={cat}>
+                  <div className="cable-cat">{cat}</div>
+                  {CABLES.filter((c) => c.category === cat).map((c) => (
+                    <button key={c.id} className={`cable-item ${c.id === cableId ? "sel" : ""}`} onClick={() => { setLinkCable(c.id); setCableMenuOpen(false); }}>
+                      <CableGlyph cable={c.id} />
+                      <span className="cable-item-name">{c.name}</span>
+                      <small className="dim">{c.maxMbps === 0 ? "управление" : `${c.maxMbps >= 1000 ? `${c.maxMbps / 1000} Гбит/с` : `${c.maxMbps} Мбит/с`} · до ${c.maxLen >= 1000 ? `${c.maxLen / 1000} км` : `${c.maxLen} м`}`}</small>
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+          <span className="cb-hint">
+            {!linkFrom ? "кликните устройство и выберите порт" : linkFromPort ? "кликните второе устройство и выберите порт" : "выберите порт первого устройства"}
+            {" · Esc — отмена"}
+          </span>
         </div>
       )}
+
       {canvasMode === "routes" && (
         <div className="canvas-path-panel">
           <div className="path-row">
@@ -385,8 +542,8 @@ export default function TopologyCanvas() {
         </div>
       )}
       <div className="canvas-hint">
-        колесо — масштаб · перетаскивание фона — панорама<br />
-        двойной клик по устройству — терминал
+        колесо — масштаб · перетаскивание фона — панорама · правый клик — меню<br />
+        двойной клик — панель управления устройством
       </div>
     </div>
   );

@@ -4,7 +4,7 @@
 import {
   Frame, IcmpPacket, NodeCfg, OSPF, inSubnet, ip2n, networkOf,
 } from "../core";
-import { Port } from "./base";
+import { Port, mkPort } from "./base";
 import { SwitchL2 } from "./switch";
 import { handleIosLine, iosComplete, iosHelp, normalizeSviName } from "../cli/ios";
 import { OspfProcess } from "../protocols/ospf";
@@ -62,11 +62,9 @@ export class SwitchL3 extends SwitchL2 {
     const name = `Vl${vlan}`;
     let p = this.ports.get(name);
     if (!p) {
-      p = {
-        name, mac: "", adminUp: true, operUp: false,
-        counters: { rx: 0, tx: 0, errors: 0, drops: 0 },
-        stpRole: "disabled", stpState: "disabled",
-      };
+      p = mkPort({ name, connector: "virtual", maxMbps: 10000, kind: "eth" });
+      p.adminUp = true;
+      p.stpRole = "disabled"; p.stpState = "disabled";
       p.mac = this.deriveSviMac(vlan);
       this.ports.set(name, p);
       this.recalcOper();
@@ -77,7 +75,7 @@ export class SwitchL3 extends SwitchL2 {
   }
 
   /** детерминированный MAC для SVI: младший октет физического порта + номер VLAN */
-  private deriveSviMac(vlan: number): string {
+  protected deriveSviMac(vlan: number): string {
     const base = [...this.ports.values()].find((x) => !x.name.startsWith("Vl") && x.mac)?.mac;
     if (base) {
       const last = parseInt(base.slice(-2), 16);
@@ -100,9 +98,10 @@ export class SwitchL3 extends SwitchL2 {
     this.recalcOper();
   }
 
-  private isSvi(p: Port): boolean { return p.name.startsWith("Vl"); }
+  private isSvi(p: Port): boolean { return p.name.startsWith("Vl") || p.name.startsWith("vmbr"); }
 
   private vlanOfSvi(p: Port): number {
+    if (p.name.startsWith("vmbr")) return (this.cfg as any).mgmtVlan ?? 1;
     return parseInt(p.name.slice(2), 10);
   }
 

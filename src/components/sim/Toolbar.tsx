@@ -56,6 +56,12 @@ export default function Toolbar() {
   const estClock = useSim((s) => s.estClock);
   const setPalette = useSim((s) => s.setPalette);
   const exportConfigsTxt = useSim((s) => s.exportConfigsTxt);
+  const sidebarRail = useSim((s) => s.sidebarRail);
+  const setSidebarRail = useSim((s) => s.setSidebarRail);
+  const rightCollapsed = useSim((s) => s.rightCollapsed);
+  const setRightCollapsed = useSim((s) => s.setRightCollapsed);
+  const termCollapsed = useSim((s) => s.termCollapsed);
+  const setTermCollapsed = useSim((s) => s.setTermCollapsed);
   const [showSettings, setShowSettings] = useState(false);
 
   return (
@@ -92,6 +98,18 @@ export default function Toolbar() {
         <span className="sim-clock" data-paused={paused}>T+{fmtClock(estClock())}{paused ? " · пауза" : ""}</span>
       </div>
       <div className="tb-spacer" />
+      <div className="tb-group layout-toggles">
+        <button className={`btn small ${sidebarRail ? "" : "ghost"} ${sidebarRail ? "primary" : ""}`} onClick={() => setSidebarRail(!sidebarRail)} title="Панель устройств: рельса / полная">
+          {sidebarRail ? "▸" : "◂"} Устройства
+        </button>
+        <button className={`btn small ${rightCollapsed ? "" : "ghost"} ${rightCollapsed ? "primary" : ""}`} onClick={() => setRightCollapsed(!rightCollapsed)} title="Правая панель (пакеты, таблицы, миссии)">
+          {rightCollapsed ? "◂ Пакеты" : "Пакеты ▸"}
+        </button>
+        <button className={`btn small ${termCollapsed ? "" : "ghost"} ${termCollapsed ? "primary" : ""}`} onClick={() => setTermCollapsed(!termCollapsed)} title="Терминалы внизу">
+          {termCollapsed ? "▲ Терминал" : "▼ Терминал"}
+        </button>
+      </div>
+      <div className="tb-sep" />
       <button className="btn small ghost" onClick={() => setPalette(true)} title="Ctrl+K — командная палитра">
         <IconCommand /> Палитра
       </button>

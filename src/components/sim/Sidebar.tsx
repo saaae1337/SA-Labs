@@ -1,17 +1,25 @@
-/* SA Labs — левая панель: палитра устройств, генератор неисправностей, лаборатории */
+/* SA Labs — левая панель: палитра устройств, генератор неисправностей, лаборатории.
+   Режим «рельсы»: компактные иконки, панель разворачивается по клику — больше места канвасу. */
 "use client";
 import React, { useRef, useState } from "react";
 import { useSim, sendRaw } from "@/lib/store";
-import { deviceIcon, IconTerminal, IconDelete, IconCable, IconBolt } from "./icons";
+import { deviceIcon, IconTerminal, IconDelete, IconCable, IconBolt, IconProxmox } from "./icons";
 import { NodeType, LabDoc } from "@/lib/sim/core";
 import { saveLab, uid } from "@/lib/db";
 
 const PALETTE: { type: NodeType; title: string; hint: string }[] = [
-  { type: "pc", title: "ПК (Linux)", hint: "ip · ping · dig · curl" },
-  { type: "server", title: "Сервер (Linux)", hint: "sshd · nginx · bind9 · dhcpd" },
-  { type: "switch-l2", title: "Коммутатор L2", hint: "IOS: VLAN · STP" },
+  { type: "pc", title: "ПК (без ОС)", hint: "двойной клик → Система → установить Debian/Windows" },
+  { type: "laptop", title: "Ноутбук (без ОС)", hint: "Ethernet + USB-UART для консолей" },
+  { type: "phone", title: "Телефон (без ОС)", hint: "Android, сеть через USB-C→Ethernet" },
+  { type: "server", title: "Сервер (без ОС)", hint: "Debian / Ubuntu / Proxmox VE 8.2" },
+  { type: "switch-l2", title: "Коммутатор L2", hint: "IOS: VLAN · STP · 8×RJ45 + 2×SFP+" },
   { type: "switch-l3", title: "Коммутатор L3", hint: "IOS: SVI · ip routing · OSPF" },
   { type: "router", title: "Роутер", hint: "IOS: NAT · ACL · DHCP · OSPF" },
+  { type: "firewall", title: "Файрвол", hint: "зоны WAN / LAN / DMZ, политики ACL" },
+];
+
+const RAIL_ICONS: { type: NodeType | "cable" | "fault"; title: string }[] = [
+  ...PALETTE.map((p) => ({ type: p.type, title: p.title })),
 ];
 
 export default function Sidebar() {
@@ -19,10 +27,13 @@ export default function Sidebar() {
   const selectedNodeId = useSim((s) => s.selectedNodeId);
   const selectNode = useSim((s) => s.selectNode);
   const openTerminal = useSim((s) => s.openTerminal);
+  const openDeviceWindow = useSim((s) => s.openDeviceWindow);
   const removeSelected = useSim((s) => s.removeSelected);
   const addNode = useSim((s) => s.addNode);
   const startLink = useSim((s) => s.startLink);
   const linkMode = useSim((s) => s.linkMode);
+  const sidebarRail = useSim((s) => s.sidebarRail);
+  const setSidebarRail = useSim((s) => s.setSidebarRail);
   const labsList = useSim((s) => s.labsList);
   const labSourceId = useSim((s) => s.labSourceId);
   const loadLab = useSim((s) => s.loadLab);
@@ -30,9 +41,11 @@ export default function Sidebar() {
   const injectFaults = useSim((s) => s.injectFaults);
   const toast = useSim((s) => s.toast);
   const [showLabs, setShowLabs] = useState(true);
+  const [flyout, setFlyout] = useState(false);   // развёрнута поверх канваса
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const selected = nodes.find((n) => n.id === selectedNodeId);
+  const visibleNodes = nodes;
 
   const importFile = async (f: File) => {
     try {
@@ -67,10 +80,49 @@ export default function Sidebar() {
     }, 250);
   };
 
+  /* ---------- режим рельсы ---------- */
+  if (sidebarRail) {
+    return (
+      <aside
+        className={`rail ${flyout ? "flyout" : ""}`}
+        onMouseLeave={() => setFlyout(false)}
+      >
+        <button className="rail-btn accent" onClick={() => setSidebarRail(false)} title="Развернуть панель устройств">≡</button>
+        {RAIL_ICONS.map((r) => (
+          <button key={r.type} className="rail-btn" title={r.title} onClick={() => { if (r.type !== "cable" && r.type !== "fault") addNode(r.type as NodeType); }}>
+            {deviceIcon(r.type as string, 26)}
+          </button>
+        ))}
+        <div className="rail-sep" />
+        <button className={`rail-btn ${linkMode ? "accent" : ""}`} title={linkMode ? "Отмена кабеля" : "Проложить кабель"} onClick={startLink}>
+          <IconCable size={18} />
+        </button>
+        <button className="rail-btn" title="Сломать сеть" onClick={() => injectFaults(1)}>
+          <IconBolt size={18} />
+        </button>
+        <div className="rail-sep" />
+        <div className="rail-devs">
+          {visibleNodes.map((n) => (
+            <button
+              key={n.id}
+              className={`rail-btn dev ${selectedNodeId === n.id ? "sel" : ""} ${!n.powered ? "off" : ""}`}
+              title={`${n.hostname} · двойной клик — панель`}
+              onClick={() => selectNode(n.id)}
+              onDoubleClick={() => openDeviceWindow(n.id)}
+            >
+              {deviceIcon(n.type, 22)}
+            </button>
+          ))}
+        </div>
+      </aside>
+    );
+  }
+
+  /* ---------- полная панель ---------- */
   return (
     <aside className="sidebar">
       <div className="sb-section">
-        <h3>Палитра устройств</h3>
+        <h3 onClick={() => setSidebarRail(true)} style={{ cursor: "pointer" }} title="Свернуть в рельсу">Палитра устройств <span className="dim">◂</span></h3>
         <div className="palette">
           {PALETTE.map((p) => (
             <button key={p.type} className="palette-item" onClick={() => addNode(p.type)} title={p.hint}>
@@ -85,6 +137,11 @@ export default function Sidebar() {
         <div className="sb-row">
           <button className={`btn small ${linkMode ? "warning" : "ghost"}`} onClick={startLink}>
             <IconCable /> {linkMode ? "Отмена кабеля" : "Проложить кабель"}
+          </button>
+        </div>
+        <div className="sb-row" style={{ marginTop: 6 }}>
+          <button className="btn tiny ghost" style={{ width: "100%" }} onClick={() => addNode("server", "proxmox")} title="Сервер с готовым Proxmox VE 8.2: qm/pct, бридж vmbr0, ВМ и контейнеры">
+            <IconProxmox size={16} /> Сервер с Proxmox VE
           </button>
         </div>
       </div>
@@ -105,8 +162,9 @@ export default function Sidebar() {
         <div className="sb-section">
           <h3>Устройство: {selected.hostname}</h3>
           <div className="dev-info">
-            <div className="kv"><span>Тип</span><code>{selected.type === "router" ? "Роутер (IOS)" : selected.type === "switch-l2" ? "Коммутатор L2 (IOS)" : selected.type === "switch-l3" ? "Коммутатор L3 (IOS)" : selected.type === "server" ? "Сервер Linux" : "ПК Linux"}</code></div>
+            <div className="kv"><span>Тип</span><code>{TYPE_RU[selected.type] || selected.type}</code></div>
             <div className="kv"><span>Порты</span><code>{selected.ports.length}</code></div>
+            <div className="kv"><span>ОС</span><code>{selected.osState === "ready" ? (selected.os || "готова") : selected.osState === "installing" ? "установка…" : "не установлена"}</code></div>
             <div className="kv"><span>Конфиг</span><code>{selected.configDirty ? "изменён (не сохранён)" : "как startup"}</code></div>
             {selected.services && (
               <div className="svc-chips">
@@ -115,31 +173,44 @@ export default function Sidebar() {
                 ))}
               </div>
             )}
+            {selected.guests && selected.guests.length > 0 && (
+              <div className="guest-mini">
+                {selected.guests.map((g) => (
+                  <button key={g.vmid} className={`guest-mini-row ${g.state === "running" ? "run" : ""}`}
+                    onClick={() => { openTerminal(`${selected.id}-v${g.vmid}`); }}
+                    title={`${g.kind.toUpperCase()} ${g.vmid} — терминал гостя`}>
+                    <span className={`dot ${g.state === "running" ? "ok" : "off"}`} />
+                    {g.kind === "vm" ? "VM" : "CT"} {g.vmid} · {g.name}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div className="sb-row">
             <button className="btn small primary" onClick={() => openTerminal(selected.id)}><IconTerminal /> Терминал</button>
+            <button className="btn small ghost" onClick={() => openDeviceWindow(selected.id)}>Панель</button>
             <button className="btn small danger" onClick={removeSelected}><IconDelete /> Удалить</button>
           </div>
         </div>
       )}
 
       <div className="sb-section">
-        <h3>Устройства <b>{nodes.length}</b></h3>
+        <h3>Устройства <b>{visibleNodes.length}</b></h3>
         <div className="dev-list">
-          {nodes.map((n) => (
+          {visibleNodes.map((n) => (
             <button
               key={n.id}
-              className={`dev-item ${selectedNodeId === n.id ? "sel" : ""}`}
+              className={`dev-item ${selectedNodeId === n.id ? "sel" : ""} ${!n.powered ? "off" : ""}`}
               onClick={() => selectNode(n.id)}
-              onDoubleClick={() => openTerminal(n.id)}
-              title="Клик — выбрать, двойной клик — терминал"
+              onDoubleClick={() => openDeviceWindow(n.id)}
+              title="Клик — выбрать, двойной клик — панель управления"
             >
               <span className="dev-dot" data-type={n.type} />
               {n.hostname}
-              <small>{n.type === "router" ? "роутер" : n.type === "switch-l2" ? "коммутатор" : n.type === "switch-l3" ? "коммутатор L3" : n.type === "server" ? "сервер" : "ПК"}</small>
+              <small>{TYPE_RU[n.type] || n.type}</small>
             </button>
           ))}
-          {!nodes.length && <div className="empty">Добавьте устройства из палитры</div>}
+          {!visibleNodes.length && <div className="empty">Добавьте устройства из палитры</div>}
         </div>
       </div>
 
@@ -183,3 +254,9 @@ export default function Sidebar() {
     </aside>
   );
 }
+
+const TYPE_RU: Record<string, string> = {
+  pc: "ПК", server: "сервер", laptop: "ноутбук", phone: "телефон",
+  "switch-l2": "коммутатор", "switch-l3": "коммутатор L3",
+  router: "роутер", firewall: "файрвол", proxmox: "Proxmox VE",
+};

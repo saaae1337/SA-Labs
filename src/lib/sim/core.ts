@@ -3,7 +3,66 @@
 
 /* ---------- Формат лаборатории (открытый JSON, раздел 13 плана) ---------- */
 
-export type NodeType = "pc" | "server" | "switch-l2" | "switch-l3" | "router";
+export type NodeType =
+  | "pc" | "server" | "laptop" | "phone"
+  | "switch-l2" | "switch-l3" | "router" | "firewall" | "proxmox";
+
+/* ---------- Операционные системы хостов ---------- */
+
+export type OsKind = "linux" | "windows" | "proxmox" | "android";
+
+export interface OsCfg {
+  kind: OsKind;
+  state: "none" | "installing" | "ready";
+  distro: string;              // «Debian 12», «Windows 11», «Proxmox VE 8.2»…
+  installedAt?: number;        // виртуальное время установки
+  user?: string;
+}
+
+export const OS_CATALOG: Record<string, { distro: string; kind: OsKind }[]> = {
+  pc: [
+    { distro: "Debian 12", kind: "linux" },
+    { distro: "Ubuntu 24.04", kind: "linux" },
+    { distro: "Windows 11", kind: "windows" },
+  ],
+  laptop: [
+    { distro: "Debian 12", kind: "linux" },
+    { distro: "Ubuntu 24.04", kind: "linux" },
+    { distro: "Windows 11", kind: "windows" },
+  ],
+  phone: [{ distro: "Android 15", kind: "android" }],
+  server: [
+    { distro: "Debian 12", kind: "linux" },
+    { distro: "Ubuntu 24.04", kind: "linux" },
+    { distro: "Proxmox VE 8.2", kind: "proxmox" },
+  ],
+};
+
+export const defaultOsOf = (type: string): OsCfg => {
+  const first = (OS_CATALOG[type] || OS_CATALOG.pc)[0];
+  return { kind: first.kind, state: "ready", distro: first.distro, user: type === "phone" ? "u0_a" : "user" };
+};
+
+/* ---------- Гости Proxmox (ВМ и контейнеры) ---------- */
+
+export interface GuestCfg {
+  vmid: number;
+  kind: "vm" | "ct";
+  name: string;
+  osKind: OsKind;              // ОС гостя
+  distro: string;
+  cores: number;
+  ramMiB: number;
+  diskGiB: number;
+  bridge: string;              // vmbr0…
+  vlan: number;                // тег VLAN бриджа (1 — без тега)
+  state: "stopped" | "running";
+  services?: string[];         // запускаемые службы гостя (nginx и т.п.)
+  ipCfg?: { ip?: string; prefix?: number; gateway?: string; dns?: string[] };  // сеть гостя
+}
+
+export const guestNodeId = (parentId: string, vmid: number): string => `${parentId}-v${vmid}`;
+export const tapPortName = (vmid: number): string => `tap${vmid}i0`;
 
 export interface IfaceCfg {
   name: string;
@@ -78,6 +137,10 @@ export interface OspfCfg {
 export interface NodeCfg {
   hostname: string;
   interfaces: IfaceCfg[];
+  os?: OsCfg;                                  // хост: установленная ОС
+  guests?: GuestCfg[];                         // proxmox: ВМ и контейнеры
+  powered?: boolean;                           // питание (по умолчанию true)
+  mgmt?: { ip?: string; prefix?: number; gateway?: string; dns?: string[] };  // mgmt Proxmox (vmbr0)
   vlans?: { id: number; name: string }[];  // коммутатор
   routes?: RouteCfg[];                      // роутер
   dnsServers?: string[];                    // хост: /etc/resolv.conf
@@ -106,6 +169,9 @@ export interface LabLink {
   to: string;
   type?: "copper" | "fiber";
   length?: number; // метров
+  cable?: string;    // CableId из каталога hardware.ts
+  speedMbps?: number; // согласованная скорость
+  hidden?: boolean;   // внутренний линк (tap внутри Proxmox)
 }
 
 export type MissionCheck =
@@ -122,7 +188,14 @@ export type MissionCheck =
   | { type: "http-ok"; from: string; host: string; path?: string; desc: string }
   | { type: "service-state"; node: string; service: "sshd" | "nginx" | "named" | "dhcpd"; state: "running" | "stopped"; desc: string }
   | { type: "acl-present"; node: string; num: number; iface?: string; dir?: "in" | "out"; action?: "permit" | "deny"; desc: string }
-  | { type: "nat-translation"; node: string; insideIp?: string; desc: string };
+  | { type: "nat-translation"; node: string; insideIp?: string; desc: string }
+  | { type: "os-installed"; node: string; os?: string; desc: string }
+  | { type: "vm-running"; node: string; vmid: number; desc: string };
+
+export const MISSION_CHECK_LABEL: Record<string, string> = {
+  "os-installed": "ОС установлена",
+  "vm-running": "гость запущен",
+};
 
 export interface Mission {
   id: string;
@@ -492,6 +565,10 @@ export interface PortView {
   adminUp: boolean;
   operUp: boolean;
   connected: boolean;
+  connector?: string;    // rj45/sfp/console/usba/virtual
+  portKind?: "eth" | "mgmt";
+  speedMbps?: number;
+  zone?: string;         // WAN/LAN/DMZ файрвола
   ip?: string;
   prefix?: number;
   mode?: "access" | "trunk" | "routed";
@@ -509,6 +586,11 @@ export interface TopoNodeView {
   label: string;
   hostname: string;
   os: string;
+  osKind?: OsKind;                // linux/windows/proxmox/android
+  osState?: "none" | "installing" | "ready";
+  powered: boolean;
+  guestOf?: string;               // узел — гость Proxmox (на канвасе не рисуется)
+  guestMeta?: { vmid: number; kind: "vm" | "ct"; state: string };
   position: { x: number; y: number };
   ports: PortView[];
   configDirty: boolean; // running ≠ startup
@@ -516,6 +598,7 @@ export interface TopoNodeView {
   hasLease?: boolean;
   ipRouting?: boolean;            // switch-l3: включена маршрутизация
   ospf?: { pid: number; routerId: string; neighbors: number; passive: number };
+  guests?: { vmid: number; kind: "vm" | "ct"; name: string; state: string; osKind: string }[];
 }
 
 export interface TopoLinkView {
@@ -526,6 +609,9 @@ export interface TopoLinkView {
   aOper: boolean; bOper: boolean;
   type: string;
   length: number;
+  cable?: string;       // CableId
+  speedMbps?: number;   // согласованная скорость
+  hidden?: boolean;
 }
 
 /* ---------- Инспектор пакетов ---------- */

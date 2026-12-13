@@ -1,7 +1,7 @@
 /* SA Labs — хост движка: общая логика обработки сообщений для Web Worker
    и для резервного режима на main thread. */
 import { Engine } from "./engine";
-import { LabDoc } from "./core";
+import { GuestCfg, LabDoc } from "./core";
 import type { NodeTables, UiToWorker, WorkerToUi } from "../protocol";
 
 export interface EngineHost {
@@ -55,10 +55,12 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
     const dev = engine.nodes.get(nodeId);
     if (!dev) return null;
     const now = engine.clock;
+    const osCfg = (dev.cfg as any).os;
     const interfaces = dev.portList().map((p) => {
       const peerDev = p.peer ? engine!.nodes.get(p.peer.node) : undefined;
       const peerPort = p.peer ? peerDev?.port(p.peer.port) : undefined;
       const ic = (dev.cfg.interfaces || []).find((x: any) => x.name === p.name);
+      const linkInfo = engine!.linkInfoOf(dev.id, p.name);
       return {
         name: p.name,
         mac: p.mac,
@@ -73,6 +75,11 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
         nat: ic?.nat,
         aclIn: ic?.aclIn,
         aclOut: ic?.aclOut,
+        connector: p.connector,
+        portKind: p.portKind,
+        speedMbps: p.maxMbps,
+        zone: p.zone,
+        cable: linkInfo ? { name: linkInfo.cableName, speedMbps: linkInfo.speedMbps, length: linkInfo.length, peer: linkInfo.peer, peerPort: linkInfo.peerPort } : undefined,
         counters: { ...p.counters },
         stpRole: p.stpRole,
         stpState: p.stpState,
@@ -84,6 +91,10 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       nodeId,
       hostname: dev.cfg.hostname,
       type: dev.type,
+      os: osCfg ? { kind: osCfg.kind, state: osCfg.state, distro: osCfg.distro } : undefined,
+      powered: dev.powered,
+      guestOf: dev.guestOf ? { parentId: dev.guestOf.parentId, vmid: dev.guestOf.vmid, kind: dev.guestOf.kind } : undefined,
+      hardware: { platform: dev.spec.platform, cores: dev.spec.cores, ramMiB: dev.spec.ramMiB, diskGiB: dev.spec.diskGiB },
       interfaces,
       arp: [...dev.arp.entries()].sort((x, y) => x[0].localeCompare(y[0], undefined, { numeric: true })).map(([ip, e]) => ({
         ip, mac: e.mac, port: e.port,
@@ -170,6 +181,23 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       };
     }
 
+    // Proxmox: гости и хранилища
+    if (dev.type === "proxmox") {
+      const guests = (dev.cfg.guests || []) as GuestCfg[];
+      const used = 12 + guests.reduce((s, g) => s + g.diskGiB, 0);
+      tables.proxmox = {
+        version: "pve-manager/8.2.4",
+        guests: guests.map((g) => ({
+          vmid: g.vmid, kind: g.kind, name: g.name, state: g.state, osKind: g.osKind, distro: g.distro,
+          cores: g.cores, ramMiB: g.ramMiB, diskGiB: g.diskGiB, bridge: g.bridge, vlan: g.vlan,
+        })),
+        storage: [
+          { name: "local", type: "dir", totalGiB: dev.spec.diskGiB, usedGiB: Math.min(used, dev.spec.diskGiB) },
+          { name: "local-lvm", type: "lvmthin", totalGiB: dev.spec.diskGiB, usedGiB: Math.min(used, dev.spec.diskGiB) },
+        ],
+      };
+    }
+
     return tables;
   }
 
@@ -200,7 +228,10 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
         break;
       }
       case "addNode":
-        engine.addNode(msg.id, msg.type, msg.label, { x: msg.x, y: msg.y });
+        engine.addNode(msg.id, msg.type, msg.label, { x: msg.x, y: msg.y }, msg.os);
+        break;
+      case "rename":
+        engine.renameNode(msg.id, msg.hostname);
         break;
       case "removeNode":
         engine.removeNode(msg.id);
@@ -211,7 +242,7 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
         break;
       }
       case "addLink": {
-        const r = engine.addLink(msg.fromNode, msg.fromPort, msg.toNode, msg.toPort);
+        const r = engine.addLink(msg.fromNode, msg.fromPort, msg.toNode, msg.toPort, msg.cable || "utp-cat5e", msg.lengthM);
         post({ t: "linkResult", reqId: msg.reqId, ok: r.ok, reason: r.reason, linkId: r.linkId });
         break;
       }
@@ -274,6 +305,23 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
         break;
       case "step":
         engine.advance(msg.ms);
+        break;
+      case "installOs":
+        engine.installOs(msg.nodeId, msg.distro);
+        break;
+      case "power": {
+        const dev = engine.nodes.get(msg.nodeId);
+        if (dev) dev.setPower(msg.on);
+        break;
+      }
+      case "addGuest":
+        engine.addGuest(msg.parentId, msg.guest);
+        break;
+      case "removeGuest":
+        engine.removeGuest(msg.parentId, msg.vmid);
+        break;
+      case "guestState":
+        engine.setGuestState(msg.parentId, msg.vmid, msg.state);
         break;
       case "nodeTables":
         post({ t: "tables", reqId: msg.reqId, tables: collectTables(msg.nodeId) });

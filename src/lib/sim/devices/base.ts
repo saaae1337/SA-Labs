@@ -1,5 +1,6 @@
 /* SA Labs — базовая модель устройства + общий IOS ping */
-import { Frame, NodeCfg, NodeType, PortView } from "../core";
+import { Frame, NodeCfg, NodeType, PortView, GuestCfg } from "../core";
+import { Connector, PortHw, specOf } from "../hardware";
 
 export interface Port {
   name: string;
@@ -13,10 +14,22 @@ export interface Port {
   vlan?: number;
   trunkAllowed?: Set<number> | "all";
   description?: string;
+  connector: Connector;          // аппаратный разъём
+  portKind: "eth" | "mgmt";     // eth — данные, mgmt — console/usb
+  maxMbps: number;               // максимально поддерживаемая скорость
+  zone?: string;                 // WAN/LAN/DMZ
   /** STP */
   stpRole?: "root" | "designated" | "alternate" | "disabled";
   stpState?: "blocking" | "listening" | "learning" | "forwarding" | "disabled";
   stpPortfast?: boolean;
+}
+
+export function mkPort(hw: PortHw): Port {
+  return {
+    name: hw.name, mac: "", adminUp: true, operUp: false,
+    counters: { rx: 0, tx: 0, errors: 0, drops: 0 },
+    connector: hw.connector, portKind: hw.kind, maxMbps: hw.maxMbps, zone: hw.zone,
+  };
 }
 
 export interface CliSession {
@@ -49,6 +62,16 @@ export interface DeviceCtx {
   deviceServiceRunning(nodeId: string, unit: string): boolean | null;
   /** проверка достижимости L3 до устройства с адресом dstIp (для ssh/telnet) */
   deviceProbe(fromNode: string, dstIp: string): { ok: boolean; reason?: "no-route" | "no-device" | "down"; deviceId?: string };
+  /** включение/выключение питания (poweroff/reboot из CLI и из UI) */
+  setPower(nodeId: string, on: boolean): void;
+  /** узел на другом конце консольного кабеля (USB-UART → console-порт), если он есть */
+  deviceConsolePeer(nodeId: string): string | null;
+  /** физические параметры линка: кабель, согласованная скорость, длина, пир */
+  linkInfoOf(nodeId: string, port: string): { cableName: string; cableId?: string; speedMbps: number; length: number; peer?: string; peerPort?: string } | null;
+  /** создать/удалить/запустить гостя Proxmox */
+  guestCreate(parentId: string, g: GuestCfg): boolean;
+  guestRemove(parentId: string, vmid: number): boolean;
+  guestState(parentId: string, vmid: number, state: "stopped" | "running"): boolean;
 }
 
 function ipNum(ip: string): number {
@@ -68,6 +91,8 @@ export abstract class SimDevice {
   arp = new Map<string, { mac: string; port: string; expires: number }>();
   pendingArp = new Map<string, { frames: Frame[]; port: string }[]>();
   lastPingStats?: { sent: number; received: number };
+  powered = true;                 // питание
+  guestOf?: { parentId: string; vmid: number; kind: "vm" | "ct" };  // узел — гость Proxmox
 
   constructor(id: string, type: NodeType, label: string, cfg: NodeCfg) {
     this.id = id;
@@ -82,9 +107,38 @@ export abstract class SimDevice {
 
   port(name: string): Port | undefined { return this.ports.get(name); }
   portList(): Port[] { return [...this.ports.values()]; }
+  /** свободные eth-порты (для подключения кабелей) */
+  freeEthPorts(): Port[] {
+    return this.portList().filter((p) => p.portKind === "eth" && !p.linkId);
+  }
   firstFreePort(): Port | undefined {
-    for (const p of this.ports.values()) if (!p.linkId) return p;
+    for (const p of this.ports.values()) if (!p.linkId && p.portKind === "eth") return p;
     return undefined;
+  }
+
+  /** спецификация аппаратуры (платформа, порты, ресурсы) */
+  get spec(): ReturnType<typeof specOf> {
+    return specOf(this.type === "proxmox" ? "proxmox" : this.type, (this.cfg as any).os?.kind);
+  }
+
+  /** программное включение/выключение питания */
+  setPower(on: boolean): void {
+    if (this.powered === on) return;
+    this.powered = on;
+    if (on) {
+      // загрузка: конфигурация из сохранённой (как в жизни — после reboot)
+      this.applyStartup();
+      this.ctx.log("success", `${this.cfg.hostname}: питание включено, загрузка завершена`, this.id);
+    } else {
+      for (const p of this.ports.values()) {
+        p.adminUp = false;
+        p.operUp = false;
+        p.linkId = p.linkId;   // физический кабель остаётся воткнутым
+      }
+      this.ctx.onTopologyChange();
+      this.ctx.log("warning", `${this.cfg.hostname}: питание отключено`, this.id);
+    }
+    (this as any)._onPowerChange?.(on);
   }
 
   abstract applyLabConfig(cfg: NodeCfg): void;
@@ -101,7 +155,7 @@ export abstract class SimDevice {
   recalcOper(): void {
     for (const p of this.ports.values()) {
       const was = p.operUp;
-      const now = p.adminUp && !!p.linkId;
+      const now = this.powered && p.adminUp && !!p.linkId && p.portKind === "eth";
       p.operUp = now;
       if (was !== now) {
         const msg = this.linkMsg(p, now);
@@ -115,13 +169,17 @@ export abstract class SimDevice {
 
   portView(name: string): PortView {
     const p = this.ports.get(name)!;
-    const isHostOrRouter = this.type === "router" || this.type === "pc" || this.type === "server";
-    const isSvi = this.type === "switch-l3" && p.name.startsWith("Vl");
+    const isHostOrRouter = this.type === "router" || this.type === "pc" || this.type === "server" || this.type === "laptop" || this.type === "phone" || this.type === "firewall";
+    const isSvi = (this.type === "switch-l3" || this.type === "proxmox") && (p.name.startsWith("Vl") || p.name.startsWith("vmbr"));
     return {
       name: p.name,
       adminUp: p.adminUp,
       operUp: p.operUp,
       connected: isSvi ? p.operUp : !!p.linkId,
+      connector: p.connector,
+      portKind: p.portKind,
+      speedMbps: p.maxMbps,
+      zone: p.zone,
       ip: (p as any).ip,
       prefix: (p as any).prefix,
       mode: isHostOrRouter || isSvi ? "routed" : (p.mode || "access"),

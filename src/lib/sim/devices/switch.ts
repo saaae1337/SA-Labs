@@ -2,7 +2,7 @@
 import {
   Frame, macBroadcast, macStp, isMulticastMac, NodeCfg,
 } from "../core";
-import { IosPingDevice, Port } from "./base";
+import { IosPingDevice, Port, mkPort } from "./base";
 import { handleIosLine, iosComplete, iosHelp } from "../cli/ios";
 
 export interface MacEntry { port: string; expires: number }
@@ -14,14 +14,14 @@ export class SwitchL2 extends IosPingDevice {
   applyLabConfig(cfg: NodeCfg): void {
     this.macTable.clear();
     this.arp.clear();
-    for (let i = 1; i <= 8; i++) {
-      const name = `Gi0/${i}`;
-      if (!this.ports.has(name)) {
-        this.ports.set(name, {
-          name, mac: "", adminUp: true, operUp: false, mode: "access", vlan: 1,
-          counters: { rx: 0, tx: 0, errors: 0, drops: 0 },
-          stpRole: "designated", stpState: "disabled",
-        });
+    // все аппаратные порты из спецификации (RJ45 + SFP+ + console)
+    for (const hw of this.spec.ports) {
+      if (!this.ports.has(hw.name)) {
+        const p = mkPort(hw);
+        p.mode = "access"; p.vlan = 1;
+        p.stpRole = hw.kind === "eth" ? "designated" : "disabled";
+        p.stpState = "disabled";
+        this.ports.set(hw.name, p);
       }
     }
     if (!cfg.vlans?.some((v) => v.id === 1)) {

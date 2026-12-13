@@ -2,7 +2,7 @@
 "use client";
 import { create } from "zustand";
 import {
-  AnimPkt, CaptureRecord, LabDoc, LogRecord, TopoLinkView, TopoNodeView, deepClone, NodeType,
+  AnimPkt, CaptureRecord, LabDoc, LogRecord, TopoLinkView, TopoNodeView, deepClone, NodeType, GuestCfg,
 } from "./sim/core";
 import type { NodeTables, UiToWorker, WorkerToUi } from "./protocol";
 import { terminalBus } from "./terminal-bus";
@@ -47,6 +47,28 @@ export interface Settings {
   anims: boolean;      // анимация пакетов
 }
 
+/* плавающее окно устройства (двойной клик) */
+export interface DeviceWindow {
+  nodeId: string;
+  x: number; y: number; w: number; h: number;
+  tab: string;
+  maximized: boolean;
+}
+
+/* контекстное меню правой кнопки */
+export interface ContextMenuState {
+  x: number; y: number;
+  kind: "node" | "link" | "canvas";
+  id?: string;          // nodeId или linkId
+  linkId?: string;
+}
+
+/* выбор порта при прокладке кабеля */
+export interface PortPick {
+  nodeId: string;
+  screenX: number; screenY: number;
+}
+
 interface SimState {
   booted: boolean;
   nodes: TopoNodeView[];
@@ -89,8 +111,19 @@ interface SimState {
   pendingExport: "download" | "snapshot" | null;
 
   linkMode: boolean;
-  linkFrom: string | null;
+  linkFrom: string | null;          // nodeId первого устройства
+  linkFromPort: string | null;      // выбранный порт первого устройства
+  cableId: string;                  // выбранный тип кабеля
+  portPick: PortPick | null;        // открыто окно выбора порта
   toasts: Toast[];
+
+  contextMenu: ContextMenuState | null;
+  deviceWindows: DeviceWindow[];
+
+  sidebarRail: boolean;             // левая панель в режиме рельсы (иконки)
+  rightCollapsed: boolean;          // правая панель скрыта
+  termHeight: number;               // высота док-панели терминалов, px
+  termCollapsed: boolean;
 
   paletteOpen: boolean;
   exam: ExamState | null;
@@ -110,13 +143,43 @@ interface SimState {
   openTerminal(id: string): void;
   closeTerminal(id: string): void;
 
-  addNode(type: NodeType): void;
+  addNode(type: NodeType, osPreset?: string): void;
   removeSelected(): void;
   startLink(): void;
+  setLinkCable(id: string): void;
+  linkPortPick(nodeId: string, screenX: number, screenY: number): void;
+  closePortPick(): void;
+  pickPort(port: string): void;
   canvasClickNode(id: string): void;
+  canvasClickLink(id: string): void;
   setSpeed(s: number): void;
   togglePause(): void;
   step(): void;
+
+  /* правый клик */
+  openContextMenu(x: number, y: number, kind: "node" | "link" | "canvas", id?: string): void;
+  closeContextMenu(): void;
+  renameNode(id: string, hostname: string): void;
+  togglePower(id: string): void;
+  installOs(nodeId: string, distro: string): void;
+
+  /* гости Proxmox */
+  guestCreate(parentId: string, g: GuestCfg): void;
+  guestRemove(parentId: string, vmid: number): void;
+  guestState(parentId: string, vmid: number, state: "stopped" | "running"): void;
+
+  /* плавающие окна */
+  openDeviceWindow(nodeId: string, tab?: string): void;
+  closeDeviceWindow(nodeId: string): void;
+  setDeviceWindowRect(nodeId: string, rect: Partial<Pick<DeviceWindow, "x" | "y" | "w" | "h">>): void;
+  setDeviceWindowTab(nodeId: string, tab: string): void;
+  toggleDeviceWindowMax(nodeId: string): void;
+
+  /* макет */
+  setSidebarRail(v: boolean): void;
+  setRightCollapsed(v: boolean): void;
+  setTermHeight(px: number): void;
+  setTermCollapsed(v: boolean): void;
 
   setRightTab(tab: "inspector" | "missions" | "journal"): void;
   runMissions(): void;
@@ -347,13 +410,36 @@ export const useSim = create<SimState>((set, get) => {
 
     linkMode: false,
     linkFrom: null,
+    linkFromPort: null,
+    cableId: "utp-cat5e",
+    portPick: null,
     toasts: [],
+
+    contextMenu: null,
+    deviceWindows: [],
+
+    sidebarRail: true,
+    rightCollapsed: false,
+    termHeight: 300,
+    termCollapsed: false,
 
     paletteOpen: false,
     exam: null,
 
     async boot(labId) {
       if (sim) return;
+      // восстановление макета
+      try {
+        const raw = localStorage.getItem("salabs-layout");
+        if (raw) {
+          const l = JSON.parse(raw);
+          set({
+            sidebarRail: l.sidebarRail ?? true,
+            rightCollapsed: l.rightCollapsed ?? false,
+            termHeight: l.termHeight ?? 300,
+          });
+        }
+      } catch {}
       await ensureDemoLabs();
       await get().refreshLabs();
       sim = makeSimClient(onMsg);
@@ -379,6 +465,7 @@ export const useSim = create<SimState>((set, get) => {
         selectedNodeId: null, selectedLinkId: null, terminals: [], linkMode: false, linkFrom: null,
         clock: 0, paused: false, tables: null,
         journal: [], pathResult: null, pathFrom: null, pathDst: "",
+        contextMenu: null, deviceWindows: [], portPick: null, linkFromPort: null,
       });
       sim?.post({ t: "init", lab: doc });
       get().refreshLabs();
@@ -443,19 +530,24 @@ export const useSim = create<SimState>((set, get) => {
       set((s) => ({ terminals: s.terminals.filter((t) => t !== id) }));
     },
 
-    addNode(type) {
+    addNode(type, osPreset) {
       const st = get();
       const names: Record<NodeType, string> = {
-        pc: "PC", server: "SRV", "switch-l2": "SW", "switch-l3": "SW-L3", router: "R",
+        pc: "PC", server: "SRV", laptop: "LT", phone: "PH", "switch-l2": "SW", "switch-l3": "SW-L3", router: "R", firewall: "FW", proxmox: "PVE",
       };
       const count = st.nodes.filter((n) => n.type === type).length + 1;
       const id = uid(type.split("-")[0]);
       const label = `${names[type]}-${count}`;
       const x = 260 + Math.round(Math.random() * 260);
       const y = 200 + Math.round(Math.random() * 180);
-      sim?.post({ t: "addNode", id, type, label, x, y });
+      const os = osPreset ?? (type === "pc" || type === "laptop" || type === "phone" || type === "server" ? "none" : undefined);
+      sim?.post({ t: "addNode", id, type, label, x, y, os });
       set({ labDirty: true });
-      get().toast(`Добавлено устройство ${label}`, "info");
+      if (os === "none") {
+        get().toast(`${label} добавлена «голая железяка» — двойной клик → Система → Установить ОС`, "info");
+      } else {
+        get().toast(`Добавлено устройство ${label}`, "info");
+      }
     },
 
     removeSelected() {
@@ -470,6 +562,7 @@ export const useSim = create<SimState>((set, get) => {
         set({
           selectedNodeId: null,
           terminals: st.terminals.filter((t) => t !== id),
+          deviceWindows: st.deviceWindows.filter((w) => w.nodeId !== id),
           labDirty: true,
         });
         get().toast("Устройство удалено", "info");
@@ -477,36 +570,184 @@ export const useSim = create<SimState>((set, get) => {
     },
 
     startLink() {
-      set((s) => ({ linkMode: !s.linkMode, linkFrom: null }));
+      set((s) => ({ linkMode: !s.linkMode, linkFrom: null, linkFromPort: null, portPick: null }));
+    },
+
+    setLinkCable(id) {
+      set({ cableId: id });
+      const st = get();
+      if (st.linkMode && st.linkFrom) {
+        // при смене кабеля в середине — начать сначала
+        set({ linkFrom: null, linkFromPort: null });
+      }
+    },
+
+    linkPortPick(nodeId, screenX, screenY) {
+      set({ portPick: { nodeId, screenX, screenY } });
+    },
+
+    closePortPick() {
+      set({ portPick: null });
+    },
+
+    pickPort(port) {
+      const st = get();
+      if (!st.portPick) return;
+      const nodeId = st.portPick.nodeId;
+      if (!st.linkFrom) {
+        // первый конец кабеля
+        set({ linkFrom: nodeId, linkFromPort: port, portPick: null });
+        get().toast(`Порт ${port} готов — выберите второе устройство`, "info");
+        return;
+      }
+      if (st.linkFrom === nodeId) {
+        set({ portPick: null });
+        return;
+      }
+      // второй конец — соединяем с учётом выбранного кабеля
+      const from = st.linkFrom, fromPort = st.linkFromPort || undefined;
+      const nodeA = st.nodes.find((n) => n.id === from);
+      const nodeB = st.nodes.find((n) => n.id === nodeId);
+      const freeA = fromPort ? null : nodeA?.ports.find((p) => !p.connected && p.portKind === "eth");
+      const freeB = nodeB?.ports.find((p) => !p.connected && p.portKind === "eth");
+      const aPort = fromPort || freeA?.name;
+      const bPort = port || freeB?.name;
+      set({ portPick: null, linkFrom: null, linkFromPort: null, linkMode: false, labDirty: true });
+      if (!aPort || !bPort) {
+        get().toast("Нет свободных портов — выберите другие порты или устройство", "error");
+        return;
+      }
+      sim?.post({ t: "addLink", fromNode: from, fromPort: aPort, toNode: nodeId, toPort: bPort, cable: st.cableId, reqId: nextReq() });
     },
 
     canvasClickNode(id) {
       const st = get();
       if (st.linkMode) {
-        if (!st.linkFrom) {
-          set({ linkFrom: id });
-          get().toast("Выберите второе устройство для соединения", "info");
-        } else if (st.linkFrom === id) {
-          set({ linkFrom: null });
-        } else {
-          const from = st.linkFrom;
-          // авто-выбор первых свободных портов на обоих устройствах (валидация)
-          const nodeA = st.nodes.find((n) => n.id === from);
-          const nodeB = st.nodes.find((n) => n.id === id);
-          const freeA = nodeA?.ports.find((p) => !p.connected);
-          const freeB = nodeB?.ports.find((p) => !p.connected);
-          if (!freeA || !freeB) {
-            get().toast(`Нет свободных портов на ${!freeA ? nodeA?.hostname || from : nodeB?.hostname || id}`, "error");
-            set({ linkFrom: null, linkMode: false });
+        // выбор порта открывает канвас (координаты экрана известны только там)
+        if (!st.linkFrom || st.linkFrom === id || (st.linkFrom && st.linkFromPort)) {
+          if (st.linkFrom && st.linkFrom !== id && st.linkFromPort) {
+            // оба конца выбраны — второй конец выбирается через pickPort после клика по второму узлу
+            set({ selectedNodeId: id, selectedLinkId: null });
             return;
           }
-          sim?.post({ t: "addLink", fromNode: from, fromPort: freeA.name, toNode: id, toPort: freeB.name, reqId: nextReq() });
-          set({ linkFrom: null, linkMode: false, labDirty: true });
-          get().toast("Кабель подключён", "success");
         }
+        set({ selectedNodeId: id, selectedLinkId: null });
       } else {
         set({ selectedNodeId: id, selectedLinkId: null });
       }
+    },
+
+    canvasClickLink(id) {
+      set({ selectedLinkId: id, selectedNodeId: null });
+    },
+
+    openContextMenu(x, y, kind, id) {
+      if (kind === "node") set({ selectedNodeId: id ?? null, selectedLinkId: null });
+      if (kind === "link") set({ selectedLinkId: id ?? null, selectedNodeId: null });
+      set({ contextMenu: { x, y, kind, id } });
+    },
+
+    closeContextMenu() {
+      set({ contextMenu: null });
+    },
+
+    renameNode(id, hostname) {
+      if (!hostname.trim()) return;
+      sim?.post({ t: "rename", id, hostname: hostname.trim() });
+      set({ labDirty: true });
+      get().toast(`Устройство переименовано: ${hostname.trim()}`, "success");
+    },
+
+    togglePower(id) {
+      const st = get();
+      const n = st.nodes.find((x) => x.id === id);
+      const on = !(n?.powered ?? true);
+      sim?.post({ t: "power", nodeId: id, on });
+      set({ labDirty: true });
+      get().toast(on ? `${n?.hostname || id}: питание включено` : `${n?.hostname || id}: питание отключено`, on ? "success" : "warning");
+    },
+
+    installOs(nodeId, distro) {
+      const st = get();
+      const n = st.nodes.find((x) => x.id === nodeId);
+      if (!n) return;
+      sim?.post({ t: "installOs", nodeId, distro });
+      get().openTerminal(nodeId);
+      get().toast(`${n.hostname}: начата установка ${distro}`, "info");
+    },
+
+    guestCreate(parentId, g) {
+      sim?.post({ t: "addGuest", parentId, guest: deepClone(g) });
+      set({ labDirty: true });
+    },
+
+    guestRemove(parentId, vmid) {
+      const gid = `${parentId}-v${vmid}`;
+      set((s) => ({ terminals: s.terminals.filter((t) => t !== gid) }));
+      sim?.post({ t: "removeGuest", parentId, vmid });
+      set({ labDirty: true });
+    },
+
+    guestState(parentId, vmid, state) {
+      sim?.post({ t: "guestState", parentId, vmid, state });
+      set({ labDirty: true });
+      if (state === "running") get().toast(`Гость ${vmid} запущен`, "success");
+    },
+
+    openDeviceWindow(nodeId, tab = "overview") {
+      const st = get();
+      const idx = st.deviceWindows.length;
+      const existing = st.deviceWindows.find((w) => w.nodeId === nodeId);
+      if (existing) {
+        set({ deviceWindows: st.deviceWindows.map((w) => w.nodeId === nodeId ? { ...w, tab } : w), selectedNodeId: nodeId });
+        return;
+      }
+      const w: DeviceWindow = {
+        nodeId,
+        x: 140 + idx * 36,
+        y: 90 + idx * 32,
+        w: 460,
+        h: 380,
+        tab,
+        maximized: false,
+      };
+      set({ deviceWindows: [...st.deviceWindows, w], selectedNodeId: nodeId, selectedLinkId: null });
+    },
+
+    closeDeviceWindow(nodeId) {
+      set((s) => ({ deviceWindows: s.deviceWindows.filter((w) => w.nodeId !== nodeId) }));
+    },
+
+    setDeviceWindowRect(nodeId, rect) {
+      set((s) => ({ deviceWindows: s.deviceWindows.map((w) => w.nodeId === nodeId ? { ...w, ...rect } : w) }));
+    },
+
+    setDeviceWindowTab(nodeId, tab) {
+      set((s) => ({ deviceWindows: s.deviceWindows.map((w) => w.nodeId === nodeId ? { ...w, tab } : w) }));
+    },
+
+    toggleDeviceWindowMax(nodeId) {
+      set((s) => ({ deviceWindows: s.deviceWindows.map((w) => w.nodeId === nodeId ? { ...w, maximized: !w.maximized } : w) }));
+    },
+
+    setSidebarRail(v) {
+      set({ sidebarRail: v });
+      try { localStorage.setItem("salabs-layout", JSON.stringify({ sidebarRail: v, rightCollapsed: get().rightCollapsed, termHeight: get().termHeight })); } catch {}
+    },
+
+    setRightCollapsed(v) {
+      set({ rightCollapsed: v });
+      try { localStorage.setItem("salabs-layout", JSON.stringify({ sidebarRail: get().sidebarRail, rightCollapsed: v, termHeight: get().termHeight })); } catch {}
+    },
+
+    setTermHeight(px) {
+      const h = Math.max(120, Math.min(720, Math.round(px)));
+      set({ termHeight: h });
+      try { localStorage.setItem("salabs-layout", JSON.stringify({ sidebarRail: get().sidebarRail, rightCollapsed: get().rightCollapsed, termHeight: h })); } catch {}
+    },
+
+    setTermCollapsed(v) {
+      set({ termCollapsed: v });
     },
 
     setSpeed(s) {

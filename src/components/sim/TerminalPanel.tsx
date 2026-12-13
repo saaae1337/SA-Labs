@@ -201,32 +201,55 @@ export default function TerminalDock() {
   const terminals = useSim((s) => s.terminals);
   const nodes = useSim((s) => s.nodes);
   const closeTerminal = useSim((s) => s.closeTerminal);
+  const termHeight = useSim((s) => s.termHeight);
+  const setTermHeight = useSim((s) => s.setTermHeight);
+  const termCollapsed = useSim((s) => s.termCollapsed);
+  const setTermCollapsed = useSim((s) => s.setTermCollapsed);
   const [active, setActive] = useState<string | null>(null);
   const prevRef = useRef<string[]>([]);
+  const dragRef = useRef<{ startY: number; startH: number } | null>(null);
 
   useEffect(() => {
     const added = terminals.find((t) => !prevRef.current.includes(t));
     prevRef.current = terminals;
-    if (added) { setActive(added); return; }
+    if (added) { setActive(added); if (termCollapsed) setTermCollapsed(false); return; }
     if (!active && terminals.length) setActive(terminals[0]);
     if (active && !terminals.includes(active)) setActive(terminals[0] || null);
-  }, [terminals, active]);
+  }, [terminals, active, termCollapsed, setTermCollapsed]);
+
+  const onDragMove = (e: React.PointerEvent) => {
+    const d = dragRef.current;
+    if (!d) return;
+    setTermHeight(d.startH - (e.clientY - d.startY));
+  };
 
   if (!terminals.length) return null;
 
   return (
-    <div className="term-dock">
+    <div className="term-dock" style={{ height: termCollapsed ? 34 : termHeight }}>
+      <div
+        className="term-resize"
+        onPointerDown={(e) => {
+          (e.target as Element).setPointerCapture?.(e.pointerId);
+          dragRef.current = { startY: e.clientY, startH: termHeight };
+        }}
+        onPointerMove={onDragMove}
+        onPointerUp={() => { dragRef.current = null; }}
+        onDoubleClick={() => setTermCollapsed(!termCollapsed)}
+        title="Потянуть для изменения высоты · двойной клик — свернуть"
+      />
       <div className="term-tabs">
         {terminals.map((id) => {
           const n = nodes.find((x) => x.id === id);
+          const isGuest = n?.guestMeta != null;
           return (
             <div
               key={id}
               className={`term-tab ${active === id ? "active" : ""}`}
               onClick={() => setActive(id)}
             >
-              <span className={`dot ${n?.type === "router" ? "r" : n?.type === "switch-l2" || n?.type === "switch-l3" ? "s" : "p"}`} />
-              {n?.hostname || id}
+              <span className={`dot ${n?.type === "router" || n?.type === "firewall" ? "r" : n?.type === "switch-l2" || n?.type === "switch-l3" || n?.type === "proxmox" ? "s" : "p"}`} />
+              {isGuest ? `guest·${n?.guestMeta?.vmid}` : n?.hostname || id}
               <button
                 className="term-close"
                 onClick={(e) => { e.stopPropagation(); closeTerminal(id); }}
@@ -236,14 +259,19 @@ export default function TerminalDock() {
           );
         })}
         <div className="term-tabs-hint">Tab — автодополнение · ? — справка · ↑↓ — история · Ctrl+C — прервать ping</div>
+        <button className={`term-fold ${termCollapsed ? "closed" : ""}`} onClick={() => setTermCollapsed(!termCollapsed)} title="Свернуть/развернуть док-панель">
+          {termCollapsed ? "▲" : "▼"}
+        </button>
       </div>
-      <div className="term-views">
-        {terminals.map((id) => (
-          <div key={id} className="term-view" style={{ display: active === id ? "block" : "none" }}>
-            <TerminalView nodeId={id} visible={active === id} />
-          </div>
-        ))}
-      </div>
+      {!termCollapsed && (
+        <div className="term-views">
+          {terminals.map((id) => (
+            <div key={id} className="term-view" style={{ display: active === id ? "block" : "none" }}>
+              <TerminalView nodeId={id} visible={active === id} />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

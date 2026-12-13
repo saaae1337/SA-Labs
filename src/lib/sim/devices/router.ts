@@ -5,7 +5,7 @@ import {
   PORT_DHCP_CLIENT, PORT_DHCP_SERVER, NAT_TIMEOUT_ICMP_MS, NAT_TIMEOUT_TCP_MS, NAT_TIMEOUT_UDP_MS,
   DhcpMsg, AclRule, OSPF,
 } from "../core";
-import { IosPingDevice, Port } from "./base";
+import { IosPingDevice, Port, mkPort } from "./base";
 import { handleIosLine, iosComplete, iosHelp } from "../cli/ios";
 import { DhcpClient, DhcpLease, poolForNetwork, leaseFromPool, existingLease, serverReply, poolPrefix, poolNetwork, ipInPoolNet, poolInRange, LeaseEntry } from "./dhcp";
 import { OspfProcess } from "../protocols/ospf";
@@ -66,13 +66,11 @@ export class Router extends IosPingDevice {
     for (const [, c] of this.dhcpClients) c.stop(true);
     this.dhcpClients.clear();
     this.dhcpLeases.clear();
-    for (let i = 0; i < 4; i++) {
-      const name = `Gi0/${i}`;
-      if (!this.ports.has(name)) {
-        this.ports.set(name, {
-          name, mac: "", adminUp: false, operUp: false,
-          counters: { rx: 0, tx: 0, errors: 0, drops: 0 },
-        });
+    for (const hw of this.spec.ports) {
+      if (!this.ports.has(hw.name)) {
+        this.ports.set(hw.name, mkPort(hw));
+        const p = this.ports.get(hw.name)!;
+        p.adminUp = false;
       }
     }
     for (const ic of cfg.interfaces) {

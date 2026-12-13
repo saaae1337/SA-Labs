@@ -1063,4 +1063,139 @@ export const LAB_DC_SPINE_LEAF: LabDoc = {
   ],
 };
 
-export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF];
+
+/* ---------- Лаборатория 10: Офис на Proxmox VE ---------- */
+
+export const LAB_PROXMOX_OFFICE: LabDoc = {
+  version: "1.3",
+  meta: {
+    id: "lab-proxmox-office",
+    title: "Офис на Proxmox: гипервизор, ВМ и контейнер",
+    author: "SA Labs",
+    description:
+      "Полноценная среда: на сервере установлен Proxmox VE, внутри него — ВМ с nginx и LXC-контейнер. Гости подключены к бриджу vmbr0 и живут в общей сети офиса. Установите ОС на офисный ПК, запустите гостей и проверьте связь с ними.",
+    difficulty: "intermediate",
+    tags: ["proxmox", "pve", "vm", "lxc", "bridge", "office"],
+    examMinutes: 15,
+  },
+  simulation: { seed: 77, timeScale: 1 },
+  nodes: [
+    {
+      id: "pve-1", type: "proxmox", os: "proxmox", label: "PVE-1 (гипервизор)",
+      position: { x: 480, y: 120 },
+      config: {
+        hostname: "pve-1",
+        interfaces: [{ name: "eno1", up: true }],
+        os: { kind: "proxmox", state: "ready", distro: "Proxmox VE 8.2", user: "root" },
+        mgmt: { ip: "10.10.0.5", prefix: 24, gateway: "10.10.0.1", dns: ["10.10.10.30"] },
+        guests: [
+          {
+            vmid: 100, kind: "vm", name: "web-app",
+            osKind: "linux", distro: "Debian 12",
+            cores: 2, ramMiB: 2048, diskGiB: 16,
+            bridge: "vmbr0", vlan: 1, state: "stopped",
+            services: ["sshd", "nginx"],
+            ipCfg: { ip: "10.10.10.20", prefix: 24, gateway: "10.10.10.1" },
+          },
+          {
+            vmid: 101, kind: "ct", name: "db-ct",
+            osKind: "linux", distro: "Debian 12",
+            cores: 1, ramMiB: 1024, diskGiB: 8,
+            bridge: "vmbr0", vlan: 1, state: "stopped",
+            services: ["sshd"],
+            ipCfg: { ip: "10.10.10.30", prefix: 24, gateway: "10.10.10.1" },
+          },
+        ],
+      },
+    },
+    {
+      id: "sw-1", type: "switch-l2", os: "cisco-ios-15", label: "SW-1",
+      position: { x: 480, y: 300 },
+      config: { hostname: "SW-1", vlans: [{ id: 1, name: "default" }], interfaces: [] },
+    },
+    {
+      id: "r-1", type: "router", os: "cisco-ios-15", label: "R-1 (шлюз)",
+      position: { x: 760, y: 300 },
+      config: {
+        hostname: "R-1",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.10.10.1", prefix: 24, up: true },
+          { name: "Gi0/1", ip: "10.10.0.1", prefix: 24, up: true },
+        ],
+        routes: [],
+      },
+    },
+    {
+      id: "pc-office", type: "pc", os: "none", label: "PC-офис (без ОС)",
+      position: { x: 200, y: 300 },
+      config: {
+        hostname: "pc-office",
+        interfaces: [{ name: "eth0", up: true }],
+        os: { kind: "linux", state: "none", distro: "—" },
+      },
+    },
+  ],
+  links: [
+    { id: "lp1", from: "pve-1:eno1", to: "sw-1:Gi0/1", type: "copper", cable: "utp-cat6a", length: 4 },
+    { id: "lp2", from: "sw-1:Gi0/2", to: "r-1:Gi0/0", type: "copper", cable: "utp-cat5e", length: 3 },
+    { id: "lp3", from: "sw-1:Gi0/3", to: "r-1:Gi0/1", type: "copper", cable: "utp-cat5e", length: 3 },
+    { id: "lp4", from: "pc-office:eth0", to: "sw-1:Gi0/4", type: "copper", cable: "utp-cat5e", length: 12 },
+  ],
+  missions: [
+    {
+      id: "pm1",
+      title: "Шаг 1. ОС на офисном ПК",
+      description:
+        "Офисный ПК — «голая железяка». Откройте панель управления (двойной клик по устройству), вкладка «Система» и установите ОС. Затем настройте сеть: адрес 10.10.10.50/24 и шлюз 10.10.10.1.",
+      difficulty: "beginner",
+      checks: [
+        { type: "os-installed", node: "pc-office", desc: "На pc-office установлена операционная система" },
+        { type: "ip-in-subnet", node: "pc-office", subnet: "10.10.10.0", prefix: 24, desc: "На ПК адрес из сети 10.10.10.0/24" },
+        { type: "ping", from: "pc-office", to: "10.10.10.1", desc: "Шлюз R-1 (10.10.10.1) отвечает" },
+      ],
+      hints: [
+        "Двойной клик по ПК → «Система» → «Установить Debian 12». Установка видна в терминале.",
+        "ip addr add 10.10.10.50/24 dev eth0 и ip route add default via 10.10.10.1.",
+        "ping 10.10.10.1 проверит шлюз.",
+      ],
+      solution: "установить ОС → ip addr add 10.10.10.50/24 dev eth0 → ip route add default via 10.10.10.1 → ping 10.10.10.1",
+    },
+    {
+      id: "pm2",
+      title: "Шаг 2. Запуск гостей гипервизора",
+      description:
+        "На PVE-1 уже установлены Proxmox VE и два гостя: ВМ 100 (web-app) и контейнер 101 (db-ct). Запустите их через панель управления (вкладка «Proxmox») или CLI: qm start 100, pct start 101. Загляните в qm list и на хранилища pvesm status.",
+      difficulty: "intermediate",
+      checks: [
+        { type: "vm-running", node: "pve-1", vmid: 100, desc: "ВМ 100 (web-app) запущена" },
+        { type: "vm-running", node: "pve-1", vmid: 101, desc: "Контейнер 101 (db-ct) запущен" },
+      ],
+      hints: [
+        "Панель управления PVE-1: вкладка «Proxmox» → кнопка «Запуск» у каждого гостя.",
+        "Через терминал PVE: qm start 100 && pct start 101.",
+        "qm list покажет таблицу гостей со статусом running.",
+      ],
+      solution: "qm start 100 && pct start 101 (в терминале pve-1)",
+    },
+    {
+      id: "pm3",
+      title: "Шаг 3. Офисный ПК → ВМ с nginx",
+      description:
+        "ВМ 100 (web-app, 10.10.10.20) подключена к бриджу vmbr0 и видна в сети как обычный узел. Проверьте с офисного ПК: ping 10.10.10.20 и curl http://10.10.10.20 — страница должна прийти от nginx внутри ВМ.",
+      difficulty: "intermediate",
+      checks: [
+        { type: "ping", from: "pc-office", to: "10.10.10.20", desc: "ping до web-app (10.10.10.20) проходит через бридж vmbr0" },
+        { type: "http-ok", from: "pc-office", host: "10.10.10.20", desc: "curl http://10.10.10.20 возвращает страницу nginx из ВМ" },
+        { type: "ping", from: "pc-office", to: "10.10.10.30", desc: "ping до контейнера db-ct (10.10.10.30)" },
+      ],
+      hints: [
+        "Трафик идёт: eth0 ВМ → tap100i0 → vmbr0 → eno1 PVE-1 → SW-1 → ПК.",
+        "Кадры ВМ тегируются? Нет: VLAN tag 1 — без тега, бридж пропускает их как есть.",
+        "Если curl не отвечает — убедитесь, что nginx running внутри ВМ (консоль гостя: кнопка «Консоль» у ВМ 100).",
+      ],
+      solution: "ping -c 4 10.10.10.20 && curl http://10.10.10.20 && ping -c 4 10.10.10.30 (с pc-office)",
+    },
+  ],
+};
+
+export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE];

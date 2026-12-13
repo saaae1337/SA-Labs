@@ -4,18 +4,25 @@
 import {
   AnimPkt, CaptureRecord, EventHeap, Frame, LabDoc, LabLink, LogRecord,
   macBroadcast, macStp, MissionCheck, Rng, TopoLinkView, TopoNodeView, deepClone, inSubnet,
+  GuestCfg, guestNodeId, tapPortName, defaultOsOf,
 } from "./core";
-import { DeviceCtx, Port, SimDevice } from "./devices/base";
+import { DeviceCtx, Port, SimDevice, mkPort } from "./devices/base";
 import { Host } from "./devices/host";
 import { Router } from "./devices/router";
 import { SwitchL2 } from "./devices/switch";
 import { SwitchL3 } from "./devices/switch3";
+import { Firewall } from "./devices/firewall";
+import { Proxmox } from "./devices/proxmox";
+import { cableById, checkCableConnect, lengthFromCanvas, specOf, ethPortsOf } from "./hardware";
 
 interface SimLink extends LabLink {
   a: { node: string; port: string };
   b: { node: string; port: string };
   up: boolean;
   length: number;
+  cable: string;          // CableId
+  speedMbps: number;      // согласованная скорость
+  hidden?: boolean;
 }
 
 interface LocalEvent { fn: () => void; key?: string; node: string }
@@ -72,14 +79,22 @@ export class Engine {
     for (const n of doc.nodes) {
       const dev = this.createDevice(n.id, n.type, n.label || n.config.hostname, deepClone(n.config));
       (dev as any)._position = { ...n.position };
+      if (n.os) (dev as any)._osPreset = n.os;
       this.nodes.set(n.id, dev);
     }
     for (const l of doc.links || []) this.buildLink(l);
-    // MAC и operUp
+    // гости Proxmox — материализация ВМ/CT как отдельных узлов
+    for (const [id, dev] of [...this.nodes.entries()]) {
+      if (dev.type === "proxmox") {
+        for (const g of (dev.cfg.guests || []) as GuestCfg[]) this.materializeGuest(id, g);
+      }
+    }
+    // MAC, ОС и operUp
     for (const dev of this.nodes.values()) {
       for (const p of dev.portList()) {
         if (!p.mac) p.mac = this.genMac();
       }
+      if (dev instanceof Host) void dev.os;   // инициализировать cfg.os (дистрибутив по умолчанию)
       dev.recalcOper();
     }
     this.recomputeStp(true);
@@ -98,11 +113,14 @@ export class Engine {
   createDevice(id: string, type: string, label: string, cfg: any): SimDevice {
     const dev =
       type === "router" ? new Router(id, type as any, label, cfg) :
+      type === "firewall" ? new Firewall(id, type as any, label, cfg) :
+      type === "proxmox" ? new Proxmox(id, type as any, label, cfg) :
       type === "switch-l3" ? new SwitchL3(id, type as any, label, cfg) :
       type === "switch-l2" ? new SwitchL2(id, type as any, label, cfg) :
       new Host(id, type as any, label, cfg);
     dev.ctx = this.ctxFor(dev);
     dev.applyLabConfig(dev.cfg);
+    if (cfg.powered === false) dev.setPower(false);
     return dev;
   }
 
@@ -119,9 +137,12 @@ export class Engine {
     if (!da || !db) return null;
     const pa = da.port(fp), pb = db.port(tp);
     if (!pa || !pb) return null;
+    const cable = cableById(l.cable || "utp-cat5e") ? l.cable || "utp-cat5e" : "utp-cat5e";
+    const spec = cableById(cable)!;
+    const speed = spec.maxMbps === 0 ? 0 : Math.min(pa.maxMbps, pb.maxMbps, spec.maxMbps);
     const link: SimLink = {
       ...l, a: { node: fa, port: fp }, b: { node: ta, port: tp },
-      up: true, length: l.length ?? 5,
+      up: true, length: l.length ?? 5, cable, speedMbps: speed, hidden: l.hidden,
     };
     this.links.set(l.id, link);
     pa.linkId = l.id; pa.peer = { node: ta, port: tp };
@@ -157,6 +178,53 @@ export class Engine {
         return (t as any).svcRunning?.has(unit) ?? false;
       },
       deviceProbe: (fromNode, dstIp) => this.probeL3(fromNode, dstIp),
+      setPower: (nodeId, on) => {
+        const t = this.nodes.get(nodeId);
+        if (t) t.setPower(on);
+      },
+      deviceConsolePeer: (nodeId) => this.consolePeerOf(nodeId),
+      linkInfoOf: (nodeId, port) => this.linkInfoOf(nodeId, port),
+      guestCreate: (parentId, g) => this.addGuest(parentId, g),
+      guestRemove: (parentId, vmid) => this.removeGuest(parentId, vmid),
+      guestState: (parentId, vmid, state) => this.setGuestState(parentId, vmid, state),
+    };
+  }
+
+  /** peer console-порта: консольный кабель USB-A ↔ Console RJ45 */
+  consolePeerOf(nodeId: string): string | null {
+    for (const l of this.links.values()) {
+      if (l.cable !== "console") continue;
+      const ends = [l.a, l.b];
+      const mine = ends.find((e) => e.node === nodeId);
+      if (!mine) continue;
+      const other = ends.find((e) => e !== mine)!;
+      const myPort = this.nodes.get(mine.node)?.port(mine.port);
+      const otherPort = this.nodes.get(other.node)?.port(other.port);
+      if (!myPort || !otherPort) continue;
+      // ответ — устройство с console-портом (проверка что мой конец — usba)
+      if (myPort.connector === "usba" && otherPort.connector === "console") return other.node;
+      if (myPort.connector === "console" && otherPort.connector === "usba") return other.node;
+    }
+    return null;
+  }
+
+  /** физические параметры линка для ethtool / show interfaces status */
+  linkInfoOf(nodeId: string, port: string): { cableName: string; cableId?: string; speedMbps: number; length: number; peer?: string; peerPort?: string } | null {
+    const dev = this.nodes.get(nodeId);
+    const p = dev?.port(port);
+    if (!p?.linkId) return null;
+    const link = this.links.get(p.linkId);
+    if (!link) return null;
+    const c = cableById(link.cable);
+    const other = link.a.node === nodeId ? link.b : link.a;
+    const otherPort = link.a.node === nodeId ? link.b.port : link.a.port;
+    return {
+      cableName: c?.name || "кабель",
+      cableId: link.cable,
+      speedMbps: link.speedMbps,
+      length: link.length,
+      peer: this.nodes.get(other.node)?.hostname,
+      peerPort: otherPort,
     };
   }
 
@@ -313,7 +381,7 @@ export class Engine {
   private stpHelloAt = 0;
 
   private isSwitchDev(d: SimDevice | undefined): boolean {
-    return d?.type === "switch-l2" || d?.type === "switch-l3";
+    return d?.type === "switch-l2" || d?.type === "switch-l3" || d?.type === "proxmox";
   }
 
   private stpHelloTick(): void {
@@ -338,7 +406,7 @@ export class Engine {
   }
 
   recomputeStp(initial = false): void {
-    const switches = [...this.nodes.values()].filter((d) => d.type === "switch-l2" || d.type === "switch-l3") as SwitchL2[];
+    const switches = [...this.nodes.values()].filter((d) => d.type === "switch-l2" || d.type === "switch-l3" || d.type === "proxmox") as SwitchL2[];
     if (!switches.length) return;
 
     // рёбра: switch-switch линки с operUp с обеих сторон
@@ -468,18 +536,113 @@ export class Engine {
   addNode(id: string, type: string, label: string, position: { x: number; y: number }, os?: string): boolean {
     if (this.nodes.has(id)) return false;
     const cfg = defaultCfg(type, label);
+    if (os === "none") {
+      // новое устройство без ОС — установка через панель управления
+      (cfg as any).os = { kind: type === "phone" ? "android" : "linux", state: "none", distro: "—" };
+    } else if (os === "proxmox") {
+      (cfg as any).os = { kind: "proxmox", state: "ready", distro: "Proxmox VE 8.2", user: "root" };
+      cfg.hostname = label.replace(/\s+/g, "-");
+    }
     const dev = this.createDevice(id, type, label, cfg);
     (dev as any)._position = position;
-    if (os) (dev as any)._os = os;
     this.nodes.set(id, dev);
     this.recomputeStp();
     this.topoDirty = true;
     return true;
   }
 
+  /** переименование из контекстного меню/панели */
+  renameNode(id: string, hostname: string): boolean {
+    const dev = this.nodes.get(id);
+    if (!dev) return false;
+    dev.cfg.hostname = hostname;
+    dev.label = hostname;
+    this.topoDirty = true;
+    return true;
+  }
+
+  /** установка ОС на хост: выбор дистрибутива → прогресс → готово */
+  installOs(nodeId: string, distro: string): boolean {
+    const dev = this.nodes.get(nodeId);
+    if (!dev || !(dev instanceof Host)) return false;
+    if (dev.os.state === "installing") return false;
+    const kind = distro.toLowerCase().includes("windows") ? "windows"
+      : distro.toLowerCase().includes("proxmox") ? "proxmox"
+      : distro.toLowerCase().includes("android") ? "android" : "linux";
+    const os = dev.os;
+    os.kind = kind as any;
+    os.state = "installing";
+    os.distro = distro;
+    os.user = kind === "proxmox" ? "root" : kind === "windows" ? undefined : "user";
+    dev.osInstallProgress = 0;
+    if (kind === "proxmox") {
+      // установка Proxmox превращает сервер в гипервизор PVE
+      dev.cfg.mgmt = dev.cfg.mgmt || { };
+      this.log("info", `${dev.cfg.hostname}: выбран образ ${distro} — после установки узел станет гипервизором Proxmox VE`, nodeId);
+    }
+    const h = dev.cfg.hostname;
+    const steps = [
+      ["[ SA Labs UEFI ] Загрузка установщика…"],
+      [`${distro}: разворачивание корневой ФС…`],
+      [`${distro}: копирование пакетов (1/3)…`, `${distro}: копирование пакетов (2/3)…`, `${distro}: копирование пакетов (3/3)…`],
+      [`${distro}: настройка сети (DHCP отключён), hostname ${h}`],
+      [`${distro}: установка загрузчика GRUB/UEFI…`],
+      ["Установка завершена. Перезагрузка…"],
+    ];
+    const total = 5000;
+    let step = 0;
+    const tick = () => {
+      if (!this.nodes.has(nodeId)) return;
+      dev.osInstallProgress = Math.min(100, Math.round(((step + 1) / steps.length) * 100));
+      if (steps[step]) for (const s of steps[step]) this.outBuf.push({ nodeId, text: s, nl: true });
+      step++;
+      if (step < steps.length) {
+        this.schedule(total / steps.length, nodeId, tick, `osinst:${nodeId}`);
+      } else {
+        os.state = "ready";
+        os.installedAt = this.clock;
+        let promptDevice: SimDevice = dev;
+        // перенастройка устройства под новую ОС (Proxmox: пересоздать порты/бридж)
+        if (kind === "proxmox") {
+          const nd = this.createDevice(nodeId, "proxmox", dev.label, deepClone(dev.cfg));
+          (nd as any)._position = (dev as any)._position;
+          this.nodes.set(nodeId, nd);
+          promptDevice = nd;
+          // переприсоединить линки
+          for (const l of [...this.links.values()]) {
+            for (const end of [l.a, l.b] as const) {
+              if (end.node !== nodeId) continue;
+              const np = nd.port(end.port);
+              if (np) { np.linkId = l.id; np.peer = end === l.a ? { node: l.b.node, port: l.b.port } : { node: l.a.node, port: l.a.port }; }
+            }
+          }
+          nd.recalcOper();
+        }
+        this.outBuf.push({ nodeId, text: "", nl: true });
+        this.outBuf.push({ nodeId, text: promptDevice.cliPrompt(), nl: false });
+        this.log("success", `${h}: установлена ОС ${distro}`, nodeId);
+        this.topoDirty = true;
+      }
+    };
+    tick();
+    return true;
+  }
+
   removeNode(id: string): boolean {
     const dev = this.nodes.get(id);
     if (!dev) return false;
+    // гости Proxmox удаляются вместе с гипервизором
+    if (dev.type === "proxmox") {
+      for (const g of [...((dev.cfg.guests || []) as GuestCfg[])]) this.removeGuest(id, g.vmid);
+    }
+    // если удалили гостя — вычистить tap-порт и запись у родителя
+    if (dev.guestOf) {
+      const parent = this.nodes.get(dev.guestOf.parentId);
+      if (parent) {
+        (parent.cfg as any).guests = ((parent.cfg as any).guests || []).filter((g: GuestCfg) => g.vmid !== dev.guestOf!.vmid);
+        (parent as any).removeTap?.(dev.guestOf.vmid);
+      }
+    }
     // удалить линки
     for (const p of dev.portList()) if (p.linkId) this.removeLink(p.linkId);
     this.nodes.delete(id);
@@ -488,21 +651,36 @@ export class Engine {
     return true;
   }
 
-  addLink(fromNode: string, fromPort: string, toNode: string, toPort: string): { ok: boolean; reason?: string; linkId?: string } {
+  addLink(
+    fromNode: string, fromPort: string, toNode: string, toPort: string,
+    cableId = "utp-cat5e", lengthM?: number,
+  ): { ok: boolean; reason?: string; linkId?: string } {
     const da = this.nodes.get(fromNode), db = this.nodes.get(toNode);
     if (!da || !db) return { ok: false, reason: "Устройство не найдено" };
     if (fromNode === toNode) return { ok: false, reason: "Нельзя соединить устройство с самим собой" };
     const pa = da.port(fromPort), pb = db.port(toPort);
     if (!pa || !pb) return { ok: false, reason: "Порт не найден" };
     if (pa.linkId || pb.linkId) return { ok: false, reason: "Порт уже занят" };
+    // гостевые tap-порты и SVI не подключаются кабелями
+    if (pa.portKind === "eth" && /^(tap\d|vmbr)/.test(pa.name)) return { ok: false, reason: "Внутренний порт гостя не подключается кабелем" };
+    if (pb.portKind === "eth" && /^(tap\d|vmbr)/.test(pb.name)) return { ok: false, reason: "Внутренний порт гостя не подключается кабелем" };
+    if (pa.connector === "virtual" || pb.connector === "virtual") return { ok: false, reason: "К виртуальному порту кабель не подключается" };
     // дубликат линка между той же парой портов
     for (const l of this.links.values()) {
       const same = (l.a.node === fromNode && l.a.port === fromPort && l.b.node === toNode && l.b.port === toPort) ||
         (l.a.node === toNode && l.a.port === toPort && l.b.node === fromNode && l.b.port === fromPort);
       if (same) return { ok: false, reason: "Соединение уже существует" };
     }
+    // длина по канвасу (реализм среды передачи)
+    const posA = (da as any)._position || { x: 0, y: 0 };
+    const posB = (db as any)._position || { x: 0, y: 0 };
+    const dist = Math.hypot(posB.x - posA.x, posB.y - posA.y);
+    const length = lengthM ?? lengthFromCanvas(dist);
+    // проверка разъёмов и длины сегмента
+    const chk = checkCableConnect(cableId, { connector: pa.connector, maxMbps: pa.maxMbps }, { connector: pb.connector, maxMbps: pb.maxMbps }, length);
+    if (!chk.ok) return { ok: false, reason: chk.reason };
     const id = `l-${this.animSeq++}-${Math.floor(this.rng.next() * 1e6)}`;
-    const link = this.buildLink({ id, from: `${fromNode}:${fromPort}`, to: `${toNode}:${toPort}`, type: "copper", length: 5 });
+    const link = this.buildLink({ id, from: `${fromNode}:${fromPort}`, to: `${toNode}:${toPort}`, type: cableId.includes("utp") ? "copper" : cableId === "console" ? "copper" : "fiber", length, cable: cableId, speedMbps: chk.speedMbps });
     if (!link) return { ok: false, reason: "Ошибка создания соединения" };
     // обнаружение петли L2
     const loop = this.hasL2Loop();
@@ -510,6 +688,11 @@ export class Engine {
     da.recalcOper(); db.recalcOper();
     this.recomputeStp();
     this.topoDirty = true;
+    if (link.cable === "console") {
+      this.log("info", `Консольный кабель: ${da.cfg.hostname}:ttyUSB0 → console ${db.cfg.hostname} (или наоборот). Терминал ПК: команда console`);
+    } else if (link.speedMbps) {
+      this.log("success", `Линк ${da.cfg.hostname}:${fromPort} ⇄ ${db.cfg.hostname}:${toPort} — ${link.speedMbps} Мбит/с (${cableById(link.cable)?.name})`);
+    }
     return { ok: true, linkId: id };
   }
 
@@ -550,6 +733,118 @@ export class Engine {
     return false;
   }
 
+  /* ---------------- гости Proxmox (ВМ и CT) ---------------- */
+
+  /** создание гостя из конфига родителя (при build и из CLI/панели) */
+  private materializeGuest(parentId: string, g: GuestCfg): SimDevice | null {
+    const gid = guestNodeId(parentId, g.vmid);
+    if (this.nodes.has(gid)) return this.nodes.get(gid)!;
+    const parent = this.nodes.get(parentId);
+    if (!parent) return null;
+    // конфиг гостя: полноценный хост с одной сетевой картой (tap через бридж)
+    const gcfg: any = {
+      hostname: g.name,
+      interfaces: [{ name: "eth0", up: g.state === "running", ...(g.ipCfg || {}) }],
+      os: { kind: g.osKind, state: "ready", distro: g.distro, user: g.osKind === "windows" ? undefined : "root" },
+      powered: g.state === "running",
+      ...(g.ipCfg?.dns ? { dnsServers: g.ipCfg.dns } : {}),
+      ...(g.services ? { services: buildGuestServices(g) } : {}),
+    };
+    const gdev = new Host(gid, "server", g.name, gcfg);
+    gdev.ctx = this.ctxFor(gdev);
+    gdev.guestOf = { parentId, vmid: g.vmid, kind: g.kind };
+    gdev.applyLabConfig(gdev.cfg);
+    this.nodes.set(gid, gdev);
+    // tap-порт у родителя + скрытый линк
+    (parent as Proxmox).ensureTap?.(g);
+    const tap = parent.port(tapPortName(g.vmid));
+    const gport = gdev.port("eth0");
+    if (tap && gport) {
+      const linkId = `tap-${parentId}-${g.vmid}`;
+      tap.linkId = linkId; tap.peer = { node: gid, port: "eth0" };
+      gport.linkId = linkId; gport.peer = { node: parentId, port: tap.name };
+      this.links.set(linkId, {
+        id: linkId, from: `${parentId}:${tap.name}`, to: `${gid}:eth0`,
+        a: { node: parentId, port: tap.name }, b: { node: gid, port: "eth0" },
+        up: true, length: 0, cable: "utp-cat6a", speedMbps: 10000, hidden: true,
+      });
+    }
+    return gdev;
+  }
+
+  /** создание гостя (qm create / панель) */
+  addGuest(parentId: string, g: GuestCfg): boolean {
+    const parent = this.nodes.get(parentId);
+    if (!parent || parent.type !== "proxmox") return false;
+    const guests = (parent.cfg.guests = parent.cfg.guests || []);
+    if (guests.some((x: GuestCfg) => x.vmid === g.vmid)) return false;
+    guests.push(deepClone(g));
+    this.materializeGuest(parentId, g);
+    this.recomputeStp();
+    this.topoDirty = true;
+    this.log("info", `${parent.cfg.hostname}: создана ${g.kind === "vm" ? "ВМ" : "CT"} ${g.vmid} (${g.name})`, parentId);
+    return true;
+  }
+
+  /** удаление гостя */
+  removeGuest(parentId: string, vmid: number): boolean {
+    const parent = this.nodes.get(parentId);
+    if (!parent) return false;
+    const gid = guestNodeId(parentId, vmid);
+    const gdev = this.nodes.get(gid);
+    if (gdev) this.removeNode(gid);
+    (parent.cfg as any).guests = ((parent.cfg.guests || []) as GuestCfg[]).filter((g) => g.vmid !== vmid);
+    (parent as Proxmox).removeTap?.(vmid);
+    this.topoDirty = true;
+    return true;
+  }
+
+  /** запуск/остановка гостя */
+  setGuestState(parentId: string, vmid: number, state: "stopped" | "running"): boolean {
+    const parent = this.nodes.get(parentId);
+    if (!parent) return false;
+    const guests = (parent.cfg.guests || []) as GuestCfg[];
+    const g = guests.find((x) => x.vmid === vmid);
+    if (!g) return false;
+    g.state = state;
+    const gdev = this.nodes.get(guestNodeId(parentId, vmid));
+    if (gdev) {
+      gdev.setPower(state === "running");
+      // поднять/опустить виртуальный NIC гостя (и запомнить в конфиге для следующих загрузок)
+      const ic = gdev.cfg.interfaces?.[0];
+      if (ic) ic.up = state === "running";
+      const gp = ic ? gdev.port(ic.name) : undefined;
+      if (gp) gp.adminUp = state === "running";
+      gdev.recalcOper();
+    }
+    (parent as Proxmox).ensureTap?.(g);
+    this.recomputeStp();
+    this.topoDirty = true;
+    this.log(state === "running" ? "success" : "warning", `${parent.cfg.hostname}: ${g.kind === "vm" ? "ВМ" : "CT"} ${vmid} (${g.name}) ${state === "running" ? "запущена" : "остановлена"}`, parentId);
+    return true;
+  }
+
+  /** синхронизация runtime-конфигов гостей в cfg родителя (для экспорта) */
+  private syncGuests(parentId: string): void {
+    const parent = this.nodes.get(parentId);
+    if (!parent || parent.type !== "proxmox") return;
+    const guests = (parent.cfg.guests || []) as GuestCfg[];
+    for (const g of guests) {
+      const gdev = this.nodes.get(guestNodeId(parentId, g.vmid)) as Host | undefined;
+      if (!gdev) continue;
+      g.state = gdev.powered ? "running" : "stopped";
+      const p = gdev.mainPort;
+      if (p) {
+        g.ipCfg = {
+          ip: (p as any).ip || undefined,
+          prefix: (p as any).prefix || undefined,
+          gateway: (p as any).gateway || undefined,
+          dns: gdev.dnsServers.length ? [...gdev.dnsServers] : undefined,
+        };
+      }
+    }
+  }
+
   /* ---------------- представления для UI ---------------- */
 
   topoView(): { nodes: TopoNodeView[]; links: TopoLinkView[] } {
@@ -558,20 +853,31 @@ export class Engine {
       const isHost = dev instanceof Host;
       const svc = dev.type === "server" ? (dev as Host).svcRunning : undefined;
       const ospfP = (dev as any).ospf as { active: boolean; pid: number; routerId: string; neighbors: Map<string, unknown>; passive: Set<string> } | undefined;
+      const os = (dev.cfg as any).os;
+      const vmid = dev.guestOf?.vmid;
       nodes.push({
         id, type: dev.type, label: dev.label, hostname: dev.cfg.hostname,
-        os: dev.type === "router" ? "cisco-ios-15" : dev.type === "switch-l2" ? "cisco-ios-15" : dev.type === "switch-l3" ? "cisco-ios-15" : "linux",
+        os: os?.distro || (dev.type === "router" || dev.type === "firewall" || dev.type === "switch-l2" || dev.type === "switch-l3" || dev.type === "proxmox" ? "cisco-ios-15" : "linux"),
+        osKind: os?.kind,
+        osState: os?.state,
+        powered: dev.powered,
+        guestOf: dev.guestOf?.parentId,
+        guestMeta: vmid != null ? { vmid, kind: dev.guestOf!.kind, state: dev.powered ? "running" : "stopped" } : undefined,
         position: (dev as any)._position || { x: 100, y: 100 },
         ports: dev.portList().map((p) => dev.portView(p.name)),
         configDirty: JSON.stringify(dev.cfg) !== JSON.stringify(dev.startupCfg),
         services: svc ? ["sshd", "nginx", "named", "dhcpd"].filter((u) => svc.has(u)) : undefined,
         hasLease: isHost ? (dev as Host).hasDhcpLease : undefined,
-        ipRouting: dev.type === "switch-l3" ? !!dev.cfg.ipRouting : undefined,
+        ipRouting: (dev.type === "switch-l3") ? !!dev.cfg.ipRouting : undefined,
         ospf: ospfP?.active ? { pid: ospfP.pid, routerId: ospfP.routerId, neighbors: ospfP.neighbors.size, passive: ospfP.passive.size } : undefined,
+        guests: dev.type === "proxmox"
+          ? ((dev.cfg.guests || []) as GuestCfg[]).map((g) => ({ vmid: g.vmid, kind: g.kind, name: g.name, state: g.state, osKind: g.osKind }))
+          : undefined,
       });
     }
     const links: TopoLinkView[] = [];
     for (const l of this.links.values()) {
+      if (l.hidden) continue;
       const da = this.nodes.get(l.a.node)!, db = this.nodes.get(l.b.node)!;
       const pa = da.port(l.a.port)!, pb = db.port(l.b.port)!;
       links.push({
@@ -579,6 +885,8 @@ export class Engine {
         up: l.up && pa.adminUp && pb.adminUp && pa.operUp && pb.operUp,
         aOper: pa.operUp, bOper: pb.operUp,
         type: l.type || "copper", length: l.length ?? 5,
+        cable: l.cable, speedMbps: l.speedMbps,
+        hidden: l.hidden,
       });
     }
     return { nodes, links };
@@ -839,6 +1147,23 @@ export class Engine {
         if (!dev) return { pass: false, detail: "Устройство не найдено" };
         const pass = dev.type === "switch-l3" && !!dev.cfg.ipRouting;
         return { pass, detail: `${dev.hostname}: ip routing ${pass ? "включена" : "выключена"}` };
+      }
+      case "os-installed": {
+        const dev = this.nodes.get(c.node!);
+        if (!dev) return { pass: false, detail: "Устройство не найдено" };
+        const os = (dev.cfg as any).os;
+        if (!os || !(dev instanceof Host)) return { pass: false, detail: "ОС на этом устройстве не устанавливается (IOS-устройство)" };
+        if (os.state !== "ready") return { pass: false, detail: `${dev.hostname}: ОС ${os.state === "installing" ? "устанавливается…" : "не установлена"}` };
+        const pass = !c.os || os.kind === c.os || os.distro.toLowerCase().includes(c.os.toLowerCase());
+        return { pass, detail: `${dev.hostname}: установлена ${os.distro}${c.os && !pass ? ` (ожидалось: ${c.os})` : ""}` };
+      }
+      case "vm-running": {
+        const parent = this.nodes.get(c.node!);
+        if (!parent) return { pass: false, detail: "Гипервизор не найден" };
+        const g = ((parent.cfg.guests || []) as any[]).find((x) => x.vmid === c.vmid);
+        if (!g) return { pass: false, detail: `${parent.hostname}: гость ${c.vmid} не существует` };
+        const pass = g.state === "running";
+        return { pass, detail: `${parent.hostname}: ${g.kind === "vm" ? "ВМ" : "CT"} ${c.vmid} (${g.name}) ${pass ? "запущена" : "остановлена"}` };
       }
     }
     return { pass: false, detail: "Неизвестный тип проверки" };
@@ -1101,15 +1426,29 @@ export class Engine {
   exportDoc(): LabDoc {
     const nodes = [];
     for (const [id, dev] of this.nodes.entries()) {
+      if (dev.guestOf) continue;   // гости сериализуются внутри родителя
+      if (dev.type === "proxmox") {
+        this.syncGuests(id);
+        // runtime mgmt-адрес vmbr0
+        const vmbr = dev.port("vmbr0");
+        if (vmbr) {
+          dev.cfg.mgmt = {
+            ip: (vmbr as any).ip || undefined,
+            prefix: (vmbr as any).prefix || undefined,
+            gateway: (vmbr as any).gateway || undefined,
+            dns: ((dev as Proxmox).cfg.dnsServers?.length ? [...(dev as Proxmox).cfg.dnsServers!] : undefined),
+          };
+        }
+      }
       nodes.push({
         id, type: dev.type, label: dev.label,
         position: (dev as any)._position || { x: 100, y: 100 },
         config: deepClone(dev.cfg),
       });
     }
-    const links = [...this.links.values()].map((l) => ({
+    const links = [...this.links.values()].filter((l) => !l.hidden).map((l) => ({
       id: l.id, from: `${l.a.node}:${l.a.port}`, to: `${l.b.node}:${l.b.port}`,
-      type: l.type || "copper", length: l.length,
+      type: l.type || "copper", length: l.length, cable: l.cable, speedMbps: l.speedMbps,
     }));
     return {
       ...this.doc,
@@ -1210,25 +1549,47 @@ function stpRootId(_e: Engine, dev: SimDevice): string {
 }
 
 export function defaultCfg(type: string, hostname: string): any {
-  if (type === "router") {
+  const host = hostname.replace(/\s+/g, "-");
+  if (type === "router" || type === "firewall") {
     return {
-      hostname: hostname.replace(/\s+/g, "-"),
-      interfaces: [
-        { name: "Gi0/0" }, { name: "Gi0/1" }, { name: "Gi0/2" }, { name: "Gi0/3" },
-      ],
+      hostname: host,
+      interfaces: ethPortsOf(specOf(type)).map((p) => ({ name: p.name, up: false })),
       routes: [],
     };
   }
   if (type === "switch-l2" || type === "switch-l3") {
     return {
-      hostname: hostname.replace(/\s+/g, "-"),
+      hostname: host,
       vlans: [{ id: 1, name: "default" }],
       interfaces: [],
       ...(type === "switch-l3" ? { ipRouting: false } : {}),
     };
   }
+  if (type === "proxmox") {
+    return {
+      hostname: host,
+      interfaces: [{ name: "eno1", up: true }],
+      mgmt: {},
+      guests: [],
+    };
+  }
+  // хосты: порты из спецификации аппаратуры
   return {
-    hostname: hostname.replace(/\s+/g, "-"),
-    interfaces: [{ name: "eth0", up: true }],
+    hostname: host,
+    interfaces: ethPortsOf(specOf(type)).map((p) => ({ name: p.name, up: true })),
   };
+}
+
+/** службы гостя Proxmox из списка GuestCfg.services */
+function buildGuestServices(g: GuestCfg): any {
+  const s: any = {};
+  for (const u of ["sshd", "nginx", "named", "dhcpd"] as const) {
+    s[u] = {
+      running: g.services?.includes(u) ?? (u === "sshd"),
+      ...(u === "nginx" ? { index: `<!doctype html>\n<html>\n  <head><title>${g.name}</title></head>\n  <body><h1>${g.name}</h1><p>Гость ${g.kind.toUpperCase()} ${g.vmid} на Proxmox VE (SA Labs)</p></body>\n</html>` } : {}),
+      ...(u === "named" ? { records: {} } : {}),
+      ...(u === "dhcpd" ? { interface: "eth0", start: "", end: "", prefix: 24, gateway: "" } : {}),
+    };
+  }
+  return s;
 }

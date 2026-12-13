@@ -13,7 +13,7 @@ export default function Docs() {
     <div className="docs">
       <Link href="/" className="back">← на главную</Link>
       <h1>Документация SA Labs</h1>
-      <p className="doc-meta">СИМУЛЯТОР СЕТЕЙ · РЕВИЗИЯ 3.0 · ФОРМАТ ЛАБОРАТОРИИ JSON v1.2</p>
+      <p className="doc-meta">СИМУЛЯТОР СЕТЕЙ · РЕВИЗИЯ 4.0 · ФОРМАТ ЛАБОРАТОРИИ JSON v1.2</p>
 
       <div className="toc">
         <a href="#start"><span className="toc-no">1</span>Быстрый старт</a>
@@ -33,7 +33,11 @@ export default function Docs() {
         <a href="#journal"><span className="toc-no">15</span>Журнал, снимки, экспорт</a>
         <a href="#format"><span className="toc-no">16</span>Формат лаборатории</a>
         <a href="#hotkeys"><span className="toc-no">17</span>Горячие клавиши</a>
-        <a href="#how"><span className="toc-no">18</span>Как это работает (DES)</a>
+        <a href="#cables"><span className="toc-no">19</span>Кабели, разъёмы и порты</a>
+        <a href="#os"><span className="toc-no">20</span>Операционные системы устройств</a>
+        <a href="#pve"><span className="toc-no">21</span>Proxmox VE: гипервизор, ВМ и контейнеры</a>
+        <a href="#ui40"><span className="toc-no">22</span>Панель управления и контекстное меню</a>
+        <a href="#how"><span className="toc-no">23</span>Как это работает (DES)</a>
       </div>
 
       <h2 id="start"><span className="no">1</span>Быстрый старт</h2>
@@ -308,10 +312,88 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</div>
           <tr><td><span className="kbd">Tab</span>, <code>?</code></td><td>автодополнение и справка в терминале</td></tr>
           <tr><td><span className="kbd">↑ ↓</span></td><td>история команд</td></tr>
           <tr><td><span className="kbd">Ctrl+C</span></td><td>прервать ping в терминале</td></tr>
+          <tr><td><span className="kbd">T</span></td><td>терминал выбранного устройства</td></tr>
         </tbody>
       </table>
 
-      <h2 id="how"><span className="no">18</span>Как это работает (DES)</h2>
+      <h2 id="cables"><span className="no">19</span>Кабели, разъёмы и порты</h2>
+      <p>
+        У каждого устройства — физические порты с конкретным разъёмом. Кабель подходит только в совместимый разъём:
+        RJ45 в RJ45, SFP+ в SFP+, консольный RJ45→USB-A — из USB-UART порта ПК в console-порт Cisco. Кабель с другим
+        разъёмом «не воткнётся» — движок отклонит соединение с объяснением. Длина сегмента считается по расстоянию
+        на канвасе (≈1 м на 12 px) и проверяется по пределу среды передачи.
+      </p>
+      <table>
+        <thead><tr><th>Кабель</th><th>Разъёмы</th><th>Скорость</th><th>Максимум</th><th>Назначение</th></tr></thead>
+        <tbody>
+          <tr><td>UTP Cat5</td><td>RJ45 ⇄ RJ45</td><td>100 Мбит/с</td><td>100 м</td><td>устаревший 100BASE-TX</td></tr>
+          <tr><td>UTP Cat5e</td><td>RJ45 ⇄ RJ45</td><td>1 Гбит/с</td><td>100 м</td><td>базовая офисная витая пара</td></tr>
+          <tr><td>UTP Cat6 / Cat6a</td><td>RJ45 ⇄ RJ45</td><td>1 / 10 Гбит/с</td><td>100 м</td><td>серверные и агрегирующие линии</td></tr>
+          <tr><td>S/FTP Cat7</td><td>RJ45 ⇄ RJ45</td><td>10 Гбит/с</td><td>100 м</td><td>экранированная пара, защита от наводок</td></tr>
+          <tr><td>Одномод SMF (LC)</td><td>SFP+ ⇄ SFP+</td><td>10 Гбит/с</td><td>10 км</td><td>10GBASE-LR: межздание и campus</td></tr>
+          <tr><td>Многомод MMF OM3 (LC)</td><td>SFP+ ⇄ SFP+</td><td>10 Гбит/с</td><td>550 м</td><td>10GBASE-SR: внутри здания</td></tr>
+          <tr><td>DAC twinax (SFP+)</td><td>SFP+ ⇄ SFP+</td><td>10 Гбит/с</td><td>3 м</td><td>дешёвый внутри-стоечный линк</td></tr>
+          <tr><td>AOC (SFP+)</td><td>SFP+ ⇄ SFP+</td><td>10 Гбит/с</td><td>100 м</td><td>активная оптическая сборка</td></tr>
+          <tr><td>Консольный RJ45→USB-A</td><td>USB-A ⇄ Console</td><td>—</td><td>5 м</td><td>управление Cisco через терминал ПК (команда <code>console</code>)</td></tr>
+        </tbody>
+      </table>
+      <div className="note"><b>Согласование.</b> Скорость линка = минимум из возможностей двух портов и кабеля (Cat5 в 1G-портах даст 100 Мбит/с). Проверить линк: <code>show interfaces status</code> на коммутаторе, <code>ethtool eth0</code> на Linux, <code>show cdp neighbors</code> — кто подключён к соседним портам.</div>
+
+      <h2 id="os"><span className="no">20</span>Операционные системы устройств</h2>
+      <p>
+        Новые ПК, ноутбуки, телефоны и серверы появляются «голой железякой»: терминал показывает экран UEFI без
+        загрузочного устройства. Установите ОС: двойной клик по устройству → вкладка «Система» → выберите дистрибутив
+        (или правый клик → «Установка ОС»). Установка занимает несколько виртуальных секунд и идёт в терминале.
+      </p>
+      <ul>
+        <li><b>Linux</b> (Debian 12, Ubuntu 24.04) — полный iproute2-набор: ip, ping, dhclient, dig, curl, traceroute, ssh, systemctl + службы.</li>
+        <li><b>Windows 11</b> — cmd.exe: ipconfig [/all|/renew], ping [-n], tracert, nslookup, route print, arp -a, systeminfo.</li>
+        <li><b>Android 15</b> — оболочка телефона: ping, ip, curl (сеть через USB-C→Ethernet адаптер).</li>
+        <li><b>Proxmox VE 8.2</b> (только сервер) — превращает сервер в гипервизор: см. раздел 21.</li>
+      </ul>
+      <p>
+        Питание — реалистичное: <code>poweroff</code> в CLI или кнопка в панели гасит устройство (порты падают, служба
+        останавливаются). Включение поднимает конфигурацию из сохранённой — как настоящая загрузка. У устройств IOS
+        «перезагрузка» = загрузка из startup-config.
+      </p>
+
+      <h2 id="pve"><span className="no">21</span>Proxmox VE: гипервизор, ВМ и контейнеры</h2>
+      <p>
+        Установите на сервер Proxmox VE (или возьмите готовый узел из палитры «Сервер с Proxmox VE»). Узел получает
+        физические порты eno1/eno2 (1G RJ45) и eno3 (10G SFP+), VLAN-aware бридж <code>vmbr0</code> и mgmt-адрес
+        (задаётся в JSON или через конфиг). Внутри создаются полноценные гости — они появляются в сети как обычные узлы:
+        у них свой терминал, службы, ARP и MAC-таблица.
+      </p>
+      <h3>CLI гипервизора</h3>
+      <div className="cmd">{`pveversion                    # версия PVE
+qm list                       # таблица ВМ: VMID, имя, статус, память
+pct list                      # LXC-контейнеры
+qm create 102 --name web --cores 2 --memory 2048 --net0 virtio,bridge=vmbr0,tag=1
+pct create 103 --name cache --rootfs 8 --net0 name=eth0,bridge=vmbr0
+qm start 102 | qm stop 102 | qm shutdown 102 | qm destroy 102
+qm console 102                # консоль ВМ прямо в терминале узла (выход: exit)
+pct enter 103                 # вход в контейнер
+pvesm status                  # хранилища local / local-lvm
+pvecm status                  # кластер
+ip a / ip route               # сеть узла (mgmt на vmbr0)
+systemctl list-units          # pveproxy (Web UI 8006), pvedaemon…`}</div>
+      <div className="note"><b>Сеть гостей.</b> ВМ/CT подключается к <code>vmbr0</code> (tap-порт, access в VLAN тега; тег &gt; 1 — тегированный трафик 802.1Q). Физический eno1 — транк. Трафик гостя виден в инспекторе пакетов: eth0 → tap → vmbr0 → eno1 → кабель. Бридж участвует в STP наравне с коммутаторами.</div>
+      <p>
+        Панель управления узлом (двойной клик → вкладка «Proxmox») дублирует CLI: сводка хранилищ, список гостей с
+        кнопками Запуск/Стоп/Консоль/Удалить и мастер создания ВМ и контейнеров (vCPU, RAM, диск, VLAN-тег, службы).
+        Лаборатория «Офис на Proxmox» показывает всё это в сборке: PVE-1, ВМ с nginx, контейнер, офисный ПК.
+      </p>
+
+      <h2 id="ui40"><span className="no">22</span>Панель управления и контекстное меню</h2>
+      <ul>
+        <li><b>Двойной клик по устройству</b> — плавающая панель управления: перетаскивается за шапку и растягивается за угол под ваши нужды. Вкладки: Обзор (аппаратура, действия), Порты (разъёмы, кабели, пиры), Таблицы (ARP/MAC/маршруты/VLAN), Службы (кнопки systemctl), Система (ОС и питание), Proxmox.</li>
+        <li><b>Правый клик по устройству</b> — меню: терминал, панель, «кабель отсюда», установка ОС, управление гостями Proxmox, питание, переименование, удаление.</li>
+        <li><b>Правый клик по канвасу</b> — добавить устройство (ПК/ноутбук/телефон/сервер/PVE/коммутаторы/роутер/файрвол), проложить кабель, экспорт.</li>
+        <li><b>Прокладка кабеля</b> — выберите тип кабеля в баннере (каталог с характеристиками), кликните устройство, выберите конкретный порт из списка (занятые порты помечены), затем второй порт. Несовместимый разъём или превышенная длина отклоняются с причиной.</li>
+        <li><b>Пространство</b> — панель устройств сворачивается в рельсу (кнопка «Устройства» в шапке), правая панель скрывается, высота терминалов тянется мышью и сворачивается двойным кликом по разделителю.</li>
+      </ul>
+
+      <h2 id="how"><span className="no">23</span>Как это работает (DES)</h2>
       <p>
         Ядро — дискретно-событийная симуляция: события («пакет прибыл на порт», «истёк таймер STP», «истекла аренда DHCP»)
         лежат в min-heap по виртуальному времени; между событиями время «прыгает». Каждое устройство — конечный автомат

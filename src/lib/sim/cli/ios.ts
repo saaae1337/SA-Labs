@@ -260,6 +260,9 @@ const CMD: CmdDef[] = [
   { words: "show ip route", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "Таблица маршрутизации", exec: execShowRoute },
   { words: "show ip interface brief", modes: ["priv", "user"], help: "Краткое состояние интерфейсов", exec: execShowIpIntBrief },
   { words: "show interfaces [<sif>]", modes: ["priv", "user"], help: "Подробное состояние интерфейсов", exec: execShowInterfaces },
+  { words: "show interfaces status", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3"], help: "Таблица портов: порт, разъём, согласование, VLAN, статус", exec: execShowIfStatus },
+  { words: "show cdp neighbors [detail]", modes: ["priv", "user"], help: "Соседи по CDP (по физическим кабелям)", exec: execShowCdp },
+  { words: "show cdp neighbors", modes: ["priv", "user"], help: "Соседи по CDP", exec: execShowCdp },
   { words: "show arp", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "ARP-таблица", exec: execShowArp },
   { words: "show mac address-table", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3"], help: "Таблица MAC-адресов", exec: execShowMac },
   { words: "show vlan brief", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3"], help: "Список VLAN", exec: execShowVlan },
@@ -1148,6 +1151,61 @@ function execShowInterfaces(d: IosDev, a: Record<string, string>): string[] {
     out.push(`  ${p.counters.rx} packets input, ${p.counters.tx} packets output, ${p.counters.drops || 0} drops`);
     if (p.description) out.push(`  Description: ${p.description}`);
     out.push("");
+  }
+  return out;
+}
+
+function execShowIfStatus(d: IosDev): string[] {
+  const out: string[] = [];
+  out.push("Port      Name    Status       Vlan   Duplex Speed Connector    Type");
+  out.push("--------- ------- ------------ ------ ------ ----- ------------ --------------");
+  for (const p of d.ports.values()) {
+    if (p.name.startsWith("Vl")) continue;
+    const info = d.ctx.linkInfoOf?.(d.id, p.name);
+    const status = !p.adminUp ? "disabled" : p.linkId ? (p.operUp ? "connected" : "notconnect") : "notconnect";
+    const vlan = p.mode === "trunk" ? "trunk" : String(p.vlan ?? 1);
+    const speed = p.linkId && info?.speedMbps ? (info.speedMbps >= 1000 ? `${info.speedMbps / 1000}G` : `${info.speedMbps / 1000 < 1 ? info.speedMbps : info.speedMbps / 1000 === 1 ? "1G" : info.speedMbps}`) : "auto";
+    const conn = p.connector === "sfp" ? "SFP+" : p.connector === "console" ? "RJ45(cons)" : "RJ45";
+    const cableType = info ? (info.cableId?.startsWith("smf") ? "SMF LR" : info.cableId?.startsWith("mmf") ? "MMF SR" : info.cableId?.startsWith("dac") ? "DAC" : info.cableId?.startsWith("aoc") ? "AOC" : info.cableId === "console" ? "rollover" : info.cableId?.replace("utp-", "cat") || "—") : "—";
+    out.push(
+      `${p.name.padEnd(9)} ${(p.description || "").padEnd(7).slice(0, 7)} ${status.padEnd(12)} ${vlan.padEnd(6)} ${p.operUp ? "full" : "—".padEnd(6)} ${(speed || "auto").padEnd(5)} ${conn.padEnd(12)} ${cableType}`,
+    );
+  }
+  return out;
+}
+
+function execShowCdp(d: IosDev, _a: Record<string, string>, raw: string): string[] {
+  const detail = /\bdetail\b/.test(raw);
+  const out: string[] = [];
+  const rows: { local: string; peer: string; peerPort: string; cable: string }[] = [];
+  for (const p of d.ports.values()) {
+    if (!p.peer || p.name.startsWith("Vl")) continue;
+    const info = d.ctx.linkInfoOf?.(d.id, p.name);
+    if (!info?.peer) continue;
+    rows.push({
+      local: p.name,
+      peer: info.peer,
+      peerPort: info.peerPort || "?",
+      cable: info.cableName,
+    });
+  }
+  if (detail) {
+    if (!rows.length) out.push("(соседей CDP нет — нет подключённых кабелей)");
+    for (const r of rows) {
+      out.push(`Device ID:        ${r.peer}`);
+      out.push(`Platform: SA Labs Device, Capabilities: Router Switch IGMP`);
+      out.push(`Port ID (outgoing port): ${r.peerPort}`);
+      out.push(`Local Interface: ${fullIfName(r.local)}, Link: ${r.cable}`);
+      out.push("Version: SA Labs IOS 15.x");
+      out.push("Advertisement ver: 2");
+      out.push("");
+    }
+    return out;
+  }
+  out.push("Device ID        Local Intrfce     Holdtme    Capability  Platform         Port ID");
+  if (!rows.length) out.push("(соседей CDP нет — нет подключённых кабелей)");
+  for (const r of rows) {
+    out.push(`${r.peer.padEnd(16)} ${fullIfName(r.local).padEnd(17)} ${String(150).padEnd(10)} ${"R S".padEnd(11)} ${"SA Labs".padEnd(16)} ${fullIfName(r.peerPort)}`);
   }
   return out;
 }

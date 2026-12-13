@@ -7,6 +7,8 @@ import Sidebar from "./Sidebar";
 import TopologyCanvas from "./TopologyCanvas";
 import RightPanel from "./RightPanel";
 import TerminalDock from "./TerminalPanel";
+import ContextMenu from "./ContextMenu";
+import DeviceWindow from "./DeviceWindow";
 import { IconCommand, IconTerminal, IconCable, IconBolt } from "./icons";
 
 interface PaletteItem {
@@ -38,11 +40,15 @@ function CommandPalette() {
       });
     }
     out.push(
-      { id: "add-pc", label: "Добавить ПК (Linux)", group: "сеть", run: () => useSim.getState().addNode("pc") },
-      { id: "add-srv", label: "Добавить сервер (Linux)", group: "сеть", run: () => useSim.getState().addNode("server") },
+      { id: "add-pc", label: "Добавить ПК (без ОС)", group: "сеть", run: () => useSim.getState().addNode("pc") },
+      { id: "add-laptop", label: "Добавить ноутбук (без ОС)", group: "сеть", run: () => useSim.getState().addNode("laptop") },
+      { id: "add-phone", label: "Добавить телефон (без ОС)", group: "сеть", run: () => useSim.getState().addNode("phone") },
+      { id: "add-srv", label: "Добавить сервер (без ОС)", group: "сеть", run: () => useSim.getState().addNode("server") },
+      { id: "add-pve", label: "Добавить сервер с Proxmox VE", group: "сеть", run: () => useSim.getState().addNode("server", "proxmox") },
       { id: "add-sw", label: "Добавить коммутатор L2", group: "сеть", run: () => useSim.getState().addNode("switch-l2") },
       { id: "add-sw3", label: "Добавить коммутатор L3 (SVI, ip routing)", group: "сеть", run: () => useSim.getState().addNode("switch-l3") },
       { id: "add-r", label: "Добавить роутер", group: "сеть", run: () => useSim.getState().addNode("router") },
+      { id: "add-fw", label: "Добавить файрвол (WAN/LAN/DMZ)", group: "сеть", run: () => useSim.getState().addNode("firewall") },
       { id: "cable", label: "Проложить кабель", group: "сеть", icon: <IconCable />, run: () => useSim.getState().startLink() },
       { id: "fault", label: "Сломать сеть (случайная неисправность)", group: "диагностика", icon: <IconBolt />, run: () => useSim.getState().injectFaults(1) },
       { id: "missions", label: "Проверить миссии", group: "диагностика", run: () => { useSim.getState().setRightTab("missions"); useSim.getState().runMissions(); } },
@@ -142,6 +148,8 @@ export default function Simulator() {
   const booted = useSim((s) => s.booted);
   const toasts = useSim((s) => s.toasts);
   const lab = useSim((s) => s.lab);
+  const rightCollapsed = useSim((s) => s.rightCollapsed);
+  const deviceWindows = useSim((s) => s.deviceWindows);
 
   useEffect(() => {
     boot();
@@ -169,12 +177,19 @@ export default function Simulator() {
       }
       if (e.key === "Escape") {
         const st = useSim.getState();
-        if (st.linkMode) st.startLink();
+        if (st.linkMode && st.linkMode) st.startLink();
         if (st.paletteOpen) st.setPalette(false);
+        if (st.contextMenu) st.closeContextMenu();
+        if (st.portPick) st.closePortPick();
       }
       if (e.key === " " && !e.ctrlKey) {
         e.preventDefault();
         useSim.getState().togglePause();
+      }
+      // двойная клавиша T — терминал выбранного устройства (быстрый доступ)
+      if (e.key.toLowerCase() === "t" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const st = useSim.getState();
+        if (st.selectedNodeId) { e.preventDefault(); st.openTerminal(st.selectedNodeId); }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -190,10 +205,12 @@ export default function Simulator() {
           {!booted && <div className="boot-overlay">Инициализация DES-ядра…</div>}
           <TopologyCanvas />
         </div>
-        <RightPanel />
+        {!rightCollapsed && <RightPanel />}
       </div>
       <TerminalDock />
       <CommandPalette />
+      <ContextMenu />
+      {deviceWindows.map((w) => <DeviceWindow key={w.nodeId} nodeId={w.nodeId} />)}
       <div className="toast-stack">
         {toasts.map((t) => (
           <div key={t.id} className={`toast toast-${t.kind}`}>{t.text}</div>

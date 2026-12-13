@@ -4,10 +4,11 @@ import { CaptureRecord, LabDoc, LogRecord, TopoLinkView, TopoNodeView } from "./
 export type UiToWorker =
   | { t: "init"; lab: LabDoc }
   | { t: "reset" }
-  | { t: "addNode"; id: string; type: string; label: string; x: number; y: number }
+  | { t: "addNode"; id: string; type: string; label: string; x: number; y: number; os?: string }
   | { t: "removeNode"; id: string }
+  | { t: "rename"; id: string; hostname: string }
   | { t: "moveNode"; id: string; x: number; y: number }
-  | { t: "addLink"; fromNode: string; fromPort: string; toNode: string; toPort: string; reqId: number }
+  | { t: "addLink"; fromNode: string; fromPort: string; toNode: string; toPort: string; reqId: number; cable?: string; lengthM?: number }
   | { t: "removeLink"; linkId: string }
   | { t: "cli"; nodeId: string; line: string }
   | { t: "cliKey"; nodeId: string; key: "ctrlc" | "ctrld" | "tab" | "question"; line?: string }
@@ -16,6 +17,11 @@ export type UiToWorker =
   | { t: "speed"; speed: number }
   | { t: "pause"; paused: boolean }
   | { t: "step"; ms: number }
+  | { t: "installOs"; nodeId: string; distro: string }
+  | { t: "power"; nodeId: string; on: boolean }
+  | { t: "addGuest"; parentId: string; guest: import("./sim/core").GuestCfg }
+  | { t: "removeGuest"; parentId: string; vmid: number }
+  | { t: "guestState"; parentId: string; vmid: number; state: "stopped" | "running" }
   | { t: "nodeTables"; nodeId: string; reqId: number }
   | { t: "missions"; reqId: number }
   | { t: "export"; reqId: number }
@@ -27,11 +33,17 @@ export interface NodeTables {
   nodeId: string;
   hostname: string;
   type: string;
+  os?: { kind: string; state: string; distro: string };
+  powered?: boolean;
+  guestOf?: { parentId: string; vmid: number; kind: string };
+  hardware?: { platform: string; cores: number; ramMiB: number; diskGiB: number };
   interfaces: {
     name: string; mac: string; ip?: string; prefix?: number; adminUp: boolean; operUp: boolean;
     mode?: string; vlan?: number; allowedVlans?: number[]; description?: string;
     nat?: "inside" | "outside";
     aclIn?: number; aclOut?: number;
+    connector?: string; portKind?: string; speedMbps?: number; zone?: string;
+    cable?: { name: string; speedMbps: number; length: number; peer?: string; peerPort?: string };
     counters: { rx: number; tx: number; errors: number; drops: number };
     stpRole?: string; stpState?: string; portfast?: boolean; connected?: string;
   }[];
@@ -48,6 +60,11 @@ export interface NodeTables {
     pid: number; routerId: string;
     neighbors: { routerId: string; ip: string; iface: string; state: string }[];
     lsas: number; networks: number; areas: number;
+  };
+  proxmox?: {
+    version: string;
+    guests: { vmid: number; kind: "vm" | "ct"; name: string; state: string; osKind: string; distro: string; cores: number; ramMiB: number; diskGiB: number; bridge: string; vlan: number }[];
+    storage: { name: string; type: string; totalGiB: number; usedGiB: number }[];
   };
 }
 

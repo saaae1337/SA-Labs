@@ -7,8 +7,10 @@ import {
   DNS_TIMEOUT_MS, TCP_TIMEOUT_MS,
   isValidIp, networkOf, inSubnet, isValidHostname,
 } from "../core";
-import { Port, SimDevice } from "./base";
+import { Port, SimDevice, mkPort } from "./base";
 import { DhcpClient, DhcpLease } from "./dhcp";
+import { defaultOsOf, OsCfg, OsKind } from "../core";
+import { cableById } from "../hardware";
 
 interface ActivePing {
   dst: string;
@@ -100,11 +102,21 @@ export class Host extends SimDevice {
   trace: TraceState | null = null;
 
   /* ssh / telnet */
-  remoteCli: { deviceId: string; kind: "ssh" | "telnet" } | null = null;
+  remoteCli: { deviceId: string; kind: "ssh" | "telnet" | "console" } | null = null;
 
   /* сервисы (сервер) */
   svcRunning = new Set<string>();
   dhcpLeases = new Map<string, { ip: string; hostname?: string; expires: number }>(); // server dhcpd
+
+  /* ОС */
+  osInstallProgress = 0;   // % установки для панели
+
+  get os(): OsCfg {
+    if (!this.cfg.os) this.cfg.os = defaultOsOf(this.type);
+    return this.cfg.os;
+  }
+
+  get osReady(): boolean { return this.powered && this.os.state === "ready"; }
 
   constructor(id: string, type: any, label: string, cfg: NodeCfg) {
     super(id, type, label, cfg);
@@ -143,12 +155,14 @@ export class Host extends SimDevice {
       clientLog: (t) => this.ctx.consoleOut(this.id, t, true),
     });
     (this.dhcpClient as any).owner.ctx = this.ctx;
+    // аппаратные порты из спецификации + порты конфигурации (совместимость старых лаб)
+    for (const hw of this.spec.ports) {
+      if (!this.ports.has(hw.name)) this.ports.set(hw.name, mkPort(hw));
+    }
     for (const i of cfg.interfaces) {
       if (!this.ports.has(i.name)) {
-        this.ports.set(i.name, {
-          name: i.name, mac: "", adminUp: true, operUp: false,
-          counters: { rx: 0, tx: 0, errors: 0, drops: 0 },
-        });
+        // интерфейс из конфигурации без аппаратного порта (импорт старой лабы) — виртуальный RJ45
+        this.ports.set(i.name, mkPort({ name: i.name, connector: "rj45", maxMbps: 1000, kind: "eth" }));
       }
     }
     for (const i of cfg.interfaces) {
@@ -197,7 +211,14 @@ export class Host extends SimDevice {
     return up ? `${p.name}: link becomes ready` : null;
   }
 
-  get mainPort(): Port | undefined { return this.portList()[0]; }
+  get mainPort(): Port | undefined {
+    const first = this.cfg.interfaces?.[0]?.name;
+    if (first) {
+      const p = this.ports.get(first);
+      if (p && p.portKind === "eth") return p;
+    }
+    return this.portList().find((p) => p.portKind === "eth");
+  }
 
   ipOfPort(p: Port): string | undefined { return (p as any).ip; }
   prefixOfPort(p: Port): number | undefined { return (p as any).prefix; }
@@ -831,11 +852,38 @@ export class Host extends SimDevice {
       if (pr) return pr;
       return `${h}> `;
     }
-    return `${this.user}@${this.cfg.hostname}:~$ `;
+    if (!this.powered) return "(нет питания) ";
+    if (this.os.state === "none") return "";
+    if (this.os.state === "installing") return "";
+    const k = this.os.kind;
+    if (k === "windows") return "C:\\Users\Admin> ";
+    if (k === "android") return `u0_a@${this.cfg.hostname}:/ $ `;
+    return `${this.os.user || "user"}@${this.cfg.hostname}:~$ `;
+  }
+
+  /** баннер терминала при отсутствии ОС/выключенном питании */
+  osBanner(): string[] {
+    if (!this.powered) {
+      return ["(питание отключено — включите устройство из панели управления)"];
+    }
+    if (this.os.state === "installing") {
+      return [`[ SA Labs UEFI ] Идёт установка ${this.os.distro}… ${this.osInstallProgress}%`];
+    }
+    return [
+      "SA Labs UEFI v2.3 — нет загрузочного устройства.",
+      "",
+      "  Boot Order: [UEFI: Built-in EFI Shell] [SATA0: empty]",
+      "",
+      "ОС не установлена. Откройте панель управления устройством (двойной клик)",
+      "→ вкладка «Система» → выберите дистрибутив → «Установить ОС».",
+    ];
   }
 
   cliExec(line: string): string[] {
-    // активная сессия ssh/telnet — перенаправление в CLI удалённого устройства
+    if (!this.powered) return ["(питание отключено)"];
+    if (this.os.state !== "ready") return this.osBanner();
+
+    // активная сессия ssh/telnet/console — перенаправление в CLI удалённого устройства
     if (this.remoteCli) {
       const t = line.trim();
       const mode = this.ctx.deviceMode(this.remoteCli.deviceId);
@@ -843,6 +891,11 @@ export class Host extends SimDevice {
         const h = this.ctx.deviceHostname(this.remoteCli.deviceId);
         this.remoteCli = null;
         return [`${t}`, `Connection to ${h} closed.`];
+      }
+      if (/^exit$/i.test(t) && this.remoteCli.kind === "console" && mode !== "user") {
+        // в консольной сессии exit уводит из priv в user, разрыв — по Ctrl+C/exit из user
+        const out = this.ctx.deviceExec(this.remoteCli.deviceId, line) || [];
+        return [...out, this.cliPrompt()];
       }
       const out = this.ctx.deviceExec(this.remoteCli.deviceId, line) || [];
       return [...out, this.cliPrompt()];
@@ -852,6 +905,8 @@ export class Host extends SimDevice {
     const out: string[] = [];
     if (!argv.length) return out;
     const c = argv[0].toLowerCase();
+
+    if (this.os.kind === "windows") return this.winExec(argv);
 
     if (c === "clear") { out.push("%%CLEAR%%"); return out; }
 
@@ -878,6 +933,15 @@ export class Host extends SimDevice {
     if (c === "named" && this.isServer) return this.cmdNamed(argv);
     if (c === "dhcpd" && this.isServer) return this.cmdDhcpd(argv);
     if (c === "nginx" && this.isServer) return this.cmdNginx(argv);
+    if (c === "ethtool") return this.cmdEthtool(argv);
+    if (c === "ss") return this.cmdSs(argv);
+    if (c === "lscpu") return this.cmdLscpu();
+    if (c === "free") return this.cmdFree(argv);
+    if (c === "uptime") return this.cmdUptime();
+    if (c === "df") return this.cmdDf(argv);
+    if (c === "poweroff" || c === "shutdown") { this.ctx.setPower(this.id, false); return ["Система уходит в shutdown…"]; }
+    if (c === "reboot") { this.ctx.setPower(this.id, true); return ["Перезагрузка…"]; }
+    if (c === "console" || c === "screen") return this.cmdConsole(argv);
 
     if (c === "ip") {
       const sub = argv[1];
@@ -1266,10 +1330,244 @@ export class Host extends SimDevice {
     return "UP";
   }
 
+  /* ---------------- аппаратные команды ---------------- */
+
+  /** параметры линка из движка (кабель/согласование) */
+  private linkHwOf(p: Port): { cableName: string; speedMbps: number; length: number; peer?: string } {
+    const info = this.ctx.linkInfoOf?.(this.id, p.name);
+    if (!info) return { cableName: "—", speedMbps: 0, length: 0 };
+    return info;
+  }
+
+  private cmdEthtool(argv: string[]): string[] {
+    const out: string[] = [];
+    const name = argv.find((a, i) => i > 0 && !a.startsWith("-"));
+    const p = name ? this.ports.get(name) : this.mainPort;
+    if (!p || p.portKind !== "eth") { out.push(`ethtool: нет такого Ethernet-устройства`); return out; }
+    out.push(`Settings for ${p.name}:`);
+    if (!p.linkId) {
+      out.push("  Link detected: no");
+      return out;
+    }
+    const hw = this.linkHwOf(p);
+    out.push(`  Supported ports: [ ${p.connector === "sfp" ? "FIBRE" : "TP"} ]`);
+    out.push(`  Supported link modes:   ${hw.speedMbps >= 10000 ? "10000baseT/Full" : hw.speedMbps >= 1000 ? "1000baseT/Full" : "100baseT/Full"}`);
+    out.push(`  Speed: ${hw.speedMbps}Mb/s`);
+    out.push("  Duplex: Full");
+    out.push(`  Port: ${p.connector === "sfp" ? "FIBRE" : "Twisted Pair"}`);
+    out.push(`  Transceiver: ${hw.cableName.includes("DAC") ? "internal" : "external"}`);
+    out.push("  Auto-negotiation: on");
+    if (hw.length) out.push(`  Cable length: ${hw.length} м (${hw.cableName})`);
+    out.push(`  Link detected: ${p.operUp ? "yes" : "no"}`);
+    return out;
+  }
+
+  private cmdSs(argv: string[]): string[] {
+    const out: string[] = ["Netid  State  Recv-Q  Send-Q   Local Address:Port    Peer Address:Port"];
+    const listen: [string, number, string][] = [];
+    if (this.svcRunning.has("sshd")) listen.push(["tcp", 22, "0.0.0.0:ssh"]);
+    if (this.svcRunning.has("nginx")) listen.push(["tcp", 80, "0.0.0.0:http"]);
+    if (this.svcRunning.has("named")) listen.push(["udp", 53, "0.0.0.0:domain"]);
+    if (this.svcRunning.has("dhcpd")) listen.push(["udp", 67, "0.0.0.0:bootps"]);
+    for (const [netid, port, addr] of listen) {
+      out.push(`${netid}   LISTEN  0       128              ${addr.padEnd(20)}  *:${port}`);
+    }
+    if (listen.length === 0) out.push("(слушающих сокетов нет — службы остановлены)");
+    return out;
+  }
+
+  private cmdLscpu(): string[] {
+    const s = this.spec;
+    return [
+      `Architecture:        ${this.type === "phone" ? "aarch64" : "x86_64"}`,
+      `CPU(s):              ${s.cores}`,
+      `Model name:          ${s.platform} CPU @ ${(s.cores >= 8 ? 3.4 : 2.6).toFixed(1)}GHz`,
+      `Virtualization:      ${this.guestOf ? "KVM (гость)" : "VT-x"}`,
+    ];
+  }
+
+  private cmdFree(argv: string[]): string[] {
+    const total = this.spec.ramMiB;
+    const avail = Math.round(total * 0.72);
+    const m = argv.includes("-g") ? 1024 : 1;
+    const u = m === 1 ? "MiB" : "GiB";
+    return [
+      `               total        used        free      shared  buff/cache   available`,
+      `Mem:        ${String(Math.round(total / m)).padStart(7)}     ${String(Math.round((total - avail) / m)).padStart(6)}   ${String(Math.round((avail * 0.5) / m)).padStart(7)}        ${String(Math.round(240 / m)).padStart(6)}     ${String(Math.round((total - avail - avail * 0.5 + 400) / m)).padStart(7)}   ${String(Math.round(avail / m)).padStart(7)} ${u}`,
+      `Swap:             0           0           0`,
+    ];
+  }
+
+  private cmdUptime(): string[] {
+    const mins = Math.floor(this.ctx.now() / 60000);
+    const load = (0.1 + (this.spec.cores % 5) * 0.13).toFixed(2);
+    return [` ${new Date().toLocaleTimeString("ru-RU")}  up ${mins} мин,  1 user,  load average: ${load}, 0.${Math.floor((this.spec.cores * 7) % 10)}, 0.05`];
+  }
+
+  private cmdDf(argv: string[]): string[] {
+    void argv;
+    const g = this.spec.diskGiB;
+    const used = Math.round(g * 0.18);
+    return [
+      `Filesystem      Size  Used Avail Use% Mounted on`,
+      `/dev/sda1       ${g}G  ${used}G  ${g - used}G  ${Math.round((used / g) * 100)}% /`,
+    ];
+  }
+
+  /** подключение к console-порту устройства через консольный кабель */
+  private cmdConsole(_argv: string[]): string[] {
+    const out: string[] = [];
+    if (this.remoteCli) { out.push("console: уже есть активная сессия — exit"); return out; }
+    const peer = this.ctx.deviceConsolePeer?.(this.id);
+    if (!peer) {
+      out.push("console: консольный кабель не подключён (USB-UART → console-порт устройства)");
+      return out;
+    }
+    const h = this.ctx.deviceHostname(peer);
+    this.remoteCli = { deviceId: peer, kind: "console" };
+    out.push(`screen /dev/ttyUSB0 115200 8N1 — подключено к консоли ${h}`);
+    out.push("(выход: exit в user EXEC или Ctrl+C)");
+    out.push(this.ctx.devicePrompt(peer) || "");
+    return out;
+  }
+
+  /* ---------------- Windows CLI (cmd.exe) ---------------- */
+
+  private winExec(argv: string[]): string[] {
+    const out: string[] = [];
+    const c = argv[0].toLowerCase();
+    const p = this.mainPort;
+    const ip = p ? (p as any).ip : undefined;
+    const pref = p ? (p as any).prefix : undefined;
+    const gw = p ? (p as any).gateway : undefined;
+    const mac = p ? p.mac : "";
+
+    if (c === "cls") { out.push("%%CLEAR%%"); return out; }
+    if (c === "help") {
+      out.push("ipconfig [/all] [/renew]  — конфигурация TCP/IP");
+      out.push("ping <ip|имя> [-n N]      — ICMP-проверка");
+      out.push("tracert <ip|имя>          — трассировка маршрута");
+      out.push("nslookup <имя>            — DNS-запрос");
+      out.push("route print               — таблица маршрутизации");
+      out.push("arp -a                    — ARP-кэш");
+      out.push("getmac | systeminfo | ver | hostname | whoami | cls");
+      return out;
+    }
+    if (c === "ipconfig") {
+      const all = argv.includes("/all");
+      out.push("");
+      out.push("Настройка протокола IP для Windows");
+      out.push("");
+      out.push(`Адаптер Ethernet ${p ? p.name : "Ethernet"}:`);
+      if (!p || !p.adminUp) out.push("   Состояние. . . . . . . . : Среда передачи отключена");
+      else if (!ip) out.push("   Состояние. . . . . . . . : DHCP не включён, адрес не назначен");
+      else {
+        out.push("   Состояние. . . . . . . . : Настройка выполнена");
+        if (all) out.push(`   Физический адрес. . . . : ${mac.replace(/\./g, "-")}`);
+        out.push(`   IPv4-адрес. . . . . . . : ${ip} (основной)`);
+        out.push(`   Маска подсети . . . . . : ${maskStr(pref || 24)}`);
+        out.push(`   Основной шлюз . . . . . : ${gw || ""}`);
+        if (this.dnsServers.length) out.push(`   DNS-серверы . . . . . . : ${this.dnsServers.join(" ")}`);
+        if (this.hasDhcpLease) out.push("   Аренда получена. . . . . : по DHCP");
+      }
+      if (argv.includes("/renew")) {
+        if (!p || !p.operUp) { out.push("   Ошибка: носитель отключён"); return out; }
+        this.dhcpClient.start(p.name);
+        out.push("   Запрос аренды DHCP отправлен (смотрите лог)");
+      }
+      return out;
+    }
+    if (c === "ping") return this.winPing(argv);
+    if (c === "tracert") {
+      const dst = argv[1];
+      if (!dst) { out.push("Usage: tracert <ip|имя>"); return out; }
+      this.traceStart(dst, (s) => this.ctx.consoleOut(this.id, s, true), () => {});
+      return out;
+    }
+    if (c === "nslookup") {
+      const name = argv[1];
+      if (!name) { out.push("Usage: nslookup <имя>"); return out; }
+      this.resolveDns(name, (r, err) => {
+        out.push(`Сервер:  ${this.dnsServers[0] || "не настроен"}`);
+        out.push("");
+        if (r) { out.push(`Ответ: имя: ${name}`); out.push(`Address: ${r}`); }
+        else out.push(`Ошибка: ${err || "нет ответа"}`);
+        this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+      });
+      return out;
+    }
+    if (c === "route" && (argv[1] || "").toLowerCase() === "print") {
+      if (gw) out.push(`      0.0.0.0          0.0.0.0        ${gw}        ${ip || ""}     25`);
+      if (ip) out.push(`  ${networkOf(ip, pref || 24)}/24  On-link        ${ip || ""}     ${ip || ""}    281`);
+      if (!out.length) out.push("(таблица пуста — назначьте адрес)");
+      return out;
+    }
+    if (c === "arp" && (argv[1] || "") === "-a") {
+      for (const [aip, e] of [...this.arp.entries()].sort((x, y) => x[0].localeCompare(y[0], undefined, { numeric: true }))) {
+        out.push(`  ${aip}          ${e.mac.replace(/\./g, "-")}     динамический`);
+      }
+      if (!out.length) out.push("ARP-кэш пуст");
+      return out;
+    }
+    if (c === "getmac") { out.push(mac ? mac.replace(/\./g, "-") : "нет адаптера"); return out; }
+    if (c === "hostname") { out.push(this.cfg.hostname); return out; }
+    if (c === "whoami") { out.push(`${this.cfg.hostname}\\admin`); return out; }
+    if (c === "ver") { out.push(""); out.push("Microsoft Windows [Version 10.0.22631.4037] (SA Labs)"); out.push(""); return out; }
+    if (c === "systeminfo") {
+      const s = this.spec;
+      out.push(`Имя узла:                ${this.cfg.hostname}`);
+      out.push(`Название ОС:             Microsoft Windows 11 Pro`);
+      out.push(`Изготовитель системы:    SA Labs Hardware`);
+      out.push(`Процессор(ы):            ${s.cores} ядер, ${s.platform}`);
+      out.push(`Полный объём памяти:     ${Math.round(s.ramMiB / 1024)} ГБ`);
+      return out;
+    }
+    if (c === "exit") { out.push(""); return out; }
+    out.push(`"${argv[0]}" не является внутренней или внешней командой, исполняемой программой или пакетным файлом.`);
+    return out;
+  }
+
+  private winPing(argv: string[]): string[] {
+    const out: string[] = [];
+    let dst: string | null = null;
+    let count = 4;
+    for (let i = 1; i < argv.length; i++) {
+      if (argv[i].toLowerCase() === "-n") { count = parseInt(argv[++i], 10) || 4; }
+      else if (!dst) dst = argv[i];
+    }
+    if (!dst) { out.push("Usage: ping <ip|имя> [-n N]"); return out; }
+    this.resolveDns(dst, (ip, err) => {
+      if (!ip) {
+        out.push(`Обмен пакетами с ${dst}: Не удалось разрешить имя узла.`);
+        this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+        return;
+      }
+      out.push(`Обмен пакетами с ${ip} по ${dst !== ip ? dst : "32"} байт: ~35 мс`);
+      const ok = this.pingStart(ip, count, (s) => {
+        // переработка вывода ping в cmd-стиль
+        this.ctx.consoleOut(this.id, s
+          .replace(/64 bytes from/i, "Ответ от")
+          .replace(/icmp_seq=\d+ ttl=(\d+) time=([\d.]+) ms/, (_m, ttl, t) => `Число байт=32 время=${t}мс TTL=${ttl}`), true);
+      }, 1000);
+      if (!ok) out.push("(предыдущий ping ещё выполняется)");
+      this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+    });
+    return out;
+  }
+
   private cmdAddr(argv: string[]): string[] {
     const out: string[] = [];
     const p = this.mainPort!;
     const ip = (p as any).ip, pref = (p as any).prefix;
+    // ip -br addr — краткий формат
+    if (argv[0] === "-br" || argv[0] === "-brief") {
+      out.push(`lo               UNKNOWN        127.0.0.1/8`);
+      out.push(`${p.name.padEnd(16)} ${this.portStateStr(p).padEnd(14)} ${ip ? `${ip}/${pref}` : ""}`);
+      for (const extra of this.portList().filter((x) => x.portKind === "eth" && x.name !== p.name)) {
+        out.push(`${extra.name.padEnd(16)} ${this.portStateStr(extra).padEnd(14)} ${(extra as any).ip ? `${(extra as any).ip}/${(extra as any).prefix}` : ""}`);
+      }
+      return out;
+    }
     const sub = !argv[0] || argv[0] === "show" ? "show" : argv[0];
 
     if (sub === "show") {
@@ -1536,4 +1834,9 @@ function broadcastOf(ip: string, pref: number): string {
   return [(b >>> 24) & 255, (b >>> 16) & 255, (b >>> 8) & 255, b & 255].join(".");
 }
 
-void inSubnet;
+
+
+function maskStr(pref: number): string {
+  const n = pref <= 0 ? 0 : (0xffffffff << (32 - pref)) >>> 0;
+  return [24, 16, 8, 0].map((s) => (n >>> s) & 255).join(".");
+}

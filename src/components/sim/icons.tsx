@@ -57,6 +57,59 @@ export function IconRouter({ size = 44 }: { size?: number }) {
   );
 }
 
+export function IconLaptop({ size = 44 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
+      <rect x="11" y="10" width="26" height="18" fill="#12140F" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="14" y="13" width="20" height="12" fill="none" stroke="#FFB224" strokeWidth="0.9" opacity="0.75" />
+      <path d="M6 33h36l-3 4H9l-3-4z" fill="#12140F" stroke={STROKE} strokeWidth="1.5" />
+      <path d="M21 35h6" stroke={STROKE} strokeWidth="1.2" />
+      <path d="M30 16h9M30 19h6" stroke="#FFB224" strokeWidth="1" opacity="0.6" />
+    </svg>
+  );
+}
+
+export function IconPhone({ size = 44 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
+      <rect x="15" y="6" width="18" height="36" rx="1" fill="#12140F" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="18" y="11" width="12" height="24" fill="none" stroke="#FFB224" strokeWidth="0.9" opacity="0.8" />
+      <path d="M18 15h12M18 20h12" stroke="#FFB224" strokeWidth="0.8" opacity="0.35" />
+      <circle cx="24" cy="38.6" r="1.6" stroke={STROKE} strokeWidth="1.1" />
+      <path d="M36 14v8M36 26v2" stroke={STROKE} strokeWidth="1.3" opacity="0.6" />
+    </svg>
+  );
+}
+
+export function IconFirewall({ size = 44 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
+      <rect x="6" y="13" width="36" height="22" fill="#12140F" stroke={STROKE} strokeWidth="1.6" />
+      {[0, 1, 2].map((r) =>
+        [0, 1, 2, 3, 4].map((c) => (
+          <rect key={`${r}-${c}`} x={9 + c * 6.8} y={16 + r * 6} width="5.6" height="4.6" fill={(r + c) % 2 ? "#E5584E" : "#12140F"} stroke={(r + c) % 2 ? "#E5584E" : STROKE} strokeWidth={0.8} opacity={(r + c) % 2 ? 0.85 : 0.6} />
+        )),
+      )}
+      <path d="M6 40h36" stroke={STROKE} strokeWidth="1.3" opacity="0.55" />
+      <path d="M40 7v5M33 7v3" stroke="#FFB224" strokeWidth="1.1" opacity="0.7" />
+    </svg>
+  );
+}
+
+export function IconProxmox({ size = 44 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
+      <rect x="7" y="8" width="34" height="32" fill="#12140F" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="11" y="12" width="26" height="7" fill="none" stroke="#E5584E" strokeWidth="1.1" />
+      <rect x="11" y="22" width="12" height="7" fill="none" stroke="#FFB224" strokeWidth="1.1" />
+      <rect x="25" y="22" width="12" height="7" fill="none" stroke="#8FB6C0" strokeWidth="1.1" />
+      <rect x="11" y="32" width="26" height="4" fill="none" stroke={STROKE} strokeWidth="1" opacity="0.7" />
+      <path d="M31 25.5l3 0m0 0l-1.6-1.6M34 25.5l-1.6 1.6" stroke="#8FB6C0" strokeWidth="0.9" />
+      <path d="M17 25.5h-3m0 0 1.6-1.6M14 25.5l1.6 1.6" stroke="#FFB224" strokeWidth="0.9" />
+    </svg>
+  );
+}
+
 /* ---- функциональные иконки ---- */
 
 export function IconSwitchL3({ size = 44 }: { size?: number }) {
@@ -157,6 +210,56 @@ export function deviceIcon(type: string, size = 44) {
     case "switch-l2": return <IconSwitch size={size} />;
     case "switch-l3": return <IconSwitchL3 size={size} />;
     case "server": return <IconServer size={size} />;
+    case "laptop": return <IconLaptop size={size} />;
+    case "phone": return <IconPhone size={size} />;
+    case "firewall": return <IconFirewall size={size} />;
+    case "proxmox": return <IconProxmox size={size} />;
     default: return <IconPC size={size} />;
   }
+}
+
+/* ---------- глифы разъёмов и кабелей ---------- */
+
+export function ConnectorGlyph({ connector, size = 13 }: { connector?: string; size?: number }) {
+  const c = connector || "rj45";
+  const col = c === "sfp" ? "#8FB6C0" : c === "console" || c === "usba" ? "#C88A4E" : "#B9B4A4";
+  if (c === "sfp") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
+        <rect x="2" y="3" width="10" height="8" stroke={col} strokeWidth="1.3" />
+        <rect x="4.4" y="5.4" width="5.2" height="3.2" fill={col} opacity="0.8" />
+      </svg>
+    );
+  }
+  if (c === "console" || c === "usba") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
+        <rect x="2.6" y="4" width="8.8" height="6" stroke={col} strokeWidth="1.3" />
+        <path d="M4.6 4V2.4h4.8V4" stroke={col} strokeWidth="1.2" />
+      </svg>
+    );
+  }
+  if (c === "virtual") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
+        <path d="M2.5 7h9M7 2.5v9" stroke={col} strokeWidth="1.2" opacity="0.7" />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
+      <rect x="2" y="3.4" width="10" height="7.2" stroke={col} strokeWidth="1.3" />
+      <path d="M4 6.8h6M4 8.8h4" stroke={col} strokeWidth="1" opacity="0.7" />
+    </svg>
+  );
+}
+
+export function CableGlyph({ cable, size = 13 }: { cable?: string; size?: number }) {
+  const id = cable || "utp-cat5e";
+  const col = id.startsWith("smf") ? "#E8C24A" : id.startsWith("mmf") ? "#FF8A5E" : id.startsWith("dac") || id.startsWith("aoc") ? "#8FB6C0" : id === "console" ? "#C88A4E" : "#B9B4A4";
+  return (
+    <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
+      <path d="M1.5 11c3 0 4-8 5.5-8s2.5 8 5.5 8" stroke={col} strokeWidth="1.5" />
+    </svg>
+  );
 }

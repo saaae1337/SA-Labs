@@ -1,25 +1,42 @@
 {
   "pages": {
+    "/_not-found/page": [
+      "static/chunks/webpack-258fe43613c1751d.js",
+      "static/chunks/4bd1b696-c023c6e3521b1417.js",
+      "static/chunks/255-da58dd9bda23b2e0.js",
+      "static/chunks/main-app-e8126369db985361.js",
+      "static/chunks/app/_not-found/page-e507236ae8f700a4.js"
+    ],
     "/layout": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/css/app/layout.css",
-      "static/chunks/app/layout.js"
+      "static/chunks/webpack-258fe43613c1751d.js",
+      "static/chunks/4bd1b696-c023c6e3521b1417.js",
+      "static/chunks/255-da58dd9bda23b2e0.js",
+      "static/chunks/main-app-e8126369db985361.js",
+      "static/css/6b4d98f5500021f4.css",
+      "static/chunks/app/layout-1b563a2768df2db4.js"
     ],
     "/app/page": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/app/page.js"
+      "static/chunks/webpack-258fe43613c1751d.js",
+      "static/chunks/4bd1b696-c023c6e3521b1417.js",
+      "static/chunks/255-da58dd9bda23b2e0.js",
+      "static/chunks/main-app-e8126369db985361.js",
+      "static/chunks/app/app/page-5f32451e097ecedd.js"
     ],
     "/page": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/page.js"
+      "static/chunks/webpack-258fe43613c1751d.js",
+      "static/chunks/4bd1b696-c023c6e3521b1417.js",
+      "static/chunks/255-da58dd9bda23b2e0.js",
+      "static/chunks/main-app-e8126369db985361.js",
+      "static/chunks/619-ba102abea3e3d0e4.js",
+      "static/chunks/app/page-c4c91f02672217e1.js"
     ],
     "/docs/page": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/docs/page.js"
+      "static/chunks/webpack-258fe43613c1751d.js",
+      "static/chunks/4bd1b696-c023c6e3521b1417.js",
+      "static/chunks/255-da58dd9bda23b2e0.js",
+      "static/chunks/main-app-e8126369db985361.js",
+      "static/chunks/619-ba102abea3e3d0e4.js",
+      "static/chunks/app/docs/page-c4c91f02672217e1.js"
     ]
   }
 }
