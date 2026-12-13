@@ -1,0 +1,239 @@
+/* SA Labs — терминал устройства: xterm.js, история, Tab, «?», Ctrl+C */
+"use client";
+import React, { useEffect, useRef, useState } from "react";
+import { useSim, sendCli, sendCliKey, requestComplete, requestHelp } from "@/lib/store";
+import { terminalBus } from "@/lib/terminal-bus";
+
+let xtermPromise: Promise<{ Terminal: any; FitAddon: any }> | null = null;
+async function loadXterm() {
+  if (!xtermPromise) {
+    xtermPromise = (async () => {
+      const [xt, fit] = await Promise.all([
+        import("@xterm/xterm"),
+        import("@xterm/addon-fit"),
+      ]);
+      await import("@xterm/xterm/css/xterm.css");
+      return { Terminal: xt.Terminal, FitAddon: fit.FitAddon };
+    })();
+  }
+  return xtermPromise;
+}
+
+function TerminalView({ nodeId, visible }: { nodeId: string; visible: boolean }) {
+  const nodes = useSim((s) => s.nodes);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const termRef = useRef<any>(null);
+  const fitRef = useRef<any>(null);
+  const bufferRef = useRef("");
+  const historyRef = useRef<string[]>([]);
+  const histIdxRef = useRef(-1);
+  const promptRef = useRef("");
+  const disposedRef = useRef(false);
+  const inflightRef = useRef(false);
+  const hostname = nodes.find((n) => n.id === nodeId)?.hostname || nodeId;
+
+  useEffect(() => {
+    disposedRef.current = false;
+    let offBus: (() => void) | null = null;
+    let offClear: (() => void) | null = null;
+    let term: any = null;
+
+    loadXterm().then(({ Terminal, FitAddon }) => {
+      if (disposedRef.current || !boxRef.current) return;
+      term = new Terminal({
+        fontSize: 13,
+        fontFamily: "'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace",
+        theme: {
+          background: "#0b1020",
+          foreground: "#d7e0ee",
+          cursor: "#22d3ee",
+          selectionBackground: "#1e3a5f",
+          black: "#0b1020", brightBlack: "#475569",
+          green: "#34d399", yellow: "#fbbf24", red: "#f87171", cyan: "#22d3ee",
+          blue: "#60a5fa", magenta: "#c084fc", white: "#e2e8f0",
+        },
+        cursorBlink: true,
+        scrollback: 3000,
+        convertEol: true,
+      });
+      termRef.current = term;
+      term.open(boxRef.current);
+      try {
+        const fit = new FitAddon();
+        term.loadAddon(fit);
+        fitRef.current = fit;
+        setTimeout(() => { try { fit.fit(); } catch {} }, 60);
+      } catch {}
+
+      const write = (text: string) => term.write(text);
+      offBus = terminalBus.on(nodeId, (text) => {
+        // трекинг prompt: сообщение без \n, не потоковый символ ping
+        if (!text.includes("\n") && !/^[!.U]$/.test(text)) promptRef.current = text;
+        write(text);
+      });
+      offClear = terminalBus.onClear(nodeId, () => { term.clear(); write(promptRef.current); });
+
+      const reprint = () => {
+        term.write("\r\x1b[K" + promptRef.current + bufferRef.current);
+      };
+
+      const submit = () => {
+        const line = bufferRef.current;
+        bufferRef.current = "";
+        histIdxRef.current = -1;
+        if (line.trim()) {
+          historyRef.current.push(line);
+          if (historyRef.current.length > 100) historyRef.current.shift();
+        }
+        term.write("\r\n");
+        sendCli(nodeId, line);
+      };
+
+      term.onData((data: string) => {
+        const b = bufferRef.current;
+        if (data === "\r") { submit(); return; }
+        if (data === "\u007f") {
+          if (b.length) { bufferRef.current = b.slice(0, -1); term.write("\b \b"); }
+          return;
+        }
+        if (data === "\u0003") {
+          sendCliKey(nodeId, "ctrlc");
+          bufferRef.current = "";
+          return;
+        }
+        if (data === "\u0004") {
+          sendCli(nodeId, "exit");
+          return;
+        }
+        if (data === "\t") {
+          if (inflightRef.current) return;
+          inflightRef.current = true;
+          requestComplete(nodeId, bufferRef.current, (r) => {
+            inflightRef.current = false;
+            if (r.completed) {
+              bufferRef.current = r.completed;
+              term.write("\r\x1b[K" + promptRef.current + bufferRef.current);
+            } else if (r.lines && r.lines.length) {
+              term.write("\r\n");
+              for (const l of r.lines) term.write(l + "\r\n");
+              term.write(promptRef.current + bufferRef.current);
+            }
+          });
+          return;
+        }
+        if (data === "?") {
+          if (inflightRef.current) return;
+          inflightRef.current = true;
+          requestHelp(nodeId, bufferRef.current + "?", (lines) => {
+            inflightRef.current = false;
+            if (lines.length) {
+              term.write("\r\n");
+              for (const l of lines) term.write(l + "\r\n");
+            }
+            term.write(promptRef.current + bufferRef.current);
+          });
+          return;
+        }
+        if (data === "\x1b[A") {
+          const h = historyRef.current;
+          if (h.length) {
+            if (histIdxRef.current === -1) histIdxRef.current = h.length - 1;
+            else histIdxRef.current = Math.max(0, histIdxRef.current - 1);
+            bufferRef.current = h[histIdxRef.current] || "";
+            reprint();
+          }
+          return;
+        }
+        if (data === "\x1b[B") {
+          const h = historyRef.current;
+          if (histIdxRef.current >= 0) {
+            histIdxRef.current += 1;
+            if (histIdxRef.current >= h.length) { histIdxRef.current = -1; bufferRef.current = ""; }
+            else bufferRef.current = h[histIdxRef.current];
+            reprint();
+          }
+          return;
+        }
+        if (data === "\x1b[C" || data === "\x1b[D") return;
+        if (data === "\x0c") { term.clear(); return; }
+        if (data >= " " && data !== "\u007f") {
+          bufferRef.current += data;
+          term.write(data);
+        }
+      });
+
+      // старт: запрашиваем prompt пустой командой
+      sendCli(nodeId, "");
+      setTimeout(() => { try { fitRef.current?.fit(); } catch {} }, 200);
+    });
+
+    return () => {
+      disposedRef.current = true;
+      offBus?.();
+      offClear?.();
+      try { term?.dispose(); } catch {}
+      termRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodeId]);
+
+  // при активации вкладки пересчитать размеры (терминал мог монтироваться скрытым)
+  useEffect(() => {
+    if (!visible) return;
+    const t = setTimeout(() => { try { fitRef.current?.fit(); } catch {} }, 60);
+    return () => clearTimeout(t);
+  }, [visible]);
+
+  return <div ref={boxRef} className="term-box" data-host={hostname} />;
+}
+
+export default function TerminalDock() {
+  const terminals = useSim((s) => s.terminals);
+  const nodes = useSim((s) => s.nodes);
+  const closeTerminal = useSim((s) => s.closeTerminal);
+  const [active, setActive] = useState<string | null>(null);
+  const prevRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    const added = terminals.find((t) => !prevRef.current.includes(t));
+    prevRef.current = terminals;
+    if (added) { setActive(added); return; }
+    if (!active && terminals.length) setActive(terminals[0]);
+    if (active && !terminals.includes(active)) setActive(terminals[0] || null);
+  }, [terminals, active]);
+
+  if (!terminals.length) return null;
+
+  return (
+    <div className="term-dock">
+      <div className="term-tabs">
+        {terminals.map((id) => {
+          const n = nodes.find((x) => x.id === id);
+          return (
+            <div
+              key={id}
+              className={`term-tab ${active === id ? "active" : ""}`}
+              onClick={() => setActive(id)}
+            >
+              <span className={`dot ${n?.type === "router" ? "r" : n?.type === "switch-l2" ? "s" : "p"}`} />
+              {n?.hostname || id}
+              <button
+                className="term-close"
+                onClick={(e) => { e.stopPropagation(); closeTerminal(id); }}
+                title="Закрыть терминал"
+              >×</button>
+            </div>
+          );
+        })}
+        <div className="term-tabs-hint">Tab — автодополнение · ? — справка · ↑↓ — история · Ctrl+C — прервать ping</div>
+      </div>
+      <div className="term-views">
+        {terminals.map((id) => (
+          <div key={id} className="term-view" style={{ display: active === id ? "block" : "none" }}>
+            <TerminalView nodeId={id} visible={active === id} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

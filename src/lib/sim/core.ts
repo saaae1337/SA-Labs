@@ -1,0 +1,367 @@
+/* SA Labs — DES-ядро: типы, утилиты сети, PRNG, очередь событий.
+   Детерминированная симуляция: один seed + одни действия = один результат. */
+
+/* ---------- Формат лаборатории (открытый JSON, раздел 13 плана) ---------- */
+
+export type NodeType = "pc" | "server" | "switch-l2" | "router";
+
+export interface IfaceCfg {
+  name: string;
+  ip?: string;        // "192.168.1.10"
+  prefix?: number;    // 24
+  gateway?: string;   // только для хостов
+  mac?: string;
+  up?: boolean;       // adminUp (по умолчанию true)
+  mode?: "access" | "trunk";           // только коммутатор
+  vlan?: number;                        // access vlan (по умолчанию 1)
+  allowedVlans?: number[];              // trunk
+  portfast?: boolean;
+  description?: string;
+}
+
+export interface RouteCfg {
+  dest: string;        // "10.0.0.0"
+  mask: string;        // "255.0.0.0"
+  nextHop: string;
+  distance?: number;   // AD, по умолчанию 1
+}
+
+export interface NodeCfg {
+  hostname: string;
+  interfaces: IfaceCfg[];
+  vlans?: { id: number; name: string }[];  // коммутатор
+  routes?: RouteCfg[];                      // роутер
+}
+
+export interface LabNode {
+  id: string;
+  type: NodeType;
+  os?: string;
+  label?: string;
+  position: { x: number; y: number };
+  config: NodeCfg;
+}
+
+export interface LabLink {
+  id: string;
+  from: string;  // "nodeId:portName"
+  to: string;
+  type?: "copper" | "fiber";
+  length?: number; // метров
+}
+
+export interface MissionCheck {
+  type: "ping" | "iface-up" | "ip-in-subnet" | "route-exists" | "vlan-access" | "vlan-trunk-allows";
+  from?: string; to?: string;             // ping
+  node?: string; iface?: string;          // остальное
+  subnet?: string; prefix?: number;       // ip-in-subnet
+  dest?: string; mask?: string; nextHop?: string; // route-exists
+  vlan?: number; vlans?: number[];        // vlan*
+  expect?: "pass";
+  desc: string;
+}
+
+export interface Mission {
+  id: string;
+  title: string;
+  description: string;
+  difficulty?: "beginner" | "intermediate" | "advanced";
+  checks: MissionCheck[];
+  hints: string[];
+  solution?: string;
+}
+
+export interface LabDoc {
+  version: string;
+  meta: {
+    id: string;
+    title: string;
+    author?: string;
+    description?: string;
+    difficulty?: string;
+    created?: string;
+    tags?: string[];
+  };
+  simulation: { seed: number; timeScale?: number };
+  nodes: LabNode[];
+  links: LabLink[];
+  missions?: Mission[];
+}
+
+/* ---------- Пакеты ---------- */
+
+export type EthType = "arp" | "ipv4" | "stp";
+
+export interface ArpPacket {
+  op: "request" | "reply";
+  senderIp: string;
+  senderMac: string;
+  targetIp: string;
+  targetMac?: string;
+}
+
+export type IcmpType = "echo" | "echo-reply" | "unreachable" | "time-exceeded";
+
+export interface IcmpPacket {
+  type: IcmpType;
+  code?: "net" | "host" | "port";
+  id: number;
+  seq: number;
+  size: number;
+}
+
+export interface Ipv4Packet {
+  srcIp: string;
+  dstIp: string;
+  ttl: number;
+  proto: "icmp";
+  icmp: IcmpPacket;
+}
+
+export interface Frame {
+  srcMac: string;
+  dstMac: string;
+  vlan?: number;        // тег 802.1Q, если передаётся тегированным
+  ethType: EthType;
+  bytes: number;
+  arp?: ArpPacket;
+  ip?: Ipv4Packet;
+}
+
+/* ---------- PRNG (mulberry32) ---------- */
+
+export class Rng {
+  private s: number;
+  constructor(seed: number) { this.s = seed >>> 0; }
+  next(): number {
+    let t = (this.s += 0x6d2b79f5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  range(min: number, max: number): number { return min + this.next() * (max - min); }
+}
+
+/* ---------- Min-heap очередь событий ---------- */
+
+export interface SimEvent {
+  t: number;          // виртуальное время, мс
+  seq: number;        // порядок при равном времени (детерминизм)
+  type: string;
+  key?: string;       // для замены таймеров
+  data: any;
+}
+
+export class EventHeap {
+  private a: SimEvent[] = [];
+  private seq = 0;
+  get size() { return this.a.length; }
+  push(e: Omit<SimEvent, "seq">) {
+    const ev: SimEvent = { ...e, seq: this.seq++ };
+    const a = this.a;
+    a.push(ev);
+    let i = a.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (this.cmp(a[i], a[p]) < 0) { [a[i], a[p]] = [a[p], a[i]]; i = p; } else break;
+    }
+  }
+  private cmp(x: SimEvent, y: SimEvent) { return x.t - y.t || x.seq - y.seq; }
+  peek(): SimEvent | undefined { return this.a[0]; }
+  pop(): SimEvent | undefined {
+    const a = this.a;
+    if (!a.length) return undefined;
+    const top = a[0], last = a.pop()!;
+    if (a.length) {
+      a[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i;
+        if (l < a.length && this.cmp(a[l], a[m]) < 0) m = l;
+        if (r < a.length && this.cmp(a[r], a[m]) < 0) m = r;
+        if (m === i) break;
+        [a[i], a[m]] = [a[m], a[i]]; i = m;
+      }
+    }
+    return top;
+  }
+  /** удалить события по ключу (замена таймера) */
+  removeKey(key: string) {
+    this.a = this.a.filter((e) => e.key !== key);
+    // восстановить кучу
+    for (let i = Math.floor(this.a.length / 2) - 1; i >= 0; i--) this.siftDown(i);
+  }
+  private siftDown(i: number) {
+    const a = this.a;
+    for (;;) {
+      const l = 2 * i + 1, r = l + 1;
+      let m = i;
+      if (l < a.length && this.cmp(a[l], a[m]) < 0) m = l;
+      if (r < a.length && this.cmp(a[r], a[m]) < 0) m = r;
+      if (m === i) break;
+      [a[i], a[m]] = [a[m], a[i]]; i = m;
+    }
+  }
+  clear() { this.a = []; }
+}
+
+/* ---------- Утилиты IPv4 / MAC ---------- */
+
+export const ip2n = (ip: string): number =>
+  ip.split(".").reduce((acc, o) => (acc << 8) + (parseInt(o, 10) & 255), 0) >>> 0;
+
+export const n2ip = (n: number): string =>
+  [24, 16, 8, 0].map((s) => (n >>> s) & 255).join(".");
+
+export const maskFromPrefix = (p: number): number =>
+  p === 0 ? 0 : (0xffffffff << (32 - p)) >>> 0;
+
+export const prefixFromMask = (mask: string): number => {
+  const n = ip2n(mask);
+  let c = 0, v = n;
+  while (v & 0x80000000) { c++; v = (v << 1) >>> 0; }
+  return c;
+};
+
+export const networkOf = (ip: string, prefix: number): string =>
+  n2ip((ip2n(ip) & maskFromPrefix(prefix)) >>> 0);
+
+export const inSubnet = (ip: string, netIp: string, prefix: number): boolean =>
+  (ip2n(ip) & maskFromPrefix(prefix)) >>> 0 === (ip2n(netIp) & maskFromPrefix(prefix)) >>> 0;
+
+export const wildcardOf = (mask: string): string => n2ip((~ip2n(mask)) >>> 0);
+
+export const isValidIp = (s: string): boolean => {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+  if (!m) return false;
+  return m.slice(1).every((o) => { const v = parseInt(o, 10); return v >= 0 && v <= 255; });
+};
+
+export const isValidMask = (s: string): boolean => {
+  if (!isValidIp(s)) return false;
+  const n = ip2n(s);
+  if (n === 0) return true;
+  const inv = (~n) >>> 0;
+  return ((inv + 1) & inv) === 0; // непрерывная маска
+};
+
+export function randomMac(rng: Rng): string {
+  const h = () =>
+    Math.floor(rng.next() * 256).toString(16).padStart(2, "0").toUpperCase();
+  // локально администрируемый, unicast
+  return `${(parseInt(h(), 16) | 0x02).toString(16).padStart(2, "0").toUpperCase()}${h()}.${h()}${h()}.${h()}${h()}`;
+}
+
+export const macBroadcast = "FFFF.FFFF.FFFF";
+export const macStp = "0180.C200.0000";
+
+export const isMulticastMac = (m: string) => (parseInt(m.slice(0, 2), 16) & 1) === 1;
+
+export function fmtMac(m: string): string { return m.toUpperCase(); }
+
+/* ---------- Хелперы форматирования ---------- */
+
+export function fmtClock(ms: number): string {
+  const t = Math.max(0, ms);
+  const mm = Math.floor(t / 60000);
+  const ss = Math.floor((t % 60000) / 1000);
+  const mmm = Math.floor(t % 1000);
+  return `${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}.${String(mmm).padStart(3, "0")}`;
+}
+
+/** Время в стиле Wireshark: секунды от начала захвата */
+export function fmtCapTime(ms: number): string {
+  const s = Math.max(0, ms) / 1000;
+  return s < 0.0005 ? "0.000000" : s.toFixed(6);
+}
+
+export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+
+export function deepClone<T>(x: T): T { return JSON.parse(JSON.stringify(x)); }
+
+/* ---------- Общие типы представлений для UI ---------- */
+
+export interface PortView {
+  name: string;
+  adminUp: boolean;
+  operUp: boolean;
+  connected: boolean;
+  ip?: string;
+  prefix?: number;
+  mode?: "access" | "trunk" | "routed";
+  vlan?: number;
+  allowedVlans?: number[];
+  stpRole?: string;
+  stpState?: string;
+  stpType?: string;
+  counters: { rx: number; tx: number; errors: number };
+}
+
+export interface TopoNodeView {
+  id: string;
+  type: NodeType;
+  label: string;
+  hostname: string;
+  os: string;
+  position: { x: number; y: number };
+  ports: PortView[];
+  configDirty: boolean; // running ≠ startup
+}
+
+export interface TopoLinkView {
+  id: string;
+  fromNode: string; fromPort: string;
+  toNode: string; toPort: string;
+  up: boolean;         // физический линк жив
+  aOper: boolean; bOper: boolean;
+  type: string;
+  length: number;
+}
+
+/* ---------- Инспектор пакетов ---------- */
+
+export interface CaptureRecord {
+  n: number;
+  t: number;               // виртуальное время, мс
+  srcNode: string;         // узел-отправитель (где захвачен исходящий)
+  srcPort: string;
+  dstNode: string;         // узел-получатель
+  dstPort: string;
+  outcome: "sent" | "dropped" | "processed";
+  dropReason?: string;
+  proto: string;           // ARP / ICMP / STP / ICMPv6...
+  summary: string;         // краткое описание
+  length: number;
+  frame: Frame;            // полный разбор в UI
+}
+
+export interface LogRecord {
+  t: number;
+  node?: string;
+  severity: "info" | "warning" | "error" | "success";
+  text: string;
+}
+
+export interface AnimPkt {
+  id: number;
+  linkId: string;
+  dir: 1 | -1;             // 1: from→to, -1: to→from
+  proto: string;
+  t0: number;              // виртуальное время старта
+  dur: number;             // длительность пролёта в виртуальных мс
+  kind: string;            // для иконки/цвета
+}
+
+/* ---------- Константы симуляции ---------- */
+
+export const MAC_AGING_MS = 300_000;      // 300 с
+export const ARP_AGING_MS = 240_000;
+export const STP = {
+  hello: 2000,
+  forwardDelay: 1500,   // сжато: 15 c → 1.5 c виртуальных (настраивается для UX)
+  maxAge: 4000,
+  cost: 4,              // gigabit
+};
+export const LINK_PROPAGATION_PER_M = 0.000005;   // мс на метр (≈200 000 км/с)
+export const NODE_PROC_DELAY = 0.6;               // базовая задержка обработки, мс
