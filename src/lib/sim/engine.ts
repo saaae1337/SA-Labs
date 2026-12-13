@@ -9,6 +9,7 @@ import { DeviceCtx, Port, SimDevice } from "./devices/base";
 import { Host } from "./devices/host";
 import { Router } from "./devices/router";
 import { SwitchL2 } from "./devices/switch";
+import { SwitchL3 } from "./devices/switch3";
 
 interface SimLink extends LabLink {
   a: { node: string; port: string };
@@ -97,6 +98,7 @@ export class Engine {
   createDevice(id: string, type: string, label: string, cfg: any): SimDevice {
     const dev =
       type === "router" ? new Router(id, type as any, label, cfg) :
+      type === "switch-l3" ? new SwitchL3(id, type as any, label, cfg) :
       type === "switch-l2" ? new SwitchL2(id, type as any, label, cfg) :
       new Host(id, type as any, label, cfg);
     dev.ctx = this.ctxFor(dev);
@@ -185,6 +187,9 @@ export class Engine {
       if (!gw) return { ok: false, reason: "no-route" };
     } else if (from instanceof Router) {
       const r = from.lookup(dstIp);
+      if (!r) return { ok: false, reason: "no-route" };
+    } else if (from instanceof SwitchL3) {
+      const r = from.cfg.ipRouting ? from.lookup(dstIp) : undefined;
       if (!r) return { ok: false, reason: "no-route" };
     } else {
       return { ok: false, reason: "no-route" };
@@ -307,15 +312,19 @@ export class Engine {
 
   private stpHelloAt = 0;
 
+  private isSwitchDev(d: SimDevice | undefined): boolean {
+    return d?.type === "switch-l2" || d?.type === "switch-l3";
+  }
+
   private stpHelloTick(): void {
     if (this.clock < this.stpHelloAt) return;
     this.stpHelloAt = this.clock + 2000;
     for (const dev of this.nodes.values()) {
-      if (dev.type !== "switch-l2") continue;
+      if (dev.type !== "switch-l2" && dev.type !== "switch-l3") continue;
       for (const p of dev.portList()) {
         if (p.stpRole !== "designated" || p.stpState !== "forwarding" || !p.operUp || !p.linkId) continue;
         const peer = p.peer!;
-        if (this.nodes.get(peer.node)?.type !== "switch-l2") continue;
+        if (!this.isSwitchDev(this.nodes.get(peer.node))) continue;
         const frame: Frame = {
           srcMac: p.mac, dstMac: macStp, ethType: "stp", bytes: 35,
         } as any;
@@ -329,7 +338,7 @@ export class Engine {
   }
 
   recomputeStp(initial = false): void {
-    const switches = [...this.nodes.values()].filter((d) => d.type === "switch-l2") as SwitchL2[];
+    const switches = [...this.nodes.values()].filter((d) => d.type === "switch-l2" || d.type === "switch-l3") as SwitchL2[];
     if (!switches.length) return;
 
     // рёбра: switch-switch линки с operUp с обеих сторон
@@ -337,10 +346,10 @@ export class Engine {
     for (const link of this.links.values()) {
       const da = this.nodes.get(link.a.node) as SwitchL2 | undefined;
       const db = this.nodes.get(link.b.node) as SwitchL2 | undefined;
-      if (!da || !db || da.type !== "switch-l2" || db.type !== "switch-l2") continue;
-      const pa = da.port(link.a.port)!, pb = db.port(link.b.port)!;
+      if (!this.isSwitchDev(da) || !this.isSwitchDev(db)) continue;
+      const pa = da!.port(link.a.port)!, pb = db!.port(link.b.port)!;
       if (!pa.adminUp || !pb.adminUp || !link.up || !pa.operUp || !pb.operUp) continue;
-      edges.push({ a: da.id, b: db.id, pa, pb, da, db, linkId: link.id });
+      edges.push({ a: da!.id, b: db!.id, pa, pb, da: da!, db: db!, linkId: link.id });
     }
 
     // корень: минимальный (priority, mac)
@@ -407,7 +416,7 @@ export class Engine {
       for (const p of dev.portList()) {
         const key = `${dev.id}:${p.name}`;
         const peerDev = p.peer ? this.nodes.get(p.peer.node) : undefined;
-        const peerIsSwitch = peerDev?.type === "switch-l2";
+        const peerIsSwitch = this.isSwitchDev(peerDev);
         const asg = assigned.get(key);
         let newRole: Port["stpRole"] = "disabled";
         let newState: Port["stpState"] = "disabled";
@@ -548,14 +557,17 @@ export class Engine {
     for (const [id, dev] of this.nodes.entries()) {
       const isHost = dev instanceof Host;
       const svc = dev.type === "server" ? (dev as Host).svcRunning : undefined;
+      const ospfP = (dev as any).ospf as { active: boolean; pid: number; routerId: string; neighbors: Map<string, unknown>; passive: Set<string> } | undefined;
       nodes.push({
         id, type: dev.type, label: dev.label, hostname: dev.cfg.hostname,
-        os: dev.type === "router" ? "cisco-ios-15" : dev.type === "switch-l2" ? "cisco-ios-15" : "linux",
+        os: dev.type === "router" ? "cisco-ios-15" : dev.type === "switch-l2" ? "cisco-ios-15" : dev.type === "switch-l3" ? "cisco-ios-15" : "linux",
         position: (dev as any)._position || { x: 100, y: 100 },
         ports: dev.portList().map((p) => dev.portView(p.name)),
         configDirty: JSON.stringify(dev.cfg) !== JSON.stringify(dev.startupCfg),
         services: svc ? ["sshd", "nginx", "named", "dhcpd"].filter((u) => svc.has(u)) : undefined,
         hasLease: isHost ? (dev as Host).hasDhcpLease : undefined,
+        ipRouting: dev.type === "switch-l3" ? !!dev.cfg.ipRouting : undefined,
+        ospf: ospfP?.active ? { pid: ospfP.pid, routerId: ospfP.routerId, neighbors: ospfP.neighbors.size, passive: ospfP.passive.size } : undefined,
       });
     }
     const links: TopoLinkView[] = [];
@@ -570,6 +582,116 @@ export class Engine {
       });
     }
     return { nodes, links };
+  }
+
+  /** поиск устройства, владеющего IP на каком-либо интерфейсе */
+  private nodeByIp(ip: string): SimDevice | undefined {
+    for (const dev of this.nodes.values()) {
+      for (const p of dev.portList()) if ((p as any).ip === ip) return dev;
+    }
+    return undefined;
+  }
+
+  /** L3-путь от узла к IP: hops по таблицам маршрутизации (детерминированный обход) */
+  findPath(fromId: string, dstIp: string): {
+    hops: { node: string; hostname: string; type: string; iface?: string; via?: string }[];
+    complete: boolean;
+    reason?: string;
+  } {
+    const hops: { node: string; hostname: string; type: string; iface?: string; via?: string }[] = [];
+    const target = this.nodeByIp(dstIp);
+    if (!target) return { hops, complete: false, reason: `Устройство с адресом ${dstIp} не найдено` };
+    const visited = new Set<string>([fromId]);
+    let cur = fromId;
+    for (let step = 0; step < 14; step++) {
+      const dev = this.nodes.get(cur);
+      if (!dev) return { hops, complete: false, reason: "Устройство не найдено" };
+      hops.push({ node: dev.id, hostname: dev.hostname, type: dev.type });
+      if (cur === target.id) return { hops, complete: true };
+
+      let next: string | undefined;
+      let iface: string | undefined;
+      let via: string | undefined;
+
+      if (dev instanceof Host) {
+        const p = dev.mainPort;
+        const gw = p ? (p as any).gateway : undefined;
+        const ip = p ? (p as any).ip : undefined;
+        const pref = p ? (p as any).prefix : undefined;
+        if (!ip || !pref) return { hops, complete: false, reason: `${dev.hostname}: нет IP-адреса` };
+        const hop = inSubnet(dstIp, ip, pref) ? dstIp : gw;
+        if (!hop) return { hops, complete: false, reason: `${dev.hostname}: нет маршрута (нет шлюза)` };
+        const target2 = this.nodeByIp(hop);
+        if (!target2) return { hops, complete: false, reason: `шлюз ${hop} недостижим` };
+        next = target2.id; via = hop;
+      } else if (dev instanceof Router || (dev instanceof SwitchL3 && dev.cfg.ipRouting)) {
+        const r = (dev as Router).lookup(dstIp);
+        if (!r) return { hops, complete: false, reason: `${dev.hostname}: нет маршрута к ${dstIp}` };
+        iface = r.iface;
+        if (r.type === "C" || r.type === "L") {
+          // цель в этой сети: ищем порт-пир
+          const p = dev.port(r.iface!);
+          const peerDev = p?.peer ? this.nodes.get(p.peer.node) : undefined;
+          const peerDevByIp = this.nodeByIp(dstIp);
+          if (peerDev && peerDev === peerDevByIp) next = peerDev.id;
+          else if (peerDevByIp) { next = peerDevByIp.id; via = dstIp; }
+          else return { hops, complete: false, reason: `${dev.hostname}: сеть ${r.net}/${r.prefix} подключена, но цель не отвечает` };
+        } else {
+          const targetDev = this.nodeByIp(r.nextHop!);
+          if (!targetDev) return { hops, complete: false, reason: `${dev.hostname}: next-hop ${r.nextHop} недостижим` };
+          next = targetDev.id; via = r.nextHop;
+        }
+      } else if (dev instanceof SwitchL2) {
+        // L2-коммутатор: следуем по своим портам в сторону цели (первый переход по линку)
+        const peers = dev.portList().filter((p) => p.peer && p.operUp && p.stpState === "forwarding");
+        let found = false;
+        for (const p of peers) {
+          const peerDev = this.nodes.get(p.peer!.node)!;
+          if (visited.has(peerDev.id)) continue;
+          if (peerDev instanceof Host) {
+            const pIp = peerDev.portList().some((pp) => (pp as any).ip === dstIp);
+            if (pIp) { next = peerDev.id; iface = p.name; found = true; break; }
+          }
+        }
+        if (!found) {
+          // просто передаём обход дальше по первому непосещённому peers
+          for (const p of peers) {
+            const peerDev = this.nodes.get(p.peer!.node)!;
+            if (!visited.has(peerDev.id)) { next = peerDev.id; iface = p.name; break; }
+          }
+        }
+        if (!next) return { hops, complete: false, reason: `${dev.hostname}: L2-сегмент без пути к цели` };
+      }
+
+      if (!next) return { hops, complete: false, reason: "Путь не найден" };
+      const last = hops[hops.length - 1];
+      last.iface = iface;
+      last.via = via;
+      visited.add(next);
+      cur = next;
+    }
+    return { hops, complete: false, reason: "Превышен лимит переходов (петля?)" };
+  }
+
+  /** сводный текст running-config всех устройств (для экспорта) */
+  exportConfigs(): string {
+    const parts: string[] = [];
+    for (const dev of this.nodes.values()) {
+      const isCisco = dev.type === "router" || dev.type === "switch-l2" || dev.type === "switch-l3";
+      if (isCisco) {
+        const lines = dev.cliExec("show running-config");
+        parts.push(`! ===== ${dev.cfg.hostname} (${dev.type}, cisco-ios-15) =====\n${lines.join("\n")}`);
+      } else {
+        const ipCfg = dev.portList().map((p) => {
+          const ip = (p as any).ip, pref = (p as any).prefix, gw = (p as any).gateway;
+          return ip ? `${p.name}: ${ip}/${pref ?? 24}${gw ? ` gw ${gw}` : ""}` : null;
+        }).filter(Boolean).join("\n  ");
+        const dns = (dev.cfg.dnsServers || []).join(", ");
+        const svc = dev.type === "server" ? [...((dev as Host).svcRunning || [])].join(", ") : "";
+        parts.push(`# ===== ${dev.cfg.hostname} (${dev.type}, linux) =====\nhostname ${dev.cfg.hostname}\n  ${ipCfg || "(нет адресов)"}\n  dns: ${dns || "—"}${svc ? `\n  services: ${svc}` : ""}`);
+      }
+    }
+    return parts.join("\n\n");
   }
 
   log(severity: LogRecord["severity"], text: string, node?: string): void {
@@ -691,18 +813,32 @@ export class Engine {
       }
       case "vlan-access": {
         const dev = this.nodes.get(c.node!) as SwitchL2;
-        if (!dev || dev.type !== "switch-l2") return { pass: false, detail: "Коммутатор не найден" };
+        if (!dev || (dev.type !== "switch-l2" && dev.type !== "switch-l3")) return { pass: false, detail: "Коммутатор не найден" };
         const p = dev.port(c.iface!);
         const pass = !!p && p.mode === "access" && p.vlan === c.vlan;
         return { pass, detail: `${dev.hostname}:${c.iface} — ${p?.mode || "-"} VLAN ${p?.vlan ?? "-"}` };
       }
       case "vlan-trunk-allows": {
         const dev = this.nodes.get(c.node!) as SwitchL2;
-        if (!dev || dev.type !== "switch-l2") return { pass: false, detail: "Коммутатор не найден" };
+        if (!dev || (dev.type !== "switch-l2" && dev.type !== "switch-l3")) return { pass: false, detail: "Коммутатор не найден" };
         const p = dev.port(c.iface!);
         const allowed = p?.trunkAllowed;
         const pass = !!p && p.mode === "trunk" && (allowed === "all" || (c.vlans || []).every((v) => (allowed as Set<number>).has(v)));
         return { pass, detail: `${dev.hostname}:${c.iface} — trunk${pass ? ", VLANs разрешены" : ", VLANs не настроены"}` };
+      }
+      case "ospf-neighbor-count": {
+        const dev = this.nodes.get(c.node!);
+        if (!dev) return { pass: false, detail: "Устройство не найдено" };
+        const o = (dev as any).ospf as { active: boolean; neighbors: Map<string, { state: string }> } | undefined;
+        if (!o?.active) return { pass: false, detail: `${dev.hostname}: OSPF-процесс не запущен` };
+        const full = [...o.neighbors.values()].filter((n) => n.state === "full").length;
+        return { pass: full >= c.min, detail: `${dev.hostname}: соседей FULL ${full} из требуемых ${c.min}` };
+      }
+      case "ip-routing-enabled": {
+        const dev = this.nodes.get(c.node!);
+        if (!dev) return { pass: false, detail: "Устройство не найдено" };
+        const pass = dev.type === "switch-l3" && !!dev.cfg.ipRouting;
+        return { pass, detail: `${dev.hostname}: ip routing ${pass ? "включена" : "выключена"}` };
       }
     }
     return { pass: false, detail: "Неизвестный тип проверки" };
@@ -776,7 +912,7 @@ export class Engine {
     try {
       if (dev instanceof Host) {
         dev.pingStart(dst, count, noop, 200, () => { done = true; });
-      } else if (dev instanceof Router) {
+      } else if (dev instanceof Router || dev instanceof SwitchL3) {
         dev.pingStart(dst, count, noop, 200, () => { done = true; });
       } else {
         this.checkMode = false;
@@ -925,6 +1061,21 @@ export class Engine {
         }
         return false;
       },
+      // удалён network-стейтмент OSPF
+      () => {
+        for (const dev of this.nodes.values()) {
+          const o = (dev as any).ospf as { active: boolean; networks: { net: string; wildcardPrefix: number; area: number }[]; removeNetwork(n: string, p: number): boolean } | undefined;
+          if (!o?.active) continue;
+          const net = o.networks[0];
+          if (net && o.removeNetwork(net.net, net.wildcardPrefix)) {
+            (dev as Router).syncOspfCfg();
+            (dev as any).recomputeConnected?.();
+            applied.push(`на ${dev.hostname} из OSPF удалён network ${net.net}/${net.wildcardPrefix}`);
+            return true;
+          }
+        }
+        return false;
+      },
     ];
     for (let i = 0; i < count; i++) {
       const tries = catalog.length;
@@ -1068,11 +1219,12 @@ export function defaultCfg(type: string, hostname: string): any {
       routes: [],
     };
   }
-  if (type === "switch-l2") {
+  if (type === "switch-l2" || type === "switch-l3") {
     return {
       hostname: hostname.replace(/\s+/g, "-"),
       vlans: [{ id: 1, name: "default" }],
       interfaces: [],
+      ...(type === "switch-l3" ? { ipRouting: false } : {}),
     };
   }
   return {

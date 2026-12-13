@@ -59,6 +59,38 @@ export function IconRouter({ size = 44 }: { size?: number }) {
 
 /* ---- функциональные иконки ---- */
 
+export function IconSwitchL3({ size = 44 }: { size?: number }) {
+  // коммутатор L3: пластина с портами + стрелки маршрутизации (SVI)
+  return (
+    <svg width={size} height={size} viewBox="0 0 44 44" fill="none">
+      <rect x="4" y="14" width="36" height="16" stroke="currentColor" strokeWidth="1.8" />
+      {[8, 13, 18, 23, 28, 33].map((x) => (
+        <rect key={x} x={x} y="26" width="3" height="4" fill="currentColor" />
+      ))}
+      <path d="M9 8h11l-3-3m3 3-3 3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" />
+      <path d="M35 36H24l3-3m-3 3 3 3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+export function IconCog({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <circle cx="12" cy="12" r="3.2" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5 5l2.1 2.1M16.9 16.9L19 19M19 5l-2.1 2.1M7.1 16.9L5 19" stroke="currentColor" strokeWidth="1.7" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+export function IconFile({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <path d="M6 3h8l4 4v14H6z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+      <path d="M14 3v4h4" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function IconCable({ size = 15 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -123,6 +155,7 @@ export function deviceIcon(type: string, size = 44) {
   switch (type) {
     case "router": return <IconRouter size={size} />;
     case "switch-l2": return <IconSwitch size={size} />;
+    case "switch-l3": return <IconSwitchL3 size={size} />;
     case "server": return <IconServer size={size} />;
     default: return <IconPC size={size} />;
   }

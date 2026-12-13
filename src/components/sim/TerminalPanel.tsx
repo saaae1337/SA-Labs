@@ -21,6 +21,7 @@ async function loadXterm() {
 
 function TerminalView({ nodeId, visible }: { nodeId: string; visible: boolean }) {
   const nodes = useSim((s) => s.nodes);
+  const termFont = useSim((s) => s.settings.termFont);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<any>(null);
   const fitRef = useRef<any>(null);
@@ -41,7 +42,7 @@ function TerminalView({ nodeId, visible }: { nodeId: string; visible: boolean })
     loadXterm().then(({ Terminal, FitAddon }) => {
       if (disposedRef.current || !boxRef.current) return;
       term = new Terminal({
-        fontSize: 13,
+        fontSize: termFont,
         fontFamily: "var(--font-mono), 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace",
         theme: {
           background: "#0B0D0B",
@@ -85,6 +86,7 @@ function TerminalView({ nodeId, visible }: { nodeId: string; visible: boolean })
         if (line.trim()) {
           historyRef.current.push(line);
           if (historyRef.current.length > 100) historyRef.current.shift();
+          useSim.getState().journalPush(nodeId, line);
         }
         term.write("\r\n");
         sendCli(nodeId, line);
@@ -185,6 +187,13 @@ function TerminalView({ nodeId, visible }: { nodeId: string; visible: boolean })
     return () => clearTimeout(t);
   }, [visible]);
 
+  // реакция на смену размера шрифта из настроек
+  useEffect(() => {
+    try { if (termRef.current?.options) termRef.current.options.fontSize = termFont; } catch {}
+    const t = setTimeout(() => { try { fitRef.current?.fit(); } catch {} }, 40);
+    return () => clearTimeout(t);
+  }, [termFont]);
+
   return <div ref={boxRef} className="term-box" data-host={hostname} />;
 }
 
@@ -216,7 +225,7 @@ export default function TerminalDock() {
               className={`term-tab ${active === id ? "active" : ""}`}
               onClick={() => setActive(id)}
             >
-              <span className={`dot ${n?.type === "router" ? "r" : n?.type === "switch-l2" ? "s" : "p"}`} />
+              <span className={`dot ${n?.type === "router" ? "r" : n?.type === "switch-l2" || n?.type === "switch-l3" ? "s" : "p"}`} />
               {n?.hostname || id}
               <button
                 className="term-close"

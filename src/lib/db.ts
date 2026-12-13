@@ -21,7 +21,7 @@ class SaLabsDb extends Dexie {
 
 export const db = new SaLabsDb();
 
-const SEED_KEY = "salabs-seed-v1";
+const SEED_KEY = "salabs-seed-v2";
 
 export async function ensureDemoLabs(): Promise<void> {
   const seeded = localStorage.getItem(SEED_KEY);

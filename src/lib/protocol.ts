@@ -19,7 +19,9 @@ export type UiToWorker =
   | { t: "nodeTables"; nodeId: string; reqId: number }
   | { t: "missions"; reqId: number }
   | { t: "export"; reqId: number }
-  | { t: "faults"; count: number; reqId: number };
+  | { t: "faults"; count: number; reqId: number }
+  | { t: "path"; from: string; dst: string; reqId: number }
+  | { t: "exportConfigs"; reqId: number };
 
 export interface NodeTables {
   nodeId: string;
@@ -42,6 +44,11 @@ export interface NodeTables {
   dhcpLeases?: { ip: string; mac: string; hostname?: string; expiresMin: number }[];
   natTranslations?: { proto: string; inside: string; outside: string; dst: string; expiresSec: number; static?: boolean }[];
   acls?: { num: number; applied: string; rules: string[] }[];
+  ospf?: {
+    pid: number; routerId: string;
+    neighbors: { routerId: string; ip: string; iface: string; state: string }[];
+    lsas: number; networks: number; areas: number;
+  };
 }
 
 export type WorkerToUi =
@@ -60,4 +67,6 @@ export type WorkerToUi =
   | { t: "missionsResult"; reqId: number; missions: { id: string; title: string; allPass: boolean; checks: { desc: string; pass: boolean; detail: string }[] }[] }
   | { t: "exportResult"; reqId: number; doc: LabDoc | null }
   | { t: "faultsResult"; reqId: number; applied: string[] }
+  | { t: "pathResult"; reqId: number; hops: { node: string; hostname: string; type: string; iface?: string; via?: string }[]; complete: boolean; reason?: string }
+  | { t: "configsResult"; reqId: number; text: string }
   | { t: "log"; severity: LogRecord["severity"]; text: string; node?: string };

@@ -1,8 +1,9 @@
 /* SA Labs — Cisco IOS CLI: дерево команд, префиксное сопоставление (IOS-стиль),
    Tab-автодополнение, контекстная справка «?», ошибки вида % Invalid input.
    v1: + DHCP-пулы, ACL, NAT/PAT, traceroute. */
-import { deepClone, isValidIp, isValidMask, AclRule } from "../core";
+import { deepClone, isValidIp, isValidMask, isValidWildcard, AclRule, ip2n, maskFromPrefix, n2ip, networkOf, prefixFromWildcard } from "../core";
 import { Port } from "../devices/base";
+import type { OspfProcess } from "../protocols/ospf";
 
 export interface IosDev {
   id: string;
@@ -19,7 +20,11 @@ export interface IosDev {
   acls?: Map<number, AclRule[]>;
   natTable?: Map<string, any>;
   dhcpLeases?: Map<string, { ip: string; mac: string; hostname?: string; expires: number }>;
+  ospf?: OspfProcess;
+  syncOspfCfg?(): void;
+  ospfAvailable?(): boolean;
   setAdminUp(name: string, up: boolean): void;
+  portList(): Port[];
   pingStart(dst: string, count: number, out: (s: string) => void, interval?: number, onDone?: () => void): boolean;
   pingStop(): void;
   recomputeConnected?(): void;
@@ -53,7 +58,22 @@ export function normalizeIfName(tok: string): string | null {
 
 export function fullIfName(name: string): string {
   const m = /^Gi(\d+)\/(\d+)$/.exec(name);
-  return m ? `GigabitEthernet${m[1]}/${m[2]}` : name;
+  if (m) return `GigabitEthernet${m[1]}/${m[2]}`;
+  const v = /^Vl(\d+)$/.exec(name);
+  if (v) return `Vlan${v[1]}`;
+  return name;
+}
+
+/** "vlan 10" | "Vlan10" | "Vl10" → "Vl10" (для switch-l3) */
+export function normalizeSviName(tok: string): string | null {
+  const t = tok.trim();
+  let m = /^(?:vlan|vl)\s*(\d+)$/i.exec(t);
+  if (m) return `Vl${m[1]}`;
+  return null;
+}
+
+function wildcardOfPrefix(p: number): string {
+  return n2ip((~maskFromPrefix(p)) >>> 0);
 }
 
 function maskOfPrefix(p: number): string {
@@ -117,7 +137,7 @@ function validateSlot(slot: string, tok: string): boolean {
     case "num": return /^\d+$/.test(tok) && +tok >= 1 && +tok <= 199;
     case "port": return /^\d+$/.test(tok) && +tok >= 0 && +tok <= 65535;
     case "list": return tok === "all" || tok.split(",").every((p) => /^\d+$/.test(p.trim()) && +p >= 1 && +p <= 4094);
-    case "if": case "sif": return !!normalizeIfName(tok);
+    case "if": case "sif": return !!normalizeIfName(tok) || !!normalizeSviName(tok);
     case "rest": case "text": case "word": return tok.length > 0;
     default: return tok.length > 0;
   }
@@ -237,22 +257,27 @@ const CMD: CmdDef[] = [
     } },
   { words: "show running-config", modes: ["priv"], help: "Текущая конфигурация", exec: execShowRun },
   { words: "show startup-config", modes: ["priv"], help: "Сохранённая конфигурация", exec: execShowStartup },
-  { words: "show ip route", modes: ["priv", "user"], kinds: ["router"], help: "Таблица маршрутизации", exec: execShowRoute },
+  { words: "show ip route", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "Таблица маршрутизации", exec: execShowRoute },
   { words: "show ip interface brief", modes: ["priv", "user"], help: "Краткое состояние интерфейсов", exec: execShowIpIntBrief },
   { words: "show interfaces [<sif>]", modes: ["priv", "user"], help: "Подробное состояние интерфейсов", exec: execShowInterfaces },
-  { words: "show arp", modes: ["priv", "user"], kinds: ["router"], help: "ARP-таблица", exec: execShowArp },
-  { words: "show mac address-table", modes: ["priv", "user"], kinds: ["switch-l2"], help: "Таблица MAC-адресов", exec: execShowMac },
-  { words: "show vlan brief", modes: ["priv", "user"], kinds: ["switch-l2"], help: "Список VLAN", exec: execShowVlan },
-  { words: "show spanning-tree", modes: ["priv", "user"], kinds: ["switch-l2"], help: "Состояние STP", exec: execShowStp },
+  { words: "show arp", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "ARP-таблица", exec: execShowArp },
+  { words: "show mac address-table", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3"], help: "Таблица MAC-адресов", exec: execShowMac },
+  { words: "show vlan brief", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3"], help: "Список VLAN", exec: execShowVlan },
+  { words: "show spanning-tree", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3"], help: "Состояние STP", exec: execShowStp },
   { words: "show access-lists", modes: ["priv", "user"], kinds: ["router"], help: "Списки ACL", exec: execShowAcls },
+  { words: "show ip ospf", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "Состояние OSPF-процесса", exec: execShowOspf },
+  { words: "show ip ospf neighbor", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "Соседи OSPF и их состояния", exec: execShowOspfNeighbor },
+  { words: "show ip ospf interface [<word>]", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "OSPF на интерфейсах (brief)", exec: execShowOspfIfaces },
+  { words: "show ip ospf database", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "LSDB: база данных Router-LSA", exec: execShowOspfDb },
+  { words: "show ip protocols", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "Активные протоколы маршрутизации", exec: execShowIpProtocols },
   { words: "show ip nat translations", modes: ["priv", "user"], kinds: ["router"], help: "Таблица трансляций NAT", exec: execShowNat },
   { words: "show ip nat statistics", modes: ["priv", "user"], kinds: ["router"], help: "Статистика NAT", exec: execShowNatStat },
   { words: "show ip dhcp binding", modes: ["priv", "user"], kinds: ["router"], help: "Аренды DHCP-сервера", exec: execShowDhcpBinding },
   { words: "show ip dhcp pool", modes: ["priv", "user"], kinds: ["router"], help: "Пулы DHCP-сервера", exec: execShowDhcpPool },
   { words: "show version", modes: ["priv", "user"], help: "Версия IOS", exec: execShowVersion },
   { words: "show clock", modes: ["priv", "user"], help: "Виртуальное время симуляции", exec: (d) => [fmtClockOf(d)] },
-  { words: "clear mac address-table", modes: ["priv"], kinds: ["switch-l2"], help: "Очистить MAC-таблицу", exec: (d) => { d.macTable?.clear(); return []; } },
-  { words: "clear arp", modes: ["priv"], kinds: ["router"], help: "Очистить ARP-таблицу", exec: (d) => { d.arp.clear(); return []; } },
+  { words: "clear mac address-table", modes: ["priv"], kinds: ["switch-l2", "switch-l3"], help: "Очистить MAC-таблицу", exec: (d) => { d.macTable?.clear(); return []; } },
+  { words: "clear arp", modes: ["priv"], kinds: ["router", "switch-l3"], help: "Очистить ARP-таблицу", exec: (d) => { d.arp.clear(); return []; } },
   { words: "clear ip nat translation *", modes: ["priv"], kinds: ["router"], help: "Очистить таблицу NAT", exec: (d) => { d.natTable?.clear(); return ["Таблица трансляций NAT очищена"]; } },
   { words: "clear ip dhcp binding *", modes: ["priv"], kinds: ["router"], help: "Очистить аренды DHCP", exec: (d) => { d.dhcpLeases?.clear(); return ["Аренды DHCP удалены"]; } },
 
@@ -270,21 +295,56 @@ const CMD: CmdDef[] = [
       d.cli.ifSel = canon; d.cli.mode = "if";
       return [];
     } },
+  { words: "interface <sif>", modes: ["conf", "if"], kinds: ["switch-l3"], help: "Настройка порта или SVI", exec: (d, a) => {
+      const canon = normalizeIfName(a.sif) || normalizeSviName(a.sif);
+      if (!canon || !d.ports.has(canon)) return [`% Invalid interface type or number`];
+      d.cli.ifSel = canon; d.cli.mode = "if";
+      return [];
+    } },
   { words: "ip route <net> <mask> <nexthop> [<dist>]", modes: ["conf"], kinds: ["router"], help: "Статический маршрут", exec: execIpRoute },
   { words: "no ip route <net> <mask> <nexthop>", modes: ["conf"], kinds: ["router"], help: "Удалить статический маршрут", exec: execNoIpRoute },
-  { words: "vlan <vlan>", modes: ["conf"], kinds: ["switch-l2"], help: "Создать VLAN и войти в config-vlan", exec: (d, a) => {
+  { words: "router ospf <pid>", modes: ["conf"], kinds: ["router", "switch-l3"], help: "Запустить процесс OSPF (config-router)", exec: execRouterOspf },
+  { words: "no router ospf <pid>", modes: ["conf"], kinds: ["router", "switch-l3"], help: "Удалить процесс OSPF", exec: execNoRouterOspf },
+  { words: "ip routing", modes: ["conf"], kinds: ["switch-l3"], help: "Включить маршрутизацию между SVI", exec: (d) => {
+      if (d.cfg.ipRouting) return ["% IP routing уже включена"];
+      d.cfg.ipRouting = true;
+      (d as any).recomputeConnected?.();
+      return ["% IP routing включена: SVI участвуют в маршрутизации"];
+    } },
+  { words: "no ip routing", modes: ["conf"], kinds: ["switch-l3"], help: "Выключить маршрутизацию между SVI", exec: (d) => {
+      if (!d.cfg.ipRouting) return ["% IP routing не включена"];
+      d.cfg.ipRouting = false;
+      (d as any).recomputeConnected?.();
+      return [];
+    } },
+  { words: "vlan <vlan>", modes: ["conf"], kinds: ["switch-l2", "switch-l3"], help: "Создать VLAN и войти в config-vlan", exec: (d, a) => {
       const id = +a.vlan;
       d.cfg.vlans = d.cfg.vlans || [];
       if (!d.cfg.vlans.some((v: any) => v.id === id)) d.cfg.vlans.push({ id, name: `VLAN00${id}` });
       d.cli.vlanSel = id; d.cli.mode = "vlan";
       return [];
     } },
-  { words: "no vlan <vlan>", modes: ["conf"], kinds: ["switch-l2"], help: "Удалить VLAN", exec: (d, a) => {
+  { words: "no vlan <vlan>", modes: ["conf"], kinds: ["switch-l2", "switch-l3"], help: "Удалить VLAN", exec: (d, a) => {
       const id = +a.vlan;
       if (id === 1) return ["Default VLAN 1 may not be deleted."];
       d.cfg.vlans = (d.cfg.vlans || []).filter((v: any) => v.id !== id);
       for (const p of d.ports.values()) if (p.mode === "access" && p.vlan === id) p.vlan = 1;
       for (const ic of d.cfg.interfaces || []) if (ic.vlan === id) ic.vlan = 1;
+      // SVI удаляется вместе с VLAN
+      const svi = `Vl${id}`;
+      if (d.ports.has(svi)) {
+        d.cfg.interfaces = (d.cfg.interfaces || []).filter((ic: any) => ic.name !== svi);
+        (d as any).removeSvi?.(svi);
+      }
+      return [];
+    } },
+  { words: "interface vlan <vlan>", modes: ["conf", "if"], kinds: ["switch-l3"], help: "Создать/открыть SVI виртуального интерфейса VLAN", exec: (d, a) => {
+      const id = +a.vlan;
+      if (!(id >= 1 && id <= 4094)) return ["% VLAN ID must be 1-4094"];
+      d.cfg.vlans = d.cfg.vlans || [];
+      if (!d.cfg.vlans.some((v: any) => v.id === id)) d.cfg.vlans.push({ id, name: `VLAN00${id}` });
+      (d as any).ensureSvi?.(id);
+      d.cli.ifSel = `Vl${id}`; d.cli.mode = "if";
       return [];
     } },
 
@@ -313,8 +373,7 @@ const CMD: CmdDef[] = [
     } },
 
   /* ---- config-dhcp ---- */
-  { words: "network <ip> <mask>", modes: ["dhcp"], kinds: ["router"], help: "Сеть пула DHCP", exec: (d, a) => {
-      const pool = dhcpPool(d);
+  { words: "network <ip> <mask>", modes: ["dhcp"], kinds: ["router"], help: "Сеть пула DHCP", exec: (d, a) => {      const pool = dhcpPool(d);
       if (!pool) return ["% No pool selected"];
       pool.network = a.ip; pool.mask = a.mask;
       return [];
@@ -346,6 +405,11 @@ const CMD: CmdDef[] = [
     } },
 
   /* ---- interface config (общие) ---- */
+  { words: "network <ip> <wc> area <area>", modes: ["ospf"], help: "Анонсировать сеть в область OSPF", exec: execOspfNetwork },
+  { words: "no network <ip> <wc>", modes: ["ospf"], help: "Убрать network-стейтмент", exec: execNoOspfNetwork },
+  { words: "router-id <ip>", modes: ["ospf"], help: "Задать Router ID процесса", exec: execOspfRid },
+  { words: "passive-interface <sif>", modes: ["ospf"], help: "Пассивный интерфейс (hello не отправляются)", exec: execOspfPassive },
+  { words: "no passive-interface <sif>", modes: ["ospf"], help: "Убрать пассивный интерфейс", exec: execNoOspfPassive },
   { words: "description <rest>", modes: ["if"], help: "Описание интерфейса", exec: (d, a) => {
       const p = d.ports.get(d.cli.ifSel!)!;
       p.description = a.rest;
@@ -364,7 +428,8 @@ const CMD: CmdDef[] = [
     } },
 
   /* ---- interface config: роутер ---- */
-  { words: "ip address <ip> <mask>", modes: ["if"], kinds: ["router"], help: "Назначить IPv4-адрес", exec: (d, a) => {
+  { words: "ip address <ip> <mask>", modes: ["if"], kinds: ["router", "switch-l3"], help: "Назначить IPv4-адрес", exec: (d, a) => {
+      if (d.type === "switch-l3" && !d.cli.ifSel!.startsWith("Vl")) return ["% IP address не назначается на switchport — используйте interface vlan <n>"];
       const p = d.ports.get(d.cli.ifSel!)!;
       const prefix = prefixOfMask(a.mask);
       if (prefix < 0) return ["% Invalid mask"];
@@ -374,7 +439,7 @@ const CMD: CmdDef[] = [
       d.recomputeConnected?.();
       return [];
     } },
-  { words: "no ip address", modes: ["if"], kinds: ["router"], help: "Удалить IPv4-адрес", exec: (d) => {
+  { words: "no ip address", modes: ["if"], kinds: ["router", "switch-l3"], help: "Удалить IPv4-адрес", exec: (d) => {
       const p = d.ports.get(d.cli.ifSel!)!;
       (p as any).ip = undefined;
       (p as any).prefix = undefined;
@@ -423,7 +488,7 @@ const CMD: CmdDef[] = [
     } },
 
   /* ---- interface config: коммутатор ---- */
-  { words: "switchport mode access|trunk", modes: ["if"], kinds: ["switch-l2"], help: "Режим порта", exec: (d, a) => {
+  { words: "switchport mode access|trunk", modes: ["if"], kinds: ["switch-l2", "switch-l3"], help: "Режим порта", exec: (d, a) => {
       const p = d.ports.get(d.cli.ifSel!)!;
       const mode = Object.values(a).find((v) => v === "access" || v === "trunk") as string;
       p.mode = mode === "trunk" ? "trunk" : "access";
@@ -432,7 +497,7 @@ const CMD: CmdDef[] = [
       upsertIfaceCfg(d, p.name, { mode, vlan: mode === "access" ? p.vlan : undefined, allowedVlans: mode === "trunk" ? [] : undefined });
       return [];
     } },
-  { words: "switchport access vlan <vlan>", modes: ["if"], kinds: ["switch-l2"], help: "Access VLAN порта", exec: (d, a) => {
+  { words: "switchport access vlan <vlan>", modes: ["if"], kinds: ["switch-l2", "switch-l3"], help: "Access VLAN порта", exec: (d, a) => {
       const p = d.ports.get(d.cli.ifSel!)!;
       const id = +a.vlan;
       if (!(d.cfg.vlans || []).some((v: any) => v.id === id)) {
@@ -443,7 +508,7 @@ const CMD: CmdDef[] = [
       upsertIfaceCfg(d, p.name, { mode: "access", vlan: id });
       return [];
     } },
-  { words: "switchport trunk allowed vlan <list>", modes: ["if"], kinds: ["switch-l2"], help: "Разрешённые VLAN транка", exec: (d, a) => {
+  { words: "switchport trunk allowed vlan <list>", modes: ["if"], kinds: ["switch-l2", "switch-l3"], help: "Разрешённые VLAN транка", exec: (d, a) => {
       const p = d.ports.get(d.cli.ifSel!)!;
       p.mode = "trunk";
       if (a.list === "all") { p.trunkAllowed = "all"; upsertIfaceCfg(d, p.name, { mode: "trunk", allowedVlans: [] }); return []; }
@@ -453,13 +518,13 @@ const CMD: CmdDef[] = [
       upsertIfaceCfg(d, p.name, { mode: "trunk", allowedVlans: vlans });
       return [];
     } },
-  { words: "spanning-tree portfast", modes: ["if"], kinds: ["switch-l2"], help: "Быстрый переход в forwarding (edge)", exec: (d) => {
+  { words: "spanning-tree portfast", modes: ["if"], kinds: ["switch-l2", "switch-l3"], help: "Быстрый переход в forwarding (edge)", exec: (d) => {
       const p = d.ports.get(d.cli.ifSel!)!;
       p.stpPortfast = true;
       upsertIfaceCfg(d, p.name, { portfast: true });
       return ["%Warning: portfast should only be enabled on ports connected to a single host"];
     } },
-  { words: "no spanning-tree portfast", modes: ["if"], kinds: ["switch-l2"], help: "Отключить portfast", exec: (d) => {
+  { words: "no spanning-tree portfast", modes: ["if"], kinds: ["switch-l2", "switch-l3"], help: "Отключить portfast", exec: (d) => {
       const p = d.ports.get(d.cli.ifSel!)!;
       p.stpPortfast = false;
       upsertIfaceCfg(d, p.name, { portfast: false });
@@ -474,19 +539,19 @@ const CMD: CmdDef[] = [
     } },
 
   /* ---- выход ---- */
-  { words: "exit", modes: ["conf", "if", "vlan", "dhcp"], help: "Выйти из режима", exec: (d) => {
-      if (d.cli.mode === "if" || d.cli.mode === "vlan" || d.cli.mode === "dhcp") d.cli.mode = "conf";
+  { words: "exit", modes: ["conf", "if", "vlan", "dhcp", "ospf"], help: "Выйти из режима", exec: (d) => {
+      if (d.cli.mode === "if" || d.cli.mode === "vlan" || d.cli.mode === "dhcp" || d.cli.mode === "ospf") d.cli.mode = "conf";
       else if (d.cli.mode === "conf") d.cli.mode = "priv";
       if (d.cli.mode !== "if") d.cli.ifSel = undefined;
       if (d.cli.mode !== "vlan") d.cli.vlanSel = undefined;
       if (d.cli.mode !== "dhcp") d.cli.poolSel = undefined;
       return [];
     } },
-  { words: "end", modes: ["conf", "if", "vlan", "dhcp"], help: "Вернуться в privileged exec", exec: (d) => {
+  { words: "end", modes: ["conf", "if", "vlan", "dhcp", "ospf"], help: "Вернуться в privileged exec", exec: (d) => {
       d.cli.mode = "priv"; d.cli.ifSel = undefined; d.cli.vlanSel = undefined; d.cli.poolSel = undefined;
       return [];
     } },
-  { words: "do <rest>", modes: ["conf", "if", "vlan", "dhcp"], help: "Выполнить exec-команду из режима конфигурации", exec: (d, _a, raw) => {
+  { words: "do <rest>", modes: ["conf", "if", "vlan", "dhcp", "ospf"], help: "Выполнить exec-команду из режима конфигурации", exec: (d, _a, raw) => {
       return handleIosLine(d, raw.replace(/^\s*do\s+/i, ""), "priv");
     } },
 ];
@@ -681,6 +746,156 @@ function execTraceroute(d: IosDev, a: Record<string, string>): string[] {
   return [];
 }
 
+/* ================= OSPF ================= */
+
+function ospfOf(d: IosDev): OspfProcess | null {
+  if (d.ospfAvailable && !d.ospfAvailable()) return null;
+  return d.ospf || null;
+}
+
+function execRouterOspf(d: IosDev, a: Record<string, string>): string[] {
+  const o = ospfOf(d);
+  if (!o) return ["% OSPF недоступен на этом устройстве"];
+  const pid = parseInt(Object.values(a)[0], 10);
+  if (!(pid >= 1 && pid <= 65535)) return ["% Process ID must be 1-65535"];
+  o.setPid(pid);
+  d.syncOspfCfg?.();
+  d.cli.mode = "ospf";
+  return [`% OSPF процесс ${pid} запущен — задайте network-стейтменты`];
+}
+
+function execNoRouterOspf(d: IosDev, _a: Record<string, string>): string[] {
+  const o = ospfOf(d);
+  if (!o || !o.started) return ["% OSPF process not configured"];
+  o.stopAll();
+  d.syncOspfCfg?.();
+  (d as any).recomputeConnected?.();
+  return ["% OSPF процесс остановлен, OSPF-маршруты удалены"];
+}
+
+function execOspfNetwork(d: IosDev, a: Record<string, string>): string[] {
+  const o = ospfOf(d);
+  if (!o || !o.started) return ["% OSPF process not configured — router ospf <pid>"];
+  if (!isValidIp(a.ip)) return ["% Invalid input: ожидался IP-адрес"];
+  if (!isValidWildcard(a.wc)) return ["% Invalid input: ожидалась wildcard-маска (например 0.0.0.255)"];
+  const area = parseInt(a.area, 10);
+  if (!(area >= 0)) return ["% Invalid area (целое число ≥ 0)"];
+  const prefix = prefixFromWildcard(a.wc);
+  const net = networkOf(a.ip, prefix);
+  o.addNetwork(net, prefix, area);
+  d.syncOspfCfg?.();
+  return [];
+}
+
+function execNoOspfNetwork(d: IosDev, a: Record<string, string>): string[] {
+  const o = ospfOf(d);
+  if (!o || !o.started) return ["% OSPF process not configured"];
+  if (!isValidIp(a.ip) || !isValidWildcard(a.wc)) return ["% Invalid input"];
+  const prefix = prefixFromWildcard(a.wc);
+  if (!o.removeNetwork(networkOf(a.ip, prefix), prefix)) return ["% No matching network statement"];
+  d.syncOspfCfg?.();
+  (d as any).recomputeConnected?.();
+  return [];
+}
+
+function execOspfRid(d: IosDev, a: Record<string, string>): string[] {
+  const o = ospfOf(d);
+  if (!o || !o.started) return ["% OSPF process not configured — router ospf <pid>"];
+  if (!isValidIp(a.ip)) return ["% Invalid Router ID"];
+  o.setRouterId(a.ip);
+  d.syncOspfCfg?.();
+  return ["% Router ID изменён — пересчёт LSDB запущен"];
+}
+
+function execOspfPassive(d: IosDev, a: Record<string, string>): string[] {
+  const o = ospfOf(d);
+  if (!o || !o.started) return ["% OSPF process not configured — router ospf <pid>"];
+  const canon = normalizeIfName(a.sif) || normalizeSviName(a.sif);
+  if (!canon) return ["% Invalid interface"];
+  o.setPassive(canon, true);
+  d.syncOspfCfg?.();
+  return [];
+}
+
+function execNoOspfPassive(d: IosDev, a: Record<string, string>): string[] {
+  const o = ospfOf(d);
+  if (!o || !o.started) return ["% OSPF process not configured — router ospf <pid>"];
+  const canon = normalizeIfName(a.sif) || normalizeSviName(a.sif);
+  if (!canon) return ["% Invalid interface"];
+  if (!o.setPassive(canon, false)) return ["% Interface not passive"];
+  d.syncOspfCfg?.();
+  return [];
+}
+
+function execShowOspf(d: IosDev): string[] {
+  const o = ospfOf(d);
+  if (!o || !o.started) return ["% OSPF routing process not configured"];
+  const out = [`${d.cfg.hostname}#show ip ospf`];
+  out.push(...o.protocolSummary());
+  if (!o.active) out.push("(network-стейтменты не настроены — маршрутизация неактивна)");
+  return out;
+}
+
+function execShowOspfNeighbor(d: IosDev): string[] {
+  const o = ospfOf(d);
+  if (!o || !o.started) return ["% OSPF routing process not configured"];
+  const out = ["Neighbor ID     Pri   State           Dead Time   Address         Interface"];
+  const rows = o.neighborRows();
+  for (const n of rows) {
+    const dead = `${Math.floor(n.deadInSec / 60)}:${String(n.deadInSec % 60).padStart(2, "0")}`;
+    out.push(
+      `${n.routerId.padEnd(15)} ${"1".padEnd(5)} ${n.state === "full" ? "FULL/  -" : n.state === "init" ? "INIT/  -" : "2WAY/  -".padEnd(15)} ${dead.padEnd(11)} ${n.ip.padEnd(15)} ${fullIfName(n.iface)}`,
+    );
+  }
+  if (!rows.length) out.push("(соседей нет — проверьте network-стейтменты и линию)");
+  return out;
+}
+
+function execShowOspfIfaces(d: IosDev, a: Record<string, string>): string[] {
+  const o = ospfOf(d);
+  if (!o || !o.started) return ["% OSPF routing process not configured"];
+  const rows = o.ifaceRows();
+  const selTok = a.word || a.sif || "";
+  const sel = selTok && selTok !== "brief" ? normalizeIfName(selTok) || normalizeSviName(selTok) : null;
+  if (selTok && selTok !== "brief" && !sel) return ["% Invalid interface"];
+  const brief = rows.filter((r) => !sel || r.name === sel);
+  if (!brief.length) return ["% OSPF не включён ни на одном интерфейсе"];
+  const out = ["Interface      PID   Area   IP Address/Mask        Cost  State    Nbrs"];
+  for (const r of brief) {
+    out.push(
+      `${fullIfName(r.name).padEnd(14)} ${String(o.pid).padEnd(5)} ${String(r.area).padEnd(6)} ${`${r.net}/${r.prefix}`.padEnd(22)} ${String(r.cost).padEnd(5)} ${r.state.padEnd(8)} ${r.neighbors}`,
+    );
+  }
+  return out;
+}
+
+function execShowOspfDb(d: IosDev): string[] {
+  const o = ospfOf(d);
+  if (!o || !o.started) return ["% OSPF routing process not configured"];
+  const out = [`            OSPF Router with ID (${o.routerId || "—"}) (Process ID ${o.pid})`];
+  out.push("");
+  out.push("                Router Link States (Area 0)");
+  out.push("Link ID         ADV Router      Age  Seq#        CkSum  Links");
+  for (const r of o.databaseRows()) {
+    out.push(`${r.adv.padEnd(15)} ${r.adv.padEnd(15)} ${"—".padStart(4)} ${"0x8000" + r.seq.toString().padStart(2, "0").padEnd(11)} ${"—".padStart(6)} ${r.links}`);
+  }
+  out.push("");
+  out.push("Связи каждого Router-LSA:");
+  for (const r of o.databaseRows()) out.push(`  ${r.adv}: ${r.linksText}`);
+  if (!o.databaseRows().length) out.push("(база пуста)");
+  return out;
+}
+
+function execShowIpProtocols(d: IosDev): string[] {
+  const out = ["Routing Protocol Flags: B - BGP, D - EIGRP, O - OSPF"];  
+  const o = ospfOf(d);
+  if (o?.active) out.push(...o.protocolSummary());
+  const statics = (d.routes || []).filter((r: any) => r.type === "S").length;
+  out.push(`Static Routing: ${statics} маршрут(ов), distance 1`);
+  out.push(`Connected: ${d.portList().filter((p) => (p as any).ip && p.adminUp).length} интерфейс(ов), distance 0`);
+  return out;
+}
+
 function aclRuleStr(num: number, r: AclRule): string {
   const spec = (addr: string, wc: string) => wc === "255.255.255.255" ? "any" : wc === "0.0.0.0" ? `host ${addr}` : `${addr} ${wc}`;
   const extended = num >= 100;
@@ -788,21 +1003,27 @@ function execShowRun(d: IosDev): string[] {
   out.push("!");
   out.push(`hostname ${d.cfg.hostname}`);
   out.push("!");
-  if (d.type === "switch-l2") {
+  const isSwitch = d.type === "switch-l2" || d.type === "switch-l3";
+  if (isSwitch) {
     for (const v of (d.cfg.vlans || []).filter((x: any) => x.id !== 1).sort((x: any, y: any) => x.id - y.id)) {
       out.push(`vlan ${v.id}`);
       out.push(` name ${v.name}`);
       out.push("!");
     }
+    if (d.type === "switch-l3" && d.cfg.ipRouting) {
+      out.push("ip routing");
+      out.push("!");
+    }
   }
   const named = [...d.ports.values()].filter((p) => {
     if (d.type === "router") return (p as any).ip || !p.adminUp || p.description;
+    if (p.name.startsWith("Vl")) return true;
     return p.mode === "trunk" || (p.vlan || 1) !== 1 || p.stpPortfast || !p.adminUp || p.description;
   });
   for (const p of named) {
     out.push(`interface ${fullIfName(p.name)}`);
     if (p.description) out.push(` description ${p.description}`);
-    if (d.type === "router") {
+    if (d.type === "router" || p.name.startsWith("Vl")) {
       const ip = (p as any).ip, pref = (p as any).prefix;
       if (ip) out.push(` ip address ${ip} ${maskOfPrefix(pref)}`);
       if (!p.adminUp) out.push(" shutdown");
@@ -854,6 +1075,17 @@ function execShowRun(d: IosDev): string[] {
     }
     out.push("!");
   }
+  // OSPF (роутер и switch-l3)
+  const o = d.ospf;
+  if (o?.active) {
+    out.push(`router ospf ${o.pid}`);
+    if (o.routerId) out.push(` router-id ${o.routerId}`);
+    for (const n of [...o.networks].sort((x, y) => ip2n(x.net) - ip2n(y.net) || x.area - y.area)) {
+      out.push(` network ${n.net} ${wildcardOfPrefix(n.wildcardPrefix)} area ${n.area}`);
+    }
+    for (const p of [...o.passive].sort()) out.push(` passive-interface ${fullIfName(p)}`);
+    out.push("!");
+  }
   out.push("end");
   out.push("");
   return out;
@@ -880,6 +1112,7 @@ function execShowRoute(d: IosDev): string[] {
   out.push("");
   const sorted = [...(d.routes || [])].sort((x, y) => y.prefix - x.prefix || x.net.localeCompare(y.net));
   for (const r of sorted.filter((x) => x.type === "S")) out.push(`S    ${r.net}/${r.prefix} [${r.ad}/0] via ${r.nextHop}`);
+  for (const r of sorted.filter((x) => x.type === "O")) out.push(`O    ${r.net}/${r.prefix} [${r.ad}/${r.metric}] via ${r.nextHop}, ${fullIfName(r.iface!)}`);
   for (const r of sorted.filter((x) => x.type === "C")) out.push(`C    ${r.net}/${r.prefix} is directly connected, ${fullIfName(r.iface!)}`);
   for (const r of sorted.filter((x) => x.type === "L")) out.push(`L    ${r.net}/32 is directly connected, ${fullIfName(r.iface!)}`);
   if (!sorted.length) out.push("(таблица маршрутизации пуста)");

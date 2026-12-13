@@ -7,7 +7,7 @@ import Sidebar from "./Sidebar";
 import TopologyCanvas from "./TopologyCanvas";
 import RightPanel from "./RightPanel";
 import TerminalDock from "./TerminalPanel";
-import { IconCommand, IconTerminal, IconCable, IconBolt, IconSearch } from "./icons";
+import { IconCommand, IconTerminal, IconCable, IconBolt } from "./icons";
 
 interface PaletteItem {
   id: string;
@@ -41,14 +41,23 @@ function CommandPalette() {
       { id: "add-pc", label: "Добавить ПК (Linux)", group: "сеть", run: () => useSim.getState().addNode("pc") },
       { id: "add-srv", label: "Добавить сервер (Linux)", group: "сеть", run: () => useSim.getState().addNode("server") },
       { id: "add-sw", label: "Добавить коммутатор L2", group: "сеть", run: () => useSim.getState().addNode("switch-l2") },
+      { id: "add-sw3", label: "Добавить коммутатор L3 (SVI, ip routing)", group: "сеть", run: () => useSim.getState().addNode("switch-l3") },
       { id: "add-r", label: "Добавить роутер", group: "сеть", run: () => useSim.getState().addNode("router") },
       { id: "cable", label: "Проложить кабель", group: "сеть", icon: <IconCable />, run: () => useSim.getState().startLink() },
       { id: "fault", label: "Сломать сеть (случайная неисправность)", group: "диагностика", icon: <IconBolt />, run: () => useSim.getState().injectFaults(1) },
       { id: "missions", label: "Проверить миссии", group: "диагностика", run: () => { useSim.getState().setRightTab("missions"); useSim.getState().runMissions(); } },
+      { id: "journal", label: "Открыть журнал и снимки", group: "диагностика", run: () => useSim.getState().setRightTab("journal") },
+      { id: "snapshot", label: "Сделать снимок состояния (журнал)", group: "диагностика", run: () => { useSim.getState().takeSnapshot(); useSim.getState().setRightTab("journal"); } },
       { id: "exam", label: "Начать экзамен", group: "диагностика", run: () => { useSim.getState().setRightTab("missions"); useSim.getState().startExam(); } },
       { id: "save", label: "Сохранить лабораторию", group: "файл", run: () => useSim.getState().saveCurrent() },
+      { id: "export-json", label: "Экспорт лаборатории в JSON (файл)", group: "файл", run: () => useSim.getState().exportLabJson() },
+      { id: "export-cfg", label: "Экспорт running-config всех устройств (txt)", group: "файл", run: () => useSim.getState().exportConfigsTxt() },
       { id: "reset", label: "Сбросить лабораторию к исходному состоянию", group: "файл", run: () => useSim.getState().resetLab() },
       { id: "new", label: "Новая лаборатория", group: "файл", run: () => useSim.getState().newBlankLab() },
+      { id: "mode-xray", label: "Режим канваса: Рентген (VLAN/IP)", group: "канвас", run: () => useSim.getState().setCanvasMode("xray") },
+      { id: "mode-routes", label: "Режим канваса: Маршруты (путь L3)", group: "канвас", run: () => useSim.getState().setCanvasMode("routes") },
+      { id: "mode-traffic", label: "Режим канваса: Трафик", group: "канвас", run: () => useSim.getState().setCanvasMode("traffic") },
+      { id: "mode-logic", label: "Режим канваса: Логика", group: "канвас", run: () => useSim.getState().setCanvasMode("logic") },
     );
     for (const l of labsList) {
       out.push({

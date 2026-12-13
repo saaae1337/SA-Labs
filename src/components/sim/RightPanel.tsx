@@ -276,7 +276,7 @@ function TablesTab() {
             ))}
           </tbody>
         </table>
-        {tables.type === "switch-l2" && (
+        {tables.type === "switch-l2" || tables.type === "switch-l3" ? (
           <div className="stp-row">
             {tables.interfaces.filter((i) => i.connected).map((i) => (
               <span key={i.name} className={`stp-badge stp-${i.stpState}`}>
@@ -284,7 +284,7 @@ function TablesTab() {
               </span>
             ))}
           </div>
-        )}
+        ) : null}
       </section>
 
       {tables.arp.length > 0 && (
@@ -383,6 +383,30 @@ function TablesTab() {
                   <td><code>{a.num}</code></td>
                   <td className="dim">{a.applied}</td>
                   <td>{a.rules.map((r, i) => <div key={i}><code>{r}</code></div>)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {tables.ospf && (
+        <section className="tbl-section">
+          <h4>OSPF · процесс {tables.ospf.pid} · Router ID {tables.ospf.routerId || "—"}</h4>
+          <div className="vlan-row">
+            <span className="vlan-badge">сетей: {tables.ospf.networks}</span>
+            <span className="vlan-badge">областей: {tables.ospf.areas}</span>
+            <span className="vlan-badge">LSA: {tables.ospf.lsas}</span>
+          </div>
+          <table className="tbl">
+            <thead><tr><th>Router ID соседа</th><th>IP</th><th>Интерфейс</th><th>Состояние</th></tr></thead>
+            <tbody>
+              {tables.ospf.neighbors.map((n) => (
+                <tr key={n.routerId}>
+                  <td><code>{n.routerId}</code></td>
+                  <td><code>{n.ip}</code></td>
+                  <td><code>{n.iface}</code></td>
+                  <td><span className={`status ${n.state === "full" ? "up" : "warn"}`}>{n.state}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -530,6 +554,174 @@ function MissionsTab() {
   );
 }
 
+/* ---------- Журнал: снимки состояния, диффы, откат ---------- */
+
+interface DiffRow { kind: " " | "+" | "-"; text: string }
+
+/** плоское представление конфига узла в строках (для диффа) */
+function flattenNodeConfig(node: any): string[] {
+  const out: string[] = [];
+  const cfg = node.config;
+  if (!cfg) return out;
+  out.push(`hostname ${cfg.hostname}`);
+  for (const ic of cfg.interfaces || []) {
+    const name = /^Vl/.test(ic.name) ? `Vlan${ic.name.slice(2)}` : ic.name;
+    out.push(`interface ${name}`);
+    if (ic.ip) out.push(` ip address ${ic.ip} ${ic.prefix ?? 24}`);
+    if (ic.gateway) out.push(` gateway ${ic.gateway}`);
+    if (ic.dhcp) out.push(` ip address dhcp`);
+    if (ic.mode === "trunk") out.push(` switchport mode trunk${ic.allowedVlans?.length ? ` allowed ${ic.allowedVlans.join(",")}` : ""}`);
+    if (ic.mode === "access") out.push(` switchport access vlan ${ic.vlan ?? 1}`);
+    if (ic.nat) out.push(` ip nat ${ic.nat}`);
+    if (ic.aclIn) out.push(` ip access-group ${ic.aclIn} in`);
+    if (ic.aclOut) out.push(` ip access-group ${ic.aclOut} out`);
+    if (ic.up === false) out.push(` shutdown`);
+  }
+  for (const v of cfg.vlans || []) { if (v.id !== 1) out.push(`vlan ${v.id} name ${v.name}`); }
+  if (cfg.ipRouting) out.push(`ip routing`);
+  for (const r of cfg.routes || []) out.push(`ip route ${r.dest} ${r.mask} ${r.nextHop}${r.distance ? ` ${r.distance}` : ""}`);
+  if (cfg.ospf) {
+    out.push(`router ospf ${cfg.ospf.pid}`);
+    if (cfg.ospf.routerId) out.push(` router-id ${cfg.ospf.routerId}`);
+    for (const n of cfg.ospf.networks || []) out.push(` network ${n.net} /${n.prefix} area ${n.area}`);
+    for (const p of cfg.ospf.passive || []) out.push(` passive-interface ${p}`);
+  }
+  for (const [num, rules] of Object.entries(cfg.acls || {})) {
+    for (const r of rules as any[]) out.push(`access-list ${num} ${r.action} ${r.proto} ${r.src}/${r.srcWc} → ${r.dst}/${r.dstWc}`);
+  }
+  for (const s of cfg.natStatic || []) out.push(`ip nat inside source static ${s.local} ${s.global}`);
+  if (cfg.natOverload) out.push(`ip nat inside source list ${cfg.natOverload.acl} interface ${cfg.natOverload.outsideIf} overload`);
+  for (const pool of cfg.dhcpPools || []) out.push(`ip dhcp pool ${pool.id} ${pool.network}/${pool.mask || "255.255.255.0"}`);
+  if (cfg.dnsServers?.length) out.push(`dns: ${cfg.dnsServers.join(", ")}`);
+  const svc = cfg.services || {};
+  for (const [unit, st] of Object.entries(svc) as [string, any][]) {
+    out.push(`service ${unit}: ${st?.running ? "running" : "stopped"}`);
+  }
+  return out;
+}
+
+function diffLines(a: string[], b: string[]): DiffRow[] {
+  const rows: DiffRow[] = [];
+  let i = 0, j = 0;
+  // общий префикс
+  while (i < a.length && j < b.length && a[i] === b[j]) { rows.push({ kind: " ", text: a[i] }); i++; j++; }
+  // общий суффикс
+  const tail: DiffRow[] = [];
+  let ai = a.length - 1, bj = b.length - 1;
+  while (ai >= i && bj >= j && a[ai] === b[bj]) { tail.unshift({ kind: " ", text: a[ai] }); ai--; bj--; }
+  for (let k = i; k <= ai; k++) rows.push({ kind: "-", text: a[k] });
+  for (let k = j; k <= bj; k++) rows.push({ kind: "+", text: b[k] });
+  rows.push(...tail);
+  return rows;
+}
+
+function JournalTab() {
+  const journal = useSim((s) => s.journal);
+  const snapshots = useSim((s) => s.snapshots);
+  const nodes = useSim((s) => s.nodes);
+  const takeSnapshot = useSim((s) => s.takeSnapshot);
+  const restoreSnapshot = useSim((s) => s.restoreSnapshot);
+  const deleteSnapshot = useSim((s) => s.deleteSnapshot);
+  const [selA, setSelA] = useState<string | null>(null);
+  const [selB, setSelB] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+
+  const nameOf = (id: string) => nodes.find((n) => n.id === id)?.hostname || id;
+
+  useEffect(() => {
+    if (!selA && snapshots.length) setSelA(snapshots[snapshots.length - 1].id);
+  }, [snapshots, selA]);
+
+  const snapA = snapshots.find((s) => s.id === selA);
+  const snapB = snapshots.find((s) => s.id === selB);
+
+  const diffs = useMemo(() => {
+    if (!snapA || !snapB || !snapB.doc.nodes) return [];
+    const out: { node: string; rows: DiffRow[] }[] = [];
+    const idsB = new Map(snapB.doc.nodes.map((n: any) => [n.id, n]));
+    for (const na of snapA.doc.nodes as any[]) {
+      const nb = idsB.get(na.id);
+      const a = flattenNodeConfig(na);
+      const b = nb ? flattenNodeConfig(nb) : ["(узел удалён)"];
+      const rows = diffLines(a, b);
+      if (rows.some((r) => r.kind !== " ")) out.push({ node: na.config?.hostname || na.id, rows });
+    }
+    return out;
+  }, [snapA, snapB]);
+
+  const filteredJournal = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    return q ? journal.filter((j) => j.line.toLowerCase().includes(q) || nameOf(j.node).toLowerCase().includes(q)) : journal;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [journal, filter, nodes]);
+
+  return (
+    <div className="journal-panel">
+      <div className="journal-head">
+        <button className="btn small primary" onClick={() => takeSnapshot("Снимок сделан")}>Снимок состояния</button>
+        <span className="dim">снимки: {snapshots.length} · команд: {journal.length}</span>
+      </div>
+
+      {snapshots.length > 0 && (
+        <section className="tbl-section">
+          <h4>Снимки (откат замещает текущее состояние лаборатории)</h4>
+          <div className="snapshot-list">
+            {[...snapshots].reverse().map((s) => (
+              <div key={s.id} className="snapshot-row">
+                <label className="snap-radio">
+                  <input type="radio" name="snapA" checked={selA === s.id} onChange={() => setSelA(s.id)} title="база сравнения" />
+                  <input type="radio" name="snapB" checked={selB === s.id} onChange={() => setSelB(s.id)} title="сравнить с" />
+                </label>
+                <span className="snap-label" title={new Date(s.at).toLocaleString("ru-RU")}>{s.label}</span>
+                <span className="dim">команд: {s.journalCount}</span>
+                <button className="btn tiny ghost" onClick={() => restoreSnapshot(s.id)}>Откатить</button>
+                <button className="btn tiny ghost danger" onClick={() => deleteSnapshot(s.id)}>✕</button>
+              </div>
+            ))}
+          </div>
+          <div className="dim snap-hint">первый чекбокс — «было», второй — «стало» (по умолчанию: последний снимок ↔ первый выбранный)</div>
+        </section>
+      )}
+
+      {selB && diffs.length > 0 && (
+        <section className="tbl-section">
+          <h4>Дифф конфигураций: {snapA?.label} ↔ {snapB?.label}</h4>
+          {diffs.map((d) => (
+            <div key={d.node} className="diff-node">
+              <div className="diff-head">{d.node}</div>
+              <pre className="diff-body">
+                {d.rows.map((r, i) => (
+                  <div key={i} className={`diff-row diff-${r.kind}`}>{r.kind === "+" ? "+" : r.kind === "-" ? "−" : " "} {r.text}</div>
+                ))}
+              </pre>
+            </div>
+          ))}
+        </section>
+      )}
+
+      <section className="tbl-section">
+        <h4>Лента команд</h4>
+        <input
+          className="input small"
+          placeholder="Фильтр по команде или устройству…"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        <div className="journal-list">
+          {filteredJournal.length === 0 && <div className="empty">Команд пока нет. Откройте терминал устройства и начните настройку.</div>}
+          {[...filteredJournal].reverse().slice(0, 120).map((j) => (
+            <div key={j.n} className="journal-row">
+              <span className="journal-t">{new Date(j.at).toLocaleTimeString("ru-RU")}</span>
+              <span className="journal-node">{nameOf(j.node)}</span>
+              <code className="journal-line">{j.line}</code>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
 /* ---------- Корневая панель ---------- */
 
 export default function RightPanel() {
@@ -542,6 +734,7 @@ export default function RightPanel() {
       <div className="panel-tabs">
         <button className={`ptab ${rightTab === "inspector" ? "active" : ""}`} onClick={() => setRightTab("inspector")}>Инспектор</button>
         <button className={`ptab ${rightTab === "missions" ? "active" : ""}`} onClick={() => setRightTab("missions")}>Миссии</button>
+        <button className={`ptab ${rightTab === "journal" ? "active" : ""}`} onClick={() => setRightTab("journal")}>Журнал</button>
       </div>
       {rightTab === "inspector" ? (
         <>
@@ -556,8 +749,10 @@ export default function RightPanel() {
             {subTab === "log" && <LogTab />}
           </div>
         </>
-      ) : (
+      ) : rightTab === "missions" ? (
         <div className="panel-body"><MissionsTab /></div>
+      ) : (
+        <div className="panel-body"><JournalTab /></div>
       )}
     </div>
   );

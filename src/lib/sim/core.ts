@@ -3,7 +3,7 @@
 
 /* ---------- Формат лаборатории (открытый JSON, раздел 13 плана) ---------- */
 
-export type NodeType = "pc" | "server" | "switch-l2" | "router";
+export type NodeType = "pc" | "server" | "switch-l2" | "switch-l3" | "router";
 
 export interface IfaceCfg {
   name: string;
@@ -67,6 +67,14 @@ export interface ServiceCfg {
   };
 }
 
+/* OSPF на роутере / L3-коммутаторе */
+export interface OspfCfg {
+  pid: number;
+  routerId?: string;                          // по умолчанию — старший IP интерфейсов
+  networks: { net: string; prefix: number; area: number }[];   // prefix = длина из wildcard
+  passive?: string[];
+}
+
 export interface NodeCfg {
   hostname: string;
   interfaces: IfaceCfg[];
@@ -79,6 +87,8 @@ export interface NodeCfg {
   natOverload?: NatOverloadCfg;             // роутер
   dhcpPools?: DhcpPoolCfg[];                // роутер
   services?: ServiceCfg;                    // сервер
+  ospf?: OspfCfg;                           // роутер / switch-l3
+  ipRouting?: boolean;                      // switch-l3: маршрутизация между SVI
 }
 
 export interface LabNode {
@@ -105,6 +115,8 @@ export type MissionCheck =
   | { type: "route-exists"; node: string; dest: string; mask?: string; nextHop?: string; desc: string }
   | { type: "vlan-access"; node: string; iface: string; vlan: number; desc: string }
   | { type: "vlan-trunk-allows"; node: string; iface: string; vlans: number[]; desc: string }
+  | { type: "ospf-neighbor-count"; node: string; min: number; desc: string }
+  | { type: "ip-routing-enabled"; node: string; desc: string }
   | { type: "dhcp-lease"; node: string; desc: string; prefix?: number; subnet?: string }
   | { type: "dns-resolves"; node: string; name: string; expect?: string; desc: string }
   | { type: "http-ok"; from: string; host: string; path?: string; desc: string }
@@ -143,7 +155,43 @@ export interface LabDoc {
 /* ---------- Пакеты ---------- */
 
 export type EthType = "arp" | "ipv4" | "stp";
-export type IpProto = "icmp" | "udp" | "tcp";
+export type IpProto = "icmp" | "udp" | "tcp" | "ospf";
+
+/* ---------- OSPFv2 (RFC 2328, упрощённая P2P-модель) ---------- */
+
+export interface OspfHello {
+  kind: "hello";
+  routerId: string;          // RID источника
+  ip: string;                // IP интерфейса-источника (для nextHop)
+  area: number;
+  net: string;               // сеть интерфейса-источника
+  prefix: number;
+  seen: string[];            // RID соседей, видимых источником
+}
+
+export interface OspfLsaLink {
+  type: "stub" | "p2p";
+  net?: string;              // stub: сеть
+  prefix?: number;
+  cost: number;
+  toRouter?: string;         // p2p: RID соседа
+  iface?: string;
+}
+
+export interface OspfLsa {
+  adv: string;               // RID анонсера
+  seq: number;
+  area: number;
+  links: OspfLsaLink[];
+}
+
+export interface OspfPacket {
+  kind: "hello" | "lsa";
+  routerId: string;
+  area: number;
+  hello?: OspfHello;
+  lsas?: OspfLsa[];
+}
 
 export interface ArpPacket {
   op: "request" | "reply";
@@ -226,6 +274,7 @@ export interface Ipv4Packet {
   icmp?: IcmpPacket;
   udp?: UdpPacket;
   tcp?: TcpPacket;
+  ospf?: OspfPacket;
 }
 
 export interface Frame {
@@ -370,7 +419,12 @@ export const isValidMask = (s: string): boolean => {
   return ((inv + 1) & inv) === 0; // непрерывная маска
 };
 
-export const isValidWildcard = (s: string): boolean => isValidMask(s);
+/** wildcard OSPF/ACL: непрерывные единичные биты от младшего (0, 1, 3, 7, 255…) */
+export const isValidWildcard = (s: string): boolean => {
+  if (!isValidIp(s)) return false;
+  const n = ip2n(s);
+  return ((n & (n + 1)) >>> 0) === 0;
+};
 
 /** адрес +1 (для диапазонов DHCP) */
 export function ipNext(ip: string, step = 1): string {
@@ -402,6 +456,8 @@ export function randomMac(rng: Rng): string {
 
 export const macBroadcast = "FFFF.FFFF.FFFF";
 export const macStp = "0180.C200.0000";
+export const macOspf = "0100.5E00.0005";   // multicast 224.0.0.5 (AllSPFRouters)
+export const ipOspfAll = "224.0.0.5";
 
 export const isMulticastMac = (m: string) => (parseInt(m.slice(0, 2), 16) & 1) === 1;
 
@@ -458,6 +514,8 @@ export interface TopoNodeView {
   configDirty: boolean; // running ≠ startup
   services?: string[];
   hasLease?: boolean;
+  ipRouting?: boolean;            // switch-l3: включена маршрутизация
+  ospf?: { pid: number; routerId: string; neighbors: number; passive: number };
 }
 
 export interface TopoLinkView {
@@ -522,3 +580,19 @@ export const TCP_TIMEOUT_MS = 3000;
 export const NAT_TIMEOUT_ICMP_MS = 30_000;
 export const NAT_TIMEOUT_UDP_MS = 30_000;
 export const NAT_TIMEOUT_TCP_MS = 120_000;
+export const OSPF = {
+  helloInterval: 5000,      // сжато: 10 c → 5 c виртуальных
+  deadInterval: 20000,      // 4×hello
+  spfDelay: 120,            // задержка пересчёта SPF, мс
+  ad: 110,                  // administrative distance OSPF
+  cost: 4,                  // стоимость гигабитного линка
+};
+
+/** префикс из wildcard-маски OSPF network-стейтмента */
+export const prefixFromWildcard = (wc: string): number => {
+  const inv = ip2n(wc);
+  let c = 0, v = (~inv) >>> 0;
+  if (v === 0) return 0;
+  while (v & 0x80000000) { c++; v = (v << 1) >>> 0; }
+  return c;
+};

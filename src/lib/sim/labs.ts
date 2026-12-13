@@ -648,4 +648,419 @@ export const LAB_ACL: LabDoc = {
   ],
 };
 
-export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL];
+/* ---------- Лаборатория 7: OSPF на трёх роутерах ---------- */
+
+export const LAB_OSPF: LabDoc = {
+  version: "1.2",
+  meta: {
+    id: "lab-ospf-3r",
+    title: "OSPF: три роутера и динамическая маршрутизация",
+    author: "SA Labs",
+    description:
+      "Линейная сеть из трёх роутеров с транзитными сетями /30 и двумя LAN. OSPF настроен на R-1 и R-2 — добейте R-3, дождитесь смежности и убедитесь, что маршруты пришли сами, без единой статической записи.",
+    difficulty: "intermediate",
+    tags: ["ospf", "routing", "ccna", "dynamic"],
+    examMinutes: 15,
+  },
+  simulation: { seed: 77, timeScale: 1 },
+  nodes: [
+    {
+      id: "pc-l1", type: "pc", os: "linux", label: "PC-L1 (LAN 10)",
+      position: { x: 100, y: 200 },
+      config: { hostname: "pc-l1", interfaces: [{ name: "eth0", ip: "192.168.10.10", prefix: 24, gateway: "192.168.10.1", mac: "AA.BB.CC.00.00.31", up: true }] },
+    },
+    {
+      id: "r-1", type: "router", os: "cisco-ios-15", label: "R-1 (RID 1.1.1.1)",
+      position: { x: 330, y: 200 },
+      config: {
+        hostname: "R-1",
+        interfaces: [
+          { name: "Gi0/0", ip: "192.168.10.1", prefix: 24, up: true },
+          { name: "Gi0/1", ip: "10.0.12.1", prefix: 30, up: true },
+        ],
+        routes: [],
+        ospf: { pid: 1, routerId: "1.1.1.1", networks: [
+          { net: "192.168.10.0", prefix: 24, area: 0 },
+          { net: "10.0.12.0", prefix: 30, area: 0 },
+        ] },
+      },
+    },
+    {
+      id: "r-2", type: "router", os: "cisco-ios-15", label: "R-2 (RID 2.2.2.2)",
+      position: { x: 570, y: 200 },
+      config: {
+        hostname: "R-2",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.0.12.2", prefix: 30, up: true },
+          { name: "Gi0/1", ip: "10.0.23.2", prefix: 30, up: true },
+        ],
+        routes: [],
+        ospf: { pid: 1, routerId: "2.2.2.2", networks: [
+          { net: "10.0.12.0", prefix: 30, area: 0 },
+          { net: "10.0.23.0", prefix: 30, area: 0 },
+        ] },
+      },
+    },
+    {
+      id: "r-3", type: "router", os: "cisco-ios-15", label: "R-3 (OSPF не настроен)",
+      position: { x: 810, y: 200 },
+      config: {
+        hostname: "R-3",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.0.23.3", prefix: 30, up: true },
+          { name: "Gi0/1", ip: "192.168.30.1", prefix: 24, up: true },
+        ],
+        routes: [],
+      },
+    },
+    {
+      id: "pc-l3", type: "pc", os: "linux", label: "PC-L3 (LAN 30)",
+      position: { x: 1030, y: 200 },
+      config: { hostname: "pc-l3", interfaces: [{ name: "eth0", ip: "192.168.30.10", prefix: 24, gateway: "192.168.30.1", mac: "AA.BB.CC.00.00.32", up: true }] },
+    },
+  ],
+  links: [
+    { id: "l1", from: "pc-l1:eth0", to: "r-1:Gi0/0", type: "copper", length: 4 },
+    { id: "l2", from: "r-1:Gi0/1", to: "r-2:Gi0/0", type: "copper", length: 20 },
+    { id: "l3", from: "r-2:Gi0/1", to: "r-3:Gi0/0", type: "copper", length: 20 },
+    { id: "l4", from: "r-3:Gi0/1", to: "pc-l3:eth0", type: "copper", length: 4 },
+  ],
+  missions: [
+    {
+      id: "m1",
+      title: "Шаг 1. Включите OSPF на R-3",
+      description:
+        "На R-3 OSPF-процесс не настроен. Запустите процесс (router ospf 1), задайте router-id 3.3.3.3 и анонсируйте обе сети R-3: 10.0.23.0 с wildcard 0.0.3.255 (или точнее 0.0.0.3) и 192.168.30.0 с wildcard 0.0.0.255 — обе в area 0.",
+      difficulty: "intermediate",
+      checks: [
+        { type: "ospf-neighbor-count", node: "r-3", min: 1, desc: "R-3 имеет хотя бы одного соседа OSPF в состоянии FULL" },
+        { type: "ospf-neighbor-count", node: "r-2", min: 2, desc: "R-2 видит обоих соседей (R-1 и R-3) в FULL" },
+      ],
+      hints: [
+        "conf t → router ospf 1 — вход в режим config-router.",
+        "router-id 3.3.3.3 задаёт идентификатор процесса.",
+        "network 10.0.23.0 0.0.0.3 area 0 — транзитная сеть /30.",
+        "network 192.168.30.0 0.0.0.255 area 0 — LAN. Проверка: show ip ospf neighbor.",
+      ],
+      solution: "conf t → router ospf 1 → router-id 3.3.3.3 → network 10.0.23.0 0.0.0.3 area 0 → network 192.168.30.0 0.0.0.255 area 0",
+    },
+    {
+      id: "m2",
+      title: "Шаг 2. Маршруты пришли динамически",
+      description:
+        "Дождитесь сходимости: на R-1 должен появиться маршрут O к сети 192.168.30.0/24 через R-2, а на R-3 — к 192.168.10.0/24. Проверьте show ip route: перед маршрутом будет код O [110/…].",
+      difficulty: "intermediate",
+      checks: [
+        { type: "route-exists", node: "r-1", dest: "192.168.30.0", desc: "R-1 выучил сеть 192.168.30.0/24 по OSPF" },
+        { type: "route-exists", node: "r-3", dest: "192.168.10.0", desc: "R-3 выучил сеть 192.168.10.0/24 по OSPF" },
+        { type: "route-exists", node: "r-1", dest: "10.0.23.0", desc: "R-1 знает и транзитную сеть 10.0.23.0/30" },
+      ],
+      hints: [
+        "Сходимость занимает несколько секунд виртуального времени — ускорьте часы кнопкой 5x.",
+        "show ip ospf neighbor на R-2 показывает состояние соседств.",
+        "show ip ospf database — содержимое LSDB: кто какие связи анонсирует.",
+        "Если маршрута нет — проверьте, что network-стейтменты покрывают адреса интерфейсов.",
+      ],
+      solution: "проверка: show ip route (коды O), show ip ospf neighbor, show ip ospf database",
+    },
+    {
+      id: "m3",
+      title: "Шаг 3. Сквозная связность",
+      description:
+        "PC-L1 должен пинговать PC-L3 (192.168.30.10) — путь через R-1 → R-2 → R-3. Также выполните traceroute 192.168.30.10 с R-1 и посмотрите, как пакет идёт по hop-ам.",
+      difficulty: "intermediate",
+      checks: [
+        { type: "ping", from: "pc-l1", to: "192.168.30.10", desc: "PC-L1 → PC-L3: сквозной ping через три роутера" },
+        { type: "ospf-neighbor-count", node: "r-1", min: 1, desc: "Смежность R-1↔R-2 в состоянии FULL" },
+      ],
+      hints: [
+        "ping -c 4 192.168.30.10 с PC-L1.",
+        "traceroute выполняется на роутере: traceroute 192.168.30.10.",
+        "Каждый hop — виртуальный TTL-экспирация на транзитном роутере.",
+      ],
+      solution: "ping -c 4 192.168.30.10 (с PC-L1)",
+    },
+  ],
+};
+
+/* ---------- Лаборатория 8: VLAN + L3-коммутатор ---------- */
+
+export const LAB_VLAN_L3: LabDoc = {
+  version: "1.2",
+  meta: {
+    id: "lab-vlan-l3sw",
+    title: "Меж-VLAN маршрутизация на L3-коммутаторе",
+    author: "SA Labs",
+    description:
+      "Коммутатор L3 с двумя VLAN и SVI-интерфейсами. Настройте VLAN, создайте interface vlan 10/20, включите ip routing — и хосты двух VLAN начнут общаться без роутера-на-палочке.",
+    difficulty: "intermediate",
+    tags: ["vlan", "svi", "l3-switch", "ccna"],
+    examMinutes: 15,
+  },
+  simulation: { seed: 88, timeScale: 1 },
+  nodes: [
+    {
+      id: "pc-m10", type: "pc", os: "linux", label: "PC-M10 (VLAN 10)",
+      position: { x: 130, y: 170 },
+      config: { hostname: "pc-m10", interfaces: [{ name: "eth0", ip: "192.168.10.20", prefix: 24, gateway: "192.168.10.1", mac: "AA.BB.CC.00.00.41", up: true }] },
+    },
+    {
+      id: "pc-m20", type: "pc", os: "linux", label: "PC-M20 (VLAN 20)",
+      position: { x: 130, y: 320 },
+      config: { hostname: "pc-m20", interfaces: [{ name: "eth0", ip: "192.168.20.20", prefix: 24, gateway: "192.168.20.1", mac: "AA.BB.CC.00.00.42", up: true }] },
+    },
+    {
+      id: "sw-l3", type: "switch-l3", os: "cisco-ios-15", label: "SW-L3",
+      position: { x: 480, y: 240 },
+      config: {
+        hostname: "SW-L3",
+        vlans: [{ id: 1, name: "default" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true },
+        ],
+        ipRouting: false,
+      },
+    },
+    {
+      id: "pc-l2", type: "pc", os: "linux", label: "PC-L2 (VLAN 1)",
+      position: { x: 830, y: 240 },
+      config: { hostname: "pc-l2", interfaces: [{ name: "eth0", ip: "192.168.1.20", prefix: 24, mac: "AA.BB.CC.00.00.43", up: true }] },
+    },
+  ],
+  links: [
+    { id: "l1", from: "pc-m10:eth0", to: "sw-l3:Gi0/1", type: "copper", length: 3 },
+    { id: "l2", from: "pc-m20:eth0", to: "sw-l3:Gi0/2", type: "copper", length: 3 },
+  ],
+  missions: [
+    {
+      id: "m1",
+      title: "Шаг 1. Разведите порты по VLAN",
+      description:
+        "Создайте VLAN 10 (MAN) и VLAN 20 (SALES) на SW-L3 и переведите Gi0/1 в access VLAN 10, Gi0/2 — в access VLAN 20. После этого хосты окажутся в разных доменах L2.",
+      difficulty: "intermediate",
+      checks: [
+        { type: "vlan-access", node: "sw-l3", iface: "Gi0/1", vlan: 10, desc: "Gi0/1 — access VLAN 10" },
+        { type: "vlan-access", node: "sw-l3", iface: "Gi0/2", vlan: 20, desc: "Gi0/2 — access VLAN 20" },
+      ],
+      hints: [
+        "vlan 10 → name MAN создаёт VLAN и имя.",
+        "interface gi0/1 → switchport mode access → switchport access vlan 10.",
+        "show vlan brief покажет распределение портов по VLAN.",
+      ],
+      solution: "conf t → vlan 10 → name MAN → vlan 20 → name SALES → interface gi0/1 → switchport mode access → switchport access vlan 10 → interface gi0/2 → switchport access vlan 20",
+    },
+    {
+      id: "m2",
+      title: "Шаг 2. SVI и ip routing",
+      description:
+        "Создайте SVI: interface vlan 10 с адресом 192.168.10.1/24 и interface vlan 20 с адресом 192.168.20.1/24. Затем включите маршрутизацию командой ip routing. SVI поднимется, когда в VLAN появится активный порт.",
+      difficulty: "intermediate",
+      checks: [
+        { type: "ip-routing-enabled", node: "sw-l3", desc: "На SW-L3 включена ip routing" },
+        { type: "ip-in-subnet", node: "sw-l3", subnet: "192.168.10.0", prefix: 24, desc: "SVI VLAN 10 имеет адрес 192.168.10.1/24" },
+        { type: "ip-in-subnet", node: "sw-l3", subnet: "192.168.20.0", prefix: 24, desc: "SVI VLAN 20 имеет адрес 192.168.20.1/24" },
+        { type: "ping", from: "sw-l3", to: "192.168.10.20", desc: "SW-L3 пингует хост VLAN 10 через SVI" },
+      ],
+      hints: [
+        "interface vlan 10 → ip address 192.168.10.1 255.255.255.0.",
+        "SVI поднимется, только если в VLAN есть порт в состоянии forwarding.",
+        "ip routing — глобальная команда конфигурации, только для L3-коммутаторов.",
+        "show ip route на коммутаторе покажет connected-сети через Vlan10 и Vlan20.",
+      ],
+      solution: "conf t → interface vlan 10 → ip address 192.168.10.1 255.255.255.0 → interface vlan 20 → ip address 192.168.20.1 255.255.255.0 → ip routing",
+    },
+    {
+      id: "m3",
+      title: "Шаг 3. Меж-VLAN ping",
+      description:
+        "PC-M10 теперь может пинговать PC-M20 (192.168.20.20): трафик пойдёт через SVI VLAN 10, маршрутизацию внутри коммутатора и SVI VLAN 20. Проверьте также, что PC-L2 без шлюза недостижим из VLAN 10.",
+      difficulty: "intermediate",
+      checks: [
+        { type: "ping", from: "pc-m10", to: "192.168.20.20", desc: "PC-M10 → PC-M20 через SVI (меж-VLAN)" },
+        { type: "ip-in-subnet", node: "pc-m10", subnet: "192.168.10.0", prefix: 24, desc: "PC-M10 остаётся в VLAN 10" },
+      ],
+      hints: [
+        "ping -c 4 192.168.20.20 с PC-M10.",
+        "Путь пакета смотрите в инспекторе: ARP к SVI, ICMP через коммутатор.",
+        "Аналог этой схемы на L2-коммутаторе — «роутер на палочке» с саб-интерфейсами.",
+      ],
+      solution: "ping -c 4 192.168.20.20 (с PC-M10)",
+    },
+  ],
+};
+
+/* ---------- Лаборатория 9: ДЦ spine-leaf с OSPF ---------- */
+
+export const LAB_DC_SPINE_LEAF: LabDoc = {
+  version: "1.2",
+  meta: {
+    id: "lab-dc-spine-leaf",
+    title: "Дата-центр: spine-leaf и OSPF",
+    author: "SA Labs",
+    description:
+      "Фабрика leaf-spine: два spine, два leaf, серверная ферма. OSPF настроен на трёх узлах из четырёх — настройте LF-2, дождитесь полной сходимости и добейтесь связности серверов между стойками.",
+    difficulty: "advanced",
+    tags: ["datacenter", "spine-leaf", "ospf", "ecmp"],
+    examMinutes: 20,
+  },
+  simulation: { seed: 99, timeScale: 1 },
+  nodes: [
+    {
+      id: "sp-1", type: "router", os: "cisco-ios-15", label: "SP-1 (spine)",
+      position: { x: 480, y: 90 },
+      config: {
+        hostname: "SP-1",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.0.11.1", prefix: 30, up: true },
+          { name: "Gi0/1", ip: "10.0.21.1", prefix: 30, up: true },
+        ],
+        routes: [],
+        ospf: { pid: 1, routerId: "11.11.11.11", networks: [
+          { net: "10.0.11.0", prefix: 30, area: 0 },
+          { net: "10.0.21.0", prefix: 30, area: 0 },
+        ] },
+      },
+    },
+    {
+      id: "sp-2", type: "router", os: "cisco-ios-15", label: "SP-2 (spine)",
+      position: { x: 760, y: 90 },
+      config: {
+        hostname: "SP-2",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.0.12.1", prefix: 30, up: true },
+          { name: "Gi0/1", ip: "10.0.22.1", prefix: 30, up: true },
+        ],
+        routes: [],
+        ospf: { pid: 1, routerId: "22.22.22.22", networks: [
+          { net: "10.0.12.0", prefix: 30, area: 0 },
+          { net: "10.0.22.0", prefix: 30, area: 0 },
+        ] },
+      },
+    },
+    {
+      id: "lf-1", type: "router", os: "cisco-ios-15", label: "LF-1 (leaf)",
+      position: { x: 330, y: 250 },
+      config: {
+        hostname: "LF-1",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.0.11.2", prefix: 30, up: true },
+          { name: "Gi0/1", ip: "10.0.12.2", prefix: 30, up: true },
+          { name: "Gi0/3", ip: "172.16.11.1", prefix: 24, up: true },
+        ],
+        routes: [],
+        ospf: { pid: 1, routerId: "1.1.1.1", networks: [
+          { net: "10.0.11.0", prefix: 30, area: 0 },
+          { net: "10.0.12.0", prefix: 30, area: 0 },
+          { net: "172.16.11.0", prefix: 24, area: 0 },
+        ] },
+      },
+    },
+    {
+      id: "lf-2", type: "router", os: "cisco-ios-15", label: "LF-2 (leaf, OSPF не настроен)",
+      position: { x: 910, y: 250 },
+      config: {
+        hostname: "LF-2",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.0.21.2", prefix: 30, up: true },
+          { name: "Gi0/1", ip: "10.0.22.2", prefix: 30, up: true },
+          { name: "Gi0/3", ip: "172.16.22.1", prefix: 24, up: true },
+        ],
+        routes: [],
+      },
+    },
+    {
+      id: "srv-w1", type: "server", os: "linux", label: "srv-w1 (web)",
+      position: { x: 130, y: 400 },
+      config: {
+        hostname: "srv-w1",
+        interfaces: [{ name: "eth0", ip: "172.16.11.10", prefix: 24, gateway: "172.16.11.1", mac: "AA.BB.CC.00.00.51", up: true }],
+        services: {
+          sshd: { running: true },
+          nginx: { running: true, index: "<!doctype html>\n<html>\n  <head><title>srv-w1</title></head>\n  <body>\n    <h1>Web rack A</h1>\n    <p>Сервер первой стойки фабрики leaf-spine.</p>\n  </body>\n</html>" },
+          named: { running: false, records: {} },
+          dhcpd: { running: false, interface: "eth0", start: "", end: "", prefix: 24, gateway: "" },
+        },
+      },
+    },
+    {
+      id: "srv-w2", type: "server", os: "linux", label: "srv-w2 (web)",
+      position: { x: 1090, y: 400 },
+      config: {
+        hostname: "srv-w2",
+        interfaces: [{ name: "eth0", ip: "172.16.22.10", prefix: 24, gateway: "172.16.22.1", mac: "AA.BB.CC.00.00.52", up: true }],
+        services: {
+          sshd: { running: true },
+          nginx: { running: true, index: "<!doctype html>\n<html>\n  <head><title>srv-w2</title></head>\n  <body>\n    <h1>Web rack B</h1>\n    <p>Сервер второй стойки фабрики leaf-spine.</p>\n  </body>\n</html>" },
+          named: { running: false, records: {} },
+          dhcpd: { running: false, interface: "eth0", start: "", end: "", prefix: 24, gateway: "" },
+        },
+      },
+    },
+  ],
+  links: [
+    { id: "l1", from: "lf-1:Gi0/0", to: "sp-1:Gi0/0", type: "copper", length: 30 },
+    { id: "l2", from: "lf-1:Gi0/1", to: "sp-2:Gi0/0", type: "copper", length: 30 },
+    { id: "l3", from: "lf-2:Gi0/0", to: "sp-1:Gi0/1", type: "copper", length: 30 },
+    { id: "l4", from: "lf-2:Gi0/1", to: "sp-2:Gi0/1", type: "copper", length: 30 },
+    { id: "l5", from: "lf-1:Gi0/3", to: "srv-w1:eth0", type: "copper", length: 3 },
+    { id: "l6", from: "lf-2:Gi0/3", to: "srv-w2:eth0", type: "copper", length: 3 },
+  ],
+  missions: [
+    {
+      id: "m1",
+      title: "Шаг 1. Подключите LF-2 к фабрике OSPF",
+      description:
+        "На LF-2 нет OSPF-процесса. Запустите router ospf 1 с router-id 2.2.2.2 и анонсируйте все три сети: оба транзита /30 к спайнам (10.0.21.0/30 и 10.0.22.0/30) и серверную VLAN 172.16.22.0/24 — всё в area 0.",
+      difficulty: "advanced",
+      checks: [
+        { type: "ospf-neighbor-count", node: "lf-2", min: 2, desc: "LF-2 имеет смежность с обоими спайнами (FULL)" },
+        { type: "ospf-neighbor-count", node: "sp-1", min: 2, desc: "SP-1 видит оба leaf в FULL" },
+      ],
+      hints: [
+        "router ospf 1 → router-id 2.2.2.2.",
+        "network 10.0.21.0 0.0.0.3 area 0 — линк к SP-1 (сеть /30).",
+        "network 10.0.22.0 0.0.0.3 area 0 — линк к SP-2.",
+        "network 172.16.22.0 0.0.0.255 area 0 — серверная сеть.",
+      ],
+      solution: "conf t → router ospf 1 → router-id 2.2.2.2 → network 10.0.21.0 0.0.0.3 area 0 → network 10.0.22.0 0.0.0.3 area 0 → network 172.16.22.0 0.0.0.255 area 0",
+    },
+    {
+      id: "m2",
+      title: "Шаг 2. Полная сходимость фабрики",
+      description:
+        "Дождитесь, когда каждый leaf выучит серверную сеть соседа по OSPF: на LF-1 появится O 172.16.22.0/24, на LF-2 — 172.16.11.0/24. Обратите внимание на метрику: через оба спайна пути равной стоимости — OSPF выберет детерминированно.",
+      difficulty: "advanced",
+      checks: [
+        { type: "route-exists", node: "lf-1", dest: "172.16.22.0", desc: "LF-1 выучил серверную сеть стойки B" },
+        { type: "route-exists", node: "lf-2", dest: "172.16.11.0", desc: "LF-2 выучил серверную сеть стойки A" },
+        { type: "ospf-neighbor-count", node: "sp-2", min: 2, desc: "SP-2 тоже видит оба leaf в FULL" },
+      ],
+      hints: [
+        "show ip route на LF-1: ищите строку O 172.16.22.0/24 [110/…].",
+        "show ip ospf database покажет Router-LSA всех четырёх узлов.",
+        "В equal-cost фабрике первый шаг SPF определяется порядком соседей — это нормально.",
+      ],
+      solution: "проверка: show ip route (LF-1 и LF-2), show ip ospf neighbor (SP-1, SP-2)",
+    },
+    {
+      id: "m3",
+      title: "Шаг 3. Связность стоек и HTTP",
+      description:
+        "srv-w1 должен пинговать srv-w2 (172.16.22.10) и забрать страницу curl http://172.16.22.10 — трафик пройдёт leaf → spine → leaf. Загляните в инспектор: путь в фабрике всегда три hop-а.",
+      difficulty: "advanced",
+      checks: [
+        { type: "ping", from: "srv-w1", to: "172.16.22.10", desc: "srv-w1 → srv-w2: ping между стойками" },
+        { type: "http-ok", from: "srv-w1", host: "172.16.22.10", desc: "curl http://172.16.22.10 возвращает HTTP 200" },
+      ],
+      hints: [
+        "ping -c 4 172.16.22.10 и curl http://172.16.22.10 — с srv-w1.",
+        "Если ping идёт, а curl нет — проверьте, что nginx running на srv-w2 (systemctl status nginx).",
+        "traceroute с LF-1 до 172.16.22.10 покажет спайн-хоп.",
+      ],
+      solution: "ping -c 4 172.16.22.10 && curl http://172.16.22.10 (с srv-w1)",
+    },
+  ],
+};
+
+export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF];

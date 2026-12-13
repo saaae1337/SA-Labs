@@ -22,6 +22,31 @@ export interface ExamState {
   finished: boolean;
 }
 
+export type CanvasMode = "logic" | "xray" | "routes" | "traffic";
+
+export interface PathHop { node: string; hostname: string; type: string; iface?: string; via?: string }
+
+export interface JournalEntry {
+  n: number;
+  at: number;          // реальное время, мс
+  node: string;
+  line: string;
+}
+
+export interface Snapshot {
+  id: string;
+  at: number;          // реальное время, мс
+  label: string;
+  doc: LabDoc;
+  journalCount: number;
+}
+
+export interface Settings {
+  termFont: number;    // px терминала
+  grid: boolean;       // точечная решётка канваса
+  anims: boolean;      // анимация пакетов
+}
+
 interface SimState {
   booted: boolean;
   nodes: TopoNodeView[];
@@ -44,12 +69,24 @@ interface SimState {
   logs: LogRecord[];
   anims: AnimPkt[];
 
-  rightTab: "inspector" | "missions";
+  rightTab: "inspector" | "missions" | "journal";
   tablesTab: number; // какой под-раздел таблиц
   tables: NodeTables | null;
   missionResults: MissionResult[] | null;
   missionsRunning: boolean;
   hintsShown: Record<string, number>;
+
+  canvasMode: CanvasMode;
+  pathFrom: string | null;
+  pathDst: string;
+  pathResult: { hops: PathHop[]; complete: boolean; reason?: string } | null;
+  pathRunning: boolean;
+
+  journal: JournalEntry[];
+  snapshots: Snapshot[];
+  settings: Settings;
+  pendingSnapshot: boolean;
+  pendingExport: "download" | "snapshot" | null;
 
   linkMode: boolean;
   linkFrom: string | null;
@@ -81,9 +118,22 @@ interface SimState {
   togglePause(): void;
   step(): void;
 
-  setRightTab(tab: "inspector" | "missions"): void;
+  setRightTab(tab: "inspector" | "missions" | "journal"): void;
   runMissions(): void;
   showHint(missionId: string): void;
+
+  setCanvasMode(m: CanvasMode): void;
+  buildPath(dst: string): void;
+  clearPath(): void;
+
+  journalPush(node: string, line: string): void;
+  takeSnapshot(label?: string): void;
+  restoreSnapshot(id: string): void;
+  deleteSnapshot(id: string): void;
+  exportLabJson(): void;
+  exportConfigsTxt(): void;
+  importLabJson(file: File): Promise<void>;
+  setSetting<K extends keyof Settings>(key: K, value: Settings[K]): void;
 
   setPalette(open: boolean): void;
   startExam(): void;
@@ -122,6 +172,30 @@ function makeSimClient(onMsg: (m: WorkerToUi) => void): { post: (m: UiToWorker) 
 }
 
 let toastSeq = 1;
+let journalSeq = 1;
+let snapshotSeq = 1;
+
+const SETTINGS_KEY = "salabs-settings-v1";
+function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (raw) return { termFont: 13, grid: true, anims: true, ...JSON.parse(raw) };
+  } catch {}
+  return { termFont: 13, grid: true, anims: true };
+}
+function saveSettings(s: Settings): void {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch {}
+}
+
+function download(name: string, text: string, mime = "application/json"): void {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
 
 export const useSim = create<SimState>((set, get) => {
   const onMsg = (m: WorkerToUi) => {
@@ -197,10 +271,34 @@ export const useSim = create<SimState>((set, get) => {
           const st = get();
           const withMeta: LabDoc = { ...doc, meta: { ...doc.meta, title: st.lab?.meta.title || doc.meta.title } };
           set({ lab: withMeta });
-          if (st.labSourceId) {
+          if (st.pendingExport === "download") {
+            set({ pendingExport: null });
+            download(`${(withMeta.meta.title || "lab").replace(/[^a-zA-Zа-яА-Я0-9-_\.]+/g, "_")}.json`, JSON.stringify(withMeta, null, 2));
+            get().toast("Лаборатория выгружена в JSON", "success");
+          } else if (st.pendingSnapshot) {
+            set({ pendingSnapshot: false });
+            const snap: Snapshot = {
+              id: `snap-${snapshotSeq++}`,
+              at: Date.now(),
+              label: `Снимок · ${new Date().toLocaleTimeString("ru-RU")}`,
+              doc: deepClone(withMeta),
+              journalCount: st.journal.length,
+            };
+            set({ snapshots: [...st.snapshots, snap].slice(-24) });
+          } else if (st.labSourceId) {
             saveLab(withMeta, withMeta.meta.id.startsWith("lab-")).then(() => st.refreshLabs());
           }
         }
+        break;
+      }
+      case "pathResult": {
+        set({ pathResult: { hops: m.hops, complete: m.complete, reason: m.reason }, pathRunning: false });
+        break;
+      }
+      case "configsResult": {
+        set({ });
+        download("sa-labs-configs.txt", m.text, "text/plain");
+        get().toast("Running-config всех устройств выгружен", "success");
         break;
       }
     }
@@ -235,6 +333,18 @@ export const useSim = create<SimState>((set, get) => {
     missionsRunning: false,
     hintsShown: {},
 
+    canvasMode: "logic",
+    pathFrom: null,
+    pathDst: "",
+    pathResult: null,
+    pathRunning: false,
+
+    journal: [],
+    snapshots: [],
+    settings: typeof window === "undefined" ? { termFont: 13, grid: true, anims: true } : loadSettings(),
+    pendingSnapshot: false,
+    pendingExport: null,
+
     linkMode: false,
     linkFrom: null,
     toasts: [],
@@ -268,6 +378,7 @@ export const useSim = create<SimState>((set, get) => {
         nodes: [], links: [], captures: [], logs: [], anims: [], missionResults: null,
         selectedNodeId: null, selectedLinkId: null, terminals: [], linkMode: false, linkFrom: null,
         clock: 0, paused: false, tables: null,
+        journal: [], pathResult: null, pathFrom: null, pathDst: "",
       });
       sim?.post({ t: "init", lab: doc });
       get().refreshLabs();
@@ -335,7 +446,7 @@ export const useSim = create<SimState>((set, get) => {
     addNode(type) {
       const st = get();
       const names: Record<NodeType, string> = {
-        pc: "PC", server: "SRV", "switch-l2": "SW", router: "R",
+        pc: "PC", server: "SRV", "switch-l2": "SW", "switch-l3": "SW-L3", router: "R",
       };
       const count = st.nodes.filter((n) => n.type === type).length + 1;
       const id = uid(type.split("-")[0]);
@@ -410,6 +521,92 @@ export const useSim = create<SimState>((set, get) => {
 
     setRightTab(tab) {
       set({ rightTab: tab });
+    },
+
+    setCanvasMode(m) {
+      set({ canvasMode: m, pathResult: m === "routes" ? get().pathResult : null });
+    },
+
+    buildPath(dst) {
+      const st = get();
+      const from = st.selectedNodeId || st.nodes.find((n) => n.type === "pc")?.id || null;
+      if (!from) { get().toast("Выберите исходное устройство на канвасе", "warning"); return; }
+      if (!dst.trim()) { get().toast("Укажите IP назначения", "warning"); return; }
+      set({ pathFrom: from, pathDst: dst, pathRunning: true });
+      sim?.post({ t: "path", from, dst: dst.trim(), reqId: nextReq() });
+    },
+
+    clearPath() {
+      set({ pathResult: null, pathFrom: null, pathDst: "" });
+    },
+
+    journalPush(node, line) {
+      const st = get();
+      if (!line.trim()) return;
+      const entry: JournalEntry = { n: journalSeq++, at: Date.now(), node, line };
+      const journal = [...st.journal, entry].slice(-400);
+      set({ journal });
+      // автоснимок каждые 12 команд
+      const lastSnap = st.snapshots.length ? st.snapshots[st.snapshots.length - 1].journalCount : 0;
+      if (journal.length - lastSnap >= 12) get().takeSnapshot();
+    },
+
+    takeSnapshot(label) {
+      set({ pendingSnapshot: true });
+      sim?.post({ t: "export", reqId: nextReq() });
+      if (label) get().toast(label, "info");
+    },
+
+    restoreSnapshot(id) {
+      const st = get();
+      const snap = st.snapshots.find((s) => s.id === id);
+      if (!snap) return;
+      st.loadLabDoc(deepClone(snap.doc), st.labSourceId ?? undefined);
+      st.toast(`Откат к снимку «${snap.label}»`, "success");
+    },
+
+    deleteSnapshot(id) {
+      set((s) => ({ snapshots: s.snapshots.filter((x) => x.id !== id) }));
+    },
+
+    exportLabJson() {
+      set({ pendingExport: "download" });
+      sim?.post({ t: "export", reqId: nextReq() });
+    },
+
+    exportConfigsTxt() {
+      sim?.post({ t: "exportConfigs", reqId: nextReq() });
+    },
+
+    async importLabJson(file) {
+      try {
+        const text = await file.text();
+        const doc = JSON.parse(text) as LabDoc;
+        if (!doc || !Array.isArray(doc.nodes) || !doc.meta || typeof doc.meta.title !== "string") {
+          throw new Error("неверный формат: ожидался JSON лаборатории SA Labs");
+        }
+        const id = uid("lab");
+        const fixed: LabDoc = {
+          ...doc,
+          version: doc.version || "1.1",
+          simulation: doc.simulation || { seed: 42 },
+          meta: { ...doc.meta, id },
+          links: doc.links || [],
+          missions: doc.missions || [],
+        };
+        get().loadLabDoc(fixed, id);
+        saveLab(fixed).then(() => get().refreshLabs());
+        localStorage.setItem("salabs-lastlab", id);
+        get().toast(`Импортировано: ${fixed.meta.title}`, "success");
+      } catch (err) {
+        get().toast(`Импорт не удался: ${(err as Error).message}`, "error");
+      }
+    },
+
+    setSetting(key, value) {
+      const next = { ...get().settings, [key]: value };
+      set({ settings: next });
+      saveSettings(next);
     },
 
     setPalette(open) {

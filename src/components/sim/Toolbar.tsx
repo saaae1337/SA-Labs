@@ -1,10 +1,47 @@
-/* SA Labs — верхняя панель: лаборатория, сохранение, управление временем, палитра */
+/* SA Labs — верхняя панель: лаборатория, сохранение, управление временем, палитра, настройки */
 "use client";
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSim } from "@/lib/store";
 import { fmtClock } from "@/lib/sim/core";
-import { IconCommand } from "./icons";
+import { IconCommand, IconCog, IconFile } from "./icons";
+
+function SettingsPopover({ onClose }: { onClose: () => void }) {
+  const settings = useSim((s) => s.settings);
+  const setSetting = useSim((s) => s.setSetting);
+  const ref = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onDoc = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [onClose]);
+
+  return (
+    <div className="settings-pop" ref={ref}>
+      <h4>Настройки</h4>
+      <div className="set-row">
+        <span>Шрифт терминала</span>
+        <div className="set-ctl">
+          <button className="btn tiny ghost" onClick={() => setSetting("termFont", Math.max(10, settings.termFont - 1))}>−</button>
+          <code>{settings.termFont}px</code>
+          <button className="btn tiny ghost" onClick={() => setSetting("termFont", Math.min(22, settings.termFont + 1))}>+</button>
+        </div>
+      </div>
+      <label className="set-row check">
+        <input type="checkbox" checked={settings.grid} onChange={(e) => setSetting("grid", e.target.checked)} />
+        <span>Точечная решётка канваса</span>
+      </label>
+      <label className="set-row check">
+        <input type="checkbox" checked={settings.anims} onChange={(e) => setSetting("anims", e.target.checked)} />
+        <span>Анимация пакетов</span>
+      </label>
+      <div className="dim set-note">Настройки сохраняются в браузере (localStorage) и применяются сразу.</div>
+    </div>
+  );
+}
 
 export default function Toolbar() {
   const lab = useSim((s) => s.lab);
@@ -18,6 +55,8 @@ export default function Toolbar() {
   const step = useSim((s) => s.step);
   const estClock = useSim((s) => s.estClock);
   const setPalette = useSim((s) => s.setPalette);
+  const exportConfigsTxt = useSim((s) => s.exportConfigsTxt);
+  const [showSettings, setShowSettings] = useState(false);
 
   return (
     <header className="toolbar">
@@ -33,8 +72,11 @@ export default function Toolbar() {
         spellCheck={false}
       />
       <div className="tb-group">
-        <button className="btn small primary" onClick={saveCurrent} title="Ctrl+S">Сохранить</button>
+        <button className="btn small primary" onClick={saveCurrent} title="Ctrl+S — сохранить в облако браузера">Сохранить</button>
         <button className="btn small ghost" onClick={resetLab} title="Вернуть исходное состояние лаборатории">Сброс</button>
+        <button className="btn small ghost" onClick={exportConfigsTxt} title="Running-config всех устройств одним файлом">
+          <IconFile /> Конфиги
+        </button>
       </div>
       <div className="tb-sep" />
       <div className="tb-group sim-controls">
@@ -53,6 +95,12 @@ export default function Toolbar() {
       <button className="btn small ghost" onClick={() => setPalette(true)} title="Ctrl+K — командная палитра">
         <IconCommand /> Палитра
       </button>
+      <div style={{ position: "relative" }}>
+        <button className="btn small ghost" onClick={() => setShowSettings((x) => !x)} title="Настройки интерфейса">
+          <IconCog /> Настройки
+        </button>
+        {showSettings && <SettingsPopover onClose={() => setShowSettings(false)} />}
+      </div>
       <Link href="/docs" className="btn small ghost">Документация</Link>
     </header>
   );

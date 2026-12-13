@@ -89,17 +89,17 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
         ip, mac: e.mac, port: e.port,
         age: Math.max(0, Math.round((now - (e.expires - 240_000)) / 1000)),
       })),
-      mac: dev.type === "switch-l2"
+      mac: (dev.type === "switch-l2" || dev.type === "switch-l3")
         ? [...(dev as any).macTable.entries()].map(([k, e]: [string, any]) => ({
             vlan: k.split(":")[0], mac: k.split(":")[1], port: e.port,
           })).sort((x: any, y: any) => x.vlan.localeCompare(y.vlan, undefined, { numeric: true }) || x.mac.localeCompare(y.mac))
         : [],
-      routes: dev.type === "router"
+      routes: (dev.type === "router" || (dev.type === "switch-l3" && dev.cfg.ipRouting))
         ? (dev as any).routes.map((r: any) => ({
             net: r.net, prefix: r.prefix, type: r.type, nextHop: r.nextHop, iface: r.iface, ad: r.ad, metric: r.metric,
           })).sort((a: any, b: any) => b.prefix - a.prefix)
         : [],
-      vlans: dev.type === "switch-l2" ? (dev.cfg.vlans || []) : [],
+      vlans: (dev.type === "switch-l2" || dev.type === "switch-l3") ? (dev.cfg.vlans || []) : [],
       cliHistory: dev.cli.history.slice(-50),
     };
 
@@ -151,6 +151,23 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
           };
         }).sort((a, b) => a.num - b.num);
       }
+    }
+
+    // OSPF (роутер и switch-l3)
+    const ospf = (dev as any).ospf as {
+      active: boolean; pid: number; routerId: string;
+      neighborRows(): { routerId: string; ip: string; iface: string; state: string }[];
+      lsdb: Map<string, unknown>; networks: unknown[];
+    } | undefined;
+    if (ospf?.active) {
+      tables.ospf = {
+        pid: ospf.pid,
+        routerId: ospf.routerId,
+        neighbors: ospf.neighborRows().map((n) => ({ routerId: n.routerId, ip: n.ip, iface: n.iface, state: n.state })),
+        lsas: ospf.lsdb.size,
+        networks: ospf.networks.length,
+        areas: new Set((ospf.networks as { area: number }[]).map((n) => n.area)).size,
+      };
     }
 
     return tables;
@@ -271,6 +288,15 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       case "faults": {
         const r = engine.injectFaults(msg.count || 1);
         post({ t: "faultsResult", reqId: msg.reqId, applied: r.applied });
+        break;
+      }
+      case "path": {
+        const r = engine.findPath(msg.from, msg.dst);
+        post({ t: "pathResult", reqId: msg.reqId, hops: r.hops, complete: r.complete, reason: r.reason });
+        break;
+      }
+      case "exportConfigs": {
+        post({ t: "configsResult", reqId: msg.reqId, text: engine.exportConfigs() });
         break;
       }
     }

@@ -653,3 +653,83 @@ li.pass span:last-child { color: var(--ink); }
   .sim-clock { display: none; }
   .docs .toc { columns: 1; }
 }
+
+/* ============ Режимы канваса (Л/Р/М/Т) ============ */
+.hud-modes { display: flex; gap: 2px; margin-right: 8px; }
+.hud-mode {
+  width: 26px; height: 24px; border: 1px solid var(--line-2); background: var(--panel);
+  color: var(--ink-dim); font-family: var(--mono); font-size: 11px; cursor: pointer;
+}
+.hud-mode:hover { color: var(--amber); border-color: var(--amber); }
+.hud-mode.active { color: var(--bg-deep); background: var(--amber); border-color: var(--amber); font-weight: 700; }
+.node-xray { fill: var(--cool); font-size: 8px; font-family: var(--mono); }
+
+/* панель построения маршрута */
+.canvas-path-panel {
+  position: absolute; left: 12px; top: 46px; width: 340px;
+  background: var(--panel); border: 1px solid var(--line-2); padding: 8px 10px;
+  font-size: 12px;
+}
+.canvas-path-panel .path-row { display: flex; gap: 6px; align-items: center; }
+.canvas-path-panel .path-from {
+  font-family: var(--mono); font-size: 11px; color: var(--amber);
+  white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis;
+}
+.canvas-path-panel .path-arrow { color: var(--ink-faint); }
+.canvas-path-panel .path-input { width: 150px; }
+.path-result { margin-top: 7px; font-family: var(--mono); font-size: 11px; line-height: 1.6; }
+.path-result.ok { color: var(--ok); }
+.path-result.err { color: var(--err); }
+.path-hop small { color: var(--ink-faint); }
+
+/* ============ Настройки (popover в тулбаре) ============ */
+.settings-pop {
+  position: absolute; right: 0; top: 30px; width: 280px; z-index: 60;
+  background: var(--panel-2); border: 1px solid var(--line-2); padding: 12px 14px;
+}
+.settings-pop h4 {
+  font-family: var(--disp); font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em;
+  color: var(--amber); margin-bottom: 10px;
+}
+.settings-pop .set-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 5px 0; font-size: 12.5px; color: var(--ink);
+}
+.settings-pop .set-row.check { cursor: pointer; }
+.settings-pop .set-row.check input { accent-color: var(--amber); }
+.settings-pop .set-ctl { display: flex; align-items: center; gap: 6px; }
+.settings-pop .set-ctl code { color: var(--amber); font-size: 12px; min-width: 34px; text-align: center; }
+.settings-pop .set-note { font-size: 11px; margin-top: 8px; line-height: 1.5; }
+
+/* ============ Журнал: снимки, дифф, лента ============ */
+.journal-panel { display: flex; flex-direction: column; gap: 10px; padding-bottom: 16px; }
+.journal-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px 0; font-size: 12px; }
+.snapshot-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
+.snapshot-row {
+  display: flex; align-items: center; gap: 8px; font-size: 12px;
+  border: 1px solid var(--line); padding: 5px 8px; background: var(--panel);
+}
+.snapshot-row .snap-radio { display: flex; gap: 3px; }
+.snapshot-row .snap-radio input { accent-color: var(--amber); }
+.snapshot-row .snap-label { flex: 1; font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snapshot-row .btn { white-space: nowrap; }
+.snap-hint { font-size: 11px; padding: 4px 2px 0; }
+.diff-node { border: 1px solid var(--line); margin-top: 8px; }
+.diff-head {
+  font-family: var(--disp); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--amber); padding: 5px 10px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.diff-body { margin: 0; padding: 6px 10px; font-family: var(--mono); font-size: 11px; line-height: 1.55; overflow-x: auto; }
+.diff-row.diff-\+ { color: var(--ok); background: var(--ok-dim); }
+.diff-row.diff-\- { color: var(--err); background: var(--err-dim); }
+.diff-row { color: var(--ink-faint); }
+.diff-row.diff-\+ { color: var(--ok); }
+.diff-row.diff-\- { color: var(--err); }
+.journal-list { max-height: 260px; overflow: auto; margin-top: 6px; }
+.journal-row {
+  display: flex; gap: 8px; align-items: baseline; font-size: 11.5px;
+  padding: 3px 10px; border-bottom: 1px solid var(--line);
+}
+.journal-t { color: var(--ink-faint); font-family: var(--mono); font-size: 10.5px; flex-shrink: 0; }
+.journal-node { color: var(--cool); font-family: var(--mono); font-size: 11px; flex-shrink: 0; max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+.journal-line { color: var(--ink); font-size: 11.5px; word-break: break-all; }

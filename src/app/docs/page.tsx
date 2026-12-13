@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Документация — SA Labs",
   description:
-    "Руководство пользователя SA Labs: быстрый старт, CLI-справочник Cisco IOS и Linux, службы, DHCP/DNS/NAT/ACL, миссии и экзамены, формат лабораторий, горячие клавиши.",
+    "Руководство пользователя SA Labs: быстрый старт, CLI-справочник Cisco IOS (включая OSPF и L3-коммутатор) и Linux, службы, DHCP/DNS/NAT/ACL, режимы канваса, журнал и снимки, миссии и экзамены, формат лабораторий, горячие клавиши.",
 };
 
 export default function Docs() {
@@ -13,7 +13,7 @@ export default function Docs() {
     <div className="docs">
       <Link href="/" className="back">← на главную</Link>
       <h1>Документация SA Labs</h1>
-      <p className="doc-meta">СИМУЛЯТОР СЕТЕЙ · РЕВИЗИЯ 2.0 · ФОРМАТ ЛАБОРАТОРИИ JSON v1.1</p>
+      <p className="doc-meta">СИМУЛЯТОР СЕТЕЙ · РЕВИЗИЯ 3.0 · ФОРМАТ ЛАБОРАТОРИИ JSON v1.2</p>
 
       <div className="toc">
         <a href="#start"><span className="toc-no">1</span>Быстрый старт</a>
@@ -25,18 +25,21 @@ export default function Docs() {
         <a href="#dns"><span className="toc-no">7</span>DNS: имена в сети</a>
         <a href="#nat"><span className="toc-no">8</span>NAT и PAT</a>
         <a href="#acl"><span className="toc-no">9</span>ACL: списки доступа</a>
-        <a href="#diagnostics"><span className="toc-no">10</span>Диагностика</a>
-        <a href="#missions"><span className="toc-no">11</span>Миссии и экзамены</a>
-        <a href="#editor"><span className="toc-no">12</span>Редактор топологии</a>
-        <a href="#format"><span className="toc-no">13</span>Формат лаборатории</a>
-        <a href="#hotkeys"><span className="toc-no">14</span>Горячие клавиши</a>
-        <a href="#how"><span className="toc-no">15</span>Как это работает (DES)</a>
+        <a href="#ospf"><span className="toc-no">10</span>OSPF: динамическая маршрутизация</a>
+        <a href="#l3switch"><span className="toc-no">11</span>Коммутатор L3 и меж-VLAN</a>
+        <a href="#diagnostics"><span className="toc-no">12</span>Диагностика</a>
+        <a href="#missions"><span className="toc-no">13</span>Миссии и экзамены</a>
+        <a href="#editor"><span className="toc-no">14</span>Редактор и режимы канваса</a>
+        <a href="#journal"><span className="toc-no">15</span>Журнал, снимки, экспорт</a>
+        <a href="#format"><span className="toc-no">16</span>Формат лаборатории</a>
+        <a href="#hotkeys"><span className="toc-no">17</span>Горячие клавиши</a>
+        <a href="#how"><span className="toc-no">18</span>Как это работает (DES)</a>
       </div>
 
       <h2 id="start"><span className="no">1</span>Быстрый старт</h2>
       <ol>
         <li>Откройте <Link href="/app">симулятор</Link> — загрузится последняя лаборатория.</li>
-        <li>Выберите лабораторию в левой панели (шесть демо-лабораторий с миссиями).</li>
+        <li>Выберите лабораторию в левой панели (девять демо-лабораторий с миссиями — от домашней сети до spine-leaf дата-центра).</li>
         <li>Дважды кликните по устройству — откроется терминал внизу.</li>
         <li>Настройте сеть через CLI, наблюдайте пакеты во вкладке «Пакеты».</li>
         <li>Нажмите «Проверить миссии» — автогрейдер прогонит ping/DNS/HTTP-проверки в виртуальном времени.</li>
@@ -50,7 +53,8 @@ export default function Docs() {
           <tr><td>ПК (Linux)</td><td>iproute2-стиль</td><td>ip, ping, dhclient, dig, curl, traceroute, ssh, resolv, cat</td></tr>
           <tr><td>Сервер (Linux)</td><td>iproute2 + systemctl</td><td>всё как у ПК + службы: sshd, nginx, bind9 (named), dhcpd</td></tr>
           <tr><td>Коммутатор L2 (Cisco IOS)</td><td>IOS</td><td>VLAN 802.1Q, access/trunk, STP, MAC-таблица, portfast</td></tr>
-          <tr><td>Роутер (Cisco IOS)</td><td>IOS</td><td>интерфейсы, статика, DHCP-пулы, NAT/PAT, ACL, traceroute</td></tr>
+          <tr><td>Коммутатор L3 (Cisco IOS)</td><td>IOS</td><td>всё из L2 + SVI (interface vlan N), ip routing, маршрутизация между VLAN, OSPF на SVI</td></tr>
+          <tr><td>Роутер (Cisco IOS)</td><td>IOS</td><td>интерфейсы, статика, OSPFv2, DHCP-пулы, NAT/PAT, ACL, traceroute</td></tr>
         </tbody>
       </table>
 
@@ -93,7 +97,9 @@ show mac address-table     show vlan brief          (коммутатор)
 show spanning-tree         show access-lists
 show ip nat translations   show ip nat statistics
 show ip dhcp binding       show ip dhcp pool
-show version               show clock
+show ip ospf               show ip ospf neighbor
+show ip ospf interface     show ip ospf database
+show ip protocols          show version
 traceroute <цель>          clear ip nat translation *
 clear arp                  clear ip dhcp binding *`}</div>
 
@@ -167,33 +173,95 @@ interface gi0/1
         ACL также используется как фильтр для PAT-правила.
       </p>
 
-      <h2 id="diagnostics"><span className="no">10</span>Диагностика</h2>
+      <h2 id="ospf"><span className="no">10</span>OSPF: динамическая маршрутизация</h2>
+      <p>
+        OSPFv2 реализован поверх DES: hello-протокол (5/20 с в сжатом тайминге симуляции), смежность по модели
+        point-to-point, Router-LSA с лавинной рассылкой и SPF-Дейкстра. Маршруты устанавливаются с административной
+        дистанцией 110 и отображаются в <code>show ip route</code> кодом <code>O</code> (<code>O 172.16.22.0/24 [110/12] via …</code>).
+        Вся сходимость детерминирована: таймеры и порядок обработки идут через очередь событий движка.
+      </p>
+      <div className="code-block">{`router ospf 1                          ! запуск процесса (config-router)
+router-id 3.3.3.3                      ! идентификатор (по умолчанию — старший IP)
+network 10.0.23.0 0.0.0.3 area 0       ! wildcard-маска, как в реальном IOS
+network 192.168.30.0 0.0.0.255 area 0
+passive-interface gi0/1                ! анонс без hello (для LAN-интерфейсов)
+no router ospf 1                       ! снять процесс целиком`}</div>
+      <h3>show-команды OSPF</h3>
+      <div className="code-block">{`show ip ospf                  ! сводка процесса: Router ID, соседи, LSA
+show ip ospf neighbor         ! таблица соседей и состояний (FULL / INIT / 2WAY)
+show ip ospf interface brief  ! OSPF на интерфейсах: area, cost, nbrs
+show ip ospf database         ! LSDB: Router-LSA каждого узла и его связи
+show ip protocols             ! активные протоколы маршрутизации`}</div>
+      <div className="note"><b>Смотрите вживую.</b> <code>%OSPF-5-ADJCHG</code> появляется в логе при установке/разрыве смежности; соседа можно «уронить» выдернув кабель — маршруты пересчитаются через SPF. Таблица соседей дублируется во вкладке «Таблицы» (раздел OSPF).</div>
+
+      <h2 id="l3switch"><span className="no">11</span>Коммутатор L3 и меж-VLAN маршрутизация</h2>
+      <p>
+        <b>Коммутатор L3</b> — это коммутатор L2 плюс SVI-интерфейсы. Классическая схема «интер-VLAN на одной коробке»:
+        порты разводятся по VLAN, создаётся <code>interface vlan N</code> с адресом-шлюзом, включается <code>ip routing</code>.
+        SVI поднимается только тогда, когда в VLAN есть активный (forwarding) порт. OSPF можно запускать на SVI —
+        процесс общий с роутерами.
+      </p>
+      <div className="code-block">{`vlan 10
+ name MAN
+vlan 20
+ name SALES
+interface gi0/1
+ switchport mode access
+ switchport access vlan 10
+interface vlan 10
+ ip address 192.168.10.1 255.255.255.0
+interface vlan 20
+ ip address 192.168.20.1 255.255.255.0
+ip routing                            ! включить маршрутизацию между SVI
+show ip route                         ! C 192.168.10.0/24 … Vlan10`}</div>
+
+      <h2 id="diagnostics"><span className="no">12</span>Диагностика</h2>
       <ul>
         <li><b>ping</b> — по IP и по имени; <code>-c N</code> на Linux; Ctrl+C прерывает.</li>
         <li><b>traceroute</b> — на Linux и в IOS; видны промежуточные хопы по TTL и время отклика.</li>
         <li><b>Инспектор пакетов</b> — разбор всех заголовков, причины дропов: link down, interface down, VLAN mismatch, STP-состояние, TTL exceeded, no route, ACL deny, NAT no translation.</li>
-        <li><b>Таблицы</b> — интерфейсы (с ролями NAT и ACL), ARP, MAC, маршруты, VLAN, DHCP-аренды, NAT-трансляции, списки ACL, службы.</li>
-        <li><b>Генератор неисправностей</b> — кнопка «Сломать сеть»: шлюз, интерфейс, VLAN, маршрут, служба или ACL. Найдите и устраните.</li>
+        <li><b>Таблицы</b> — интерфейсы (с ролями NAT и ACL), ARP, MAC, маршруты (включая код O для OSPF), VLAN, DHCP-аренды, NAT-трансляции, списки ACL, OSPF-соседи, службы.</li>
+        <li><b>Генератор неисправностей</b> — кнопка «Сломать сеть»: шлюз, интерфейс, VLAN, маршрут, служба, ACL или network-стейтмент OSPF. Найдите и устраните.</li>
       </ul>
 
-      <h2 id="missions"><span className="no">11</span>Миссии и экзамены</h2>
+      <h2 id="missions"><span className="no">13</span>Миссии и экзамены</h2>
       <p>
         Миссии проверяют <b>конечное состояние сети</b>, а не последовательность команд: ping-проверки (в т.ч. отрицательные — «гость не должен пинговать сервер»), DHCP-аренды, DNS-разрешение, HTTP 200, состояние служб, наличие ACL/маршрута, NAT-трансляции.
       </p>
       <div className="note ok"><b>Экзамен.</b> Кнопка «Начать экзамен» включает таймер лаборатории и прячет подсказки и эталонные решения. По истечении времени выполняется автопроверка с отчётом.</div>
 
-      <h2 id="editor"><span className="no">12</span>Редактор топологии</h2>
+      <h2 id="editor"><span className="no">14</span>Редактор и режимы канваса</h2>
       <ul>
-        <li>Добавление устройств из палитры, перетаскивание по канвасу.</li>
+        <li>Добавление устройств из палитры (ПК, сервер, L2, L3, роутер), перетаскивание по канвасу.</li>
         <li>Кабель: кнопка «Проложить кабель» или палитра → клик по двум устройствам; свободные порты выбираются автоматически, занятые — валидируются.</li>
         <li>Зум колесом, панорама фоном, «вписать в экран».</li>
         <li>Клик по кабелю выделяет его; <span className="kbd">Delete</span> удаляет выделенное.</li>
         <li>Петли L2 обнаруживаются автоматически — STP блокирует избыточный порт.</li>
       </ul>
+      <p>Канвас имеет четыре режима (кнопки <span className="kbd">Л</span> / <span className="kbd">Р</span> / <span className="kbd">М</span> / <span className="kbd">Т</span> в левом углу):</p>
+      <table>
+        <thead><tr><th>Режим</th><th>Что показывает</th></tr></thead>
+        <tbody>
+          <tr><td><b>Логика (Л)</b></td><td>устройства, соединения, длина кабелей, анимация пакетов</td></tr>
+          <tr><td><b>Рентген (Р)</b></td><td>на каждом линке — VLAN/IP его концов (access V10, trunk 10,20, IP-адреса), на устройстве — адрес и бейджи ospf/ip routing</td></tr>
+          <tr><td><b>Маршруты (М)</b></td><td>выберите устройство и введите IP — путь L3 подсветится по хопам (данные из реальных таблиц маршрутизации, не из декора)</td></tr>
+          <tr><td><b>Трафик (Т)</b></td><td>толщина и цвет линков по интенсивности кадров за последние 3 виртуальные секунды</td></tr>
+        </tbody>
+      </table>
 
-      <h2 id="format"><span className="no">13</span>Формат лаборатории (JSON v1.1)</h2>
+      <h2 id="journal"><span className="no">15</span>Журнал, снимки, экспорт</h2>
+      <ul>
+        <li><b>Журнал</b> (вкладка справа) — лента всех команд с фильтром: видно, кто и что настраивал.</li>
+        <li><b>Снимки состояния</b> — полная копия лаборатории (автоматически каждые 12 команд или вручную). Два снимка можно сравнить диффом конфигураций по узлам — как git diff.</li>
+        <li><b>Откат</b> — снимок замещает текущее состояние лаборатории: безопасный «Ctrl+Z» для всей сессии.</li>
+        <li><b>Экспорт JSON</b> — текущая лаборатория в открытый формат (импорт из файла тоже доступен).</li>
+        <li><b>Экспорт конфигов</b> — running-config всех устройств одним текстовым файлом (перенос на реальное оборудование).</li>
+        <li><b>Настройки</b> — размер шрифта терминала, решётка канваса, анимация пакетов; сохраняются в браузере.</li>
+      </ul>
+
+      <h2 id="format"><span className="no">16</span>Формат лаборатории (JSON v1.2)</h2>
       <div className="code-block">{`{
-  "version": "1.1",
+  "version": "1.2",
   "meta": { "id": "lab-nat-inet", "title": "…", "difficulty": "advanced",
             "tags": ["nat"], "examMinutes": 20 },
   "simulation": { "seed": 2026 },
@@ -226,9 +294,9 @@ interface gi0/1
   "links": [{ "id": "l1", "from": "pc-1:eth0", "to": "sw-1:Gi0/1", "length": 5 }],
   "missions": [{ "id": "m1", "title": "…", "checks": [{ "type": "ping", "from": "pc-1", "to": "8.8.8.8" }], "hints": ["…"] }]
 }`}</div>
-      <p>Типы проверок миссий: <code>ping</code> (с <code>expect: "fail"</code>), <code>iface-up</code>, <code>ip-in-subnet</code>, <code>route-exists</code>, <code>vlan-access</code>, <code>vlan-trunk-allows</code>, <code>dhcp-lease</code>, <code>dns-resolves</code>, <code>http-ok</code>, <code>service-state</code>, <code>acl-present</code>, <code>nat-translation</code>.</p>
+      <p>Типы проверок миссий: <code>ping</code> (с <code>expect: "fail"</code>), <code>iface-up</code>, <code>ip-in-subnet</code>, <code>route-exists</code>, <code>vlan-access</code>, <code>vlan-trunk-allows</code>, <code>ospf-neighbor-count</code>, <code>ip-routing-enabled</code>, <code>dhcp-lease</code>, <code>dns-resolves</code>, <code>http-ok</code>, <code>service-state</code>, <code>acl-present</code>, <code>nat-translation</code>.</p>
 
-      <h2 id="hotkeys"><span className="no">14</span>Горячие клавиши</h2>
+      <h2 id="hotkeys"><span className="no">17</span>Горячие клавиши</h2>
       <table>
         <thead><tr><th>Клавиши</th><th>Действие</th></tr></thead>
         <tbody>
@@ -243,7 +311,7 @@ interface gi0/1
         </tbody>
       </table>
 
-      <h2 id="how"><span className="no">15</span>Как это работает (DES)</h2>
+      <h2 id="how"><span className="no">18</span>Как это работает (DES)</h2>
       <p>
         Ядро — дискретно-событийная симуляция: события («пакет прибыл на порт», «истёк таймер STP», «истекла аренда DHCP»)
         лежат в min-heap по виртуальному времени; между событиями время «прыгает». Каждое устройство — конечный автомат
@@ -254,6 +322,7 @@ interface gi0/1
         <li>Пакет: формирование → propagation (длина кабеля) → сериализация → обработка получателем.</li>
         <li>Транзит через роутер: TTL → ACL in → маршрут → NAT → ACL out → ARP → отправка.</li>
         <li>STP: пересчёт Дейкстрой от корневого моста, порты проходят listening → learning → forwarding.</li>
+        <li>OSPF: hello → смежность → Router-LSA лавиной → LSDB → SPF-Дейкстра → маршруты [110/cost] в таблицу.</li>
         <li>DES живёт в Web Worker и не блокирует интерфейс; обмен — сообщениями.</li>
       </ul>
     </div>

@@ -116,14 +116,15 @@ export abstract class SimDevice {
   portView(name: string): PortView {
     const p = this.ports.get(name)!;
     const isHostOrRouter = this.type === "router" || this.type === "pc" || this.type === "server";
+    const isSvi = this.type === "switch-l3" && p.name.startsWith("Vl");
     return {
       name: p.name,
       adminUp: p.adminUp,
       operUp: p.operUp,
-      connected: !!p.linkId,
+      connected: isSvi ? p.operUp : !!p.linkId,
       ip: (p as any).ip,
       prefix: (p as any).prefix,
-      mode: isHostOrRouter ? "routed" : (p.mode || "access"),
+      mode: isHostOrRouter || isSvi ? "routed" : (p.mode || "access"),
       vlan: p.vlan,
       allowedVlans: p.trunkAllowed instanceof Set ? [...p.trunkAllowed].sort((a, b) => a - b) : undefined,
       stpRole: p.stpRole,

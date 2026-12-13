@@ -3,11 +3,12 @@
 import {
   Frame, IcmpPacket, NodeCfg, inSubnet, ip2n, maskFromPrefix, networkOf, wildcardMatch,
   PORT_DHCP_CLIENT, PORT_DHCP_SERVER, NAT_TIMEOUT_ICMP_MS, NAT_TIMEOUT_TCP_MS, NAT_TIMEOUT_UDP_MS,
-  DhcpMsg, AclRule,
+  DhcpMsg, AclRule, OSPF,
 } from "../core";
 import { IosPingDevice, Port } from "./base";
 import { handleIosLine, iosComplete, iosHelp } from "../cli/ios";
 import { DhcpClient, DhcpLease, poolForNetwork, leaseFromPool, existingLease, serverReply, poolPrefix, poolNetwork, ipInPoolNet, poolInRange, LeaseEntry } from "./dhcp";
+import { OspfProcess } from "../protocols/ospf";
 
 export interface RouteEntry {
   net: string;
@@ -16,7 +17,7 @@ export interface RouteEntry {
   nextHop?: string;
   ad: number;
   metric: number;
-  type: "C" | "L" | "S";
+  type: "C" | "L" | "S" | "O";
 }
 
 export interface AclEntry { num: number; rules: AclRule[] }
@@ -50,6 +51,12 @@ export class Router extends IosPingDevice {
   trace: {
     dst: string; ttl: number; maxTtl: number; sentAt: number; out: (s: string) => void; finished: boolean;
   } | null = null;
+
+  private _ospf?: OspfProcess;
+  get ospf(): OspfProcess {
+    if (!this._ospf) this._ospf = new OspfProcess(this.makeOspfApi());
+    return this._ospf;
+  }
 
   applyLabConfig(cfg: NodeCfg): void {
     this.routes = [];
@@ -97,7 +104,6 @@ export class Router extends IosPingDevice {
     this.natOverload = cfg.natOverload ? { ...cfg.natOverload } : null;
     this.recomputeConnected();
     this.cli.mode = "user";
-    // DHCP-клиенты на интерфейсах
     for (const ic of cfg.interfaces) {
       if (ic.dhcp && this.ports.has(ic.name)) {
         const client = new DhcpClient(this.makeDhcpOwner(ic.name));
@@ -108,6 +114,58 @@ export class Router extends IosPingDevice {
         }, `dhcp-boot:${this.id}:${ic.name}`);
       }
     }
+    // OSPF из сохранённой конфигурации
+    this.ospf.stopAll();
+    if (cfg.ospf) {
+      this.ospf.setPid(cfg.ospf.pid || 1);
+      if (cfg.ospf.routerId) this.ospf.setRouterId(cfg.ospf.routerId);
+      for (const n of cfg.ospf.networks || []) this.ospf.addNetwork(n.net, n.prefix, n.area);
+      for (const p of cfg.ospf.passive || []) this.ospf.setPassive(p, true);
+      this.ctx.scheduleLocal(100, this.id, () => this.ospf.syncNow(), `ospf-boot:${this.id}`);
+    }
+    this.syncOspfRoutes();
+  }
+
+  /* ---------------- OSPF ---------------- */
+
+  private makeOspfApi() {
+    return {
+      id: this.id,
+      hostname: this.cfg.hostname,
+      now: () => this.ctx.now(),
+      log: (sev: "info" | "warning" | "success", text: string) => this.ctx.log(sev, text, this.id),
+      schedule: (delay: number, fn: () => void, key?: string) => this.ctx.scheduleLocal(delay, this.id, fn, key),
+      remove: (key: string) => this.ctx.removeLocal(key),
+      send: (frame: Frame, iface: string) => this.ctx.sendFrame(this.id, iface, frame),
+      l3Interfaces: () => [...this.ports.values()]
+        .filter((p) => (p as any).ip && p.adminUp)
+        .map((p) => ({ name: p.name, ip: (p as any).ip, prefix: (p as any).prefix ?? 24, adminUp: p.adminUp, operUp: p.operUp })),
+      ifaceCost: (_name: string) => OSPF.cost,
+      onRoutesChanged: () => this.syncOspfRoutes(),
+    };
+  }
+
+  /** перенести OSPF-маршруты в общую таблицу маршрутизации */
+  syncOspfRoutes(): void {
+    this.routes = this.routes.filter((r) => r.type !== "O");
+    for (const r of this.ospf.routes) {
+      this.routes.push({
+        net: r.net, prefix: r.prefix, iface: r.iface, nextHop: r.nextHop,
+        ad: OSPF.ad, metric: r.cost, type: "O",
+      });
+    }
+  }
+
+  /** сохранить текущее состояние OSPF в cfg (для running/startup/export) */
+  syncOspfCfg(): void {
+    const o = this.ospf;
+    if (!o.active) { delete this.cfg.ospf; return; }
+    this.cfg.ospf = {
+      pid: o.pid,
+      routerId: o.routerId || undefined,
+      networks: o.networks.map((n) => ({ net: n.net, prefix: n.wildcardPrefix, area: n.area })),
+      passive: [...o.passive].sort(),
+    };
   }
 
   linkMsg(p: Port, up: boolean): string | null {
@@ -120,6 +178,7 @@ export class Router extends IosPingDevice {
 
   onIfOperChange(_p: Port): void {
     this.recomputeConnected();
+    this.ospf.syncNow();
   }
 
   recomputeConnected(): void {
@@ -130,6 +189,7 @@ export class Router extends IosPingDevice {
       this.routes.push({ net: networkOf(ip, pref), prefix: pref, iface: p.name, ad: 0, metric: 0, type: "C" });
       this.routes.push({ net: ip, prefix: 32, iface: p.name, ad: 0, metric: 0, type: "L" });
     }
+    this.syncOspfRoutes();
   }
 
   lookup(dstIp: string): RouteEntry | undefined {
@@ -446,6 +506,12 @@ export class Router extends IosPingDevice {
     if (frame.ethType === "arp") { this.handleArp(frame, p); return; }
     if (frame.ethType !== "ipv4" || !frame.ip) return;
     let ip = frame.ip;
+
+    // OSPF: multicast-протокол, обрабатывается до остального стека
+    if (ip.proto === "ospf" && ip.ospf) {
+      this.ospf.onPacket(ip.ospf, inPortName, (p as any).ip, (p as any).prefix ?? 24);
+      return;
+    }
 
     // DHCP-клиент роутера (WAN)
     if (ip.udp && ip.udp.dstPort === PORT_DHCP_CLIENT && ip.udp.dhcp) {

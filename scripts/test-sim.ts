@@ -3,6 +3,8 @@ import { Engine } from "../src/lib/sim/engine";
 import { Host } from "../src/lib/sim/devices/host";
 import { Router } from "../src/lib/sim/devices/router";
 import { SwitchL2 } from "../src/lib/sim/devices/switch";
+import { SwitchL3 } from "../src/lib/sim/devices/switch3";
+import { LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF } from "../src/lib/sim/labs";
 import {
   LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL,
 } from "../src/lib/sim/labs";
@@ -401,6 +403,139 @@ function pc_setup(e: Engine): void {
   const pc = e.nodes.get("pc-vasya") as Host;
   pc.cliExec("ip addr add 192.168.1.10/24 dev eth0");
   pc.cliExec("ip route add default via 192.168.1.1");
+}
+
+
+console.log("=== Тест 13: OSPF на трёх роутерах (сходимость, маршруты, ping) ===");
+{
+  const e = new Engine(deepClone(LAB_OSPF));
+  const r3 = e.nodes.get("r-3") as Router;
+
+  // настраиваем OSPF на R-3 (миссия 1)
+  r3.cliExec("enable"); r3.cliExec("conf t");
+  r3.cliExec("router ospf 1");
+  r3.cliExec("router-id 3.3.3.3");
+  r3.cliExec("network 10.0.23.0 0.0.0.3 area 0");
+  r3.cliExec("network 192.168.30.0 0.0.0.255 area 0");
+  r3.cliExec("end");
+
+  // сходимость: 30 секунд виртуального времени
+  e.fastForward(30000);
+
+  const nb2 = (e.nodes.get("r-2") as Router).cliExec("show ip ospf neighbor").join("\n");
+  ok(nb2.includes("FULL"), "R-2 имеет соседей в FULL", nb2.split("\n").slice(1).join(" | "));
+  const nb3 = r3.cliExec("show ip ospf neighbor").join("\n");
+  ok(nb3.includes("2.2.2.2"), "R-3 видит соседа 2.2.2.2");
+
+  const route1 = (e.nodes.get("r-1") as Router).cliExec("show ip route").join("\n");
+  ok(route1.includes("O    192.168.30.0/24"), "R-1 выучил 192.168.30.0/24 по OSPF");
+  ok(route1.includes("[110/"), "маршрут OSPF с AD 110");
+
+  const db = r3.cliExec("show ip ospf database").join("\n");
+  ok(db.includes("1.1.1.1") && db.includes("2.2.2.2"), "LSDB содержит Router-LSA соседей");
+
+  const m1 = e.runMissions().find((m) => m.id === "m1")!;
+  ok(m1.allPass, "миссия m1 (соседства) пройдена", JSON.stringify(m1.checks.map((c) => c.pass)));
+  const m2 = e.runMissions().find((m) => m.id === "m2")!;
+  ok(m2.allPass, "миссия m2 (маршруты) пройдена", JSON.stringify(m2.checks.map((c) => c.pass)));
+
+  const ping = pingViaCli(e, "pc-l1", "192.168.30.10");
+  ok(ping.includes("2 received"), "сквозной ping PC-L1 → PC-L3", ping.split("\n").pop() || "");
+
+  // выживаемость: обрываем линк R-2→R-3, соседство должно упасть
+  const l3 = e.doc.links.find((l) => l.from === "r-2:Gi0/1")!;
+  e.removeLink(l3.id);
+  e.fastForward(26000);
+  const nb3after = r3.cliExec("show ip ospf neighbor").join("\n");
+  ok(!nb3after.includes("FULL") || nb3after.includes("соседей нет"), "после обрыва соседство уходит", nb3after.split("\n").slice(1).join(" | "));
+}
+
+console.log("=== Тест 14: L3-коммутатор (VLAN, SVI, меж-VLAN маршрутизация) ===");
+{
+  const e = new Engine(deepClone(LAB_VLAN_L3));
+  const sw = e.nodes.get("sw-l3") as SwitchL3;
+
+  // миссия 1: VLAN
+  sw.cliExec("enable"); sw.cliExec("conf t");
+  sw.cliExec("vlan 10"); sw.cliExec("name MAN"); sw.cliExec("exit");
+  sw.cliExec("vlan 20"); sw.cliExec("name SALES"); sw.cliExec("exit");
+  sw.cliExec("interface gi0/1"); sw.cliExec("switchport mode access"); sw.cliExec("switchport access vlan 10"); sw.cliExec("exit");
+  sw.cliExec("interface gi0/2"); sw.cliExec("switchport mode access"); sw.cliExec("switchport access vlan 20"); sw.cliExec("end");
+
+  // без маршрутизации хосты разных VLAN не общаются
+  const p0 = pingViaCli(e, "pc-m10", "192.168.20.20");
+  ok(!p0.includes("2 received"), "до ip routing меж-VLAN ping не проходит");
+
+  // миссия 2: SVI + ip routing
+  sw.cliExec("conf t");
+  sw.cliExec("interface vlan 10"); sw.cliExec("ip address 192.168.10.1 255.255.255.0"); sw.cliExec("exit");
+  sw.cliExec("interface vlan 20"); sw.cliExec("ip address 192.168.20.1 255.255.255.0"); sw.cliExec("exit");
+  sw.cliExec("ip routing");
+  sw.cliExec("end");
+  e.fastForward(1000);
+
+  const brief = sw.cliExec("show ip interface brief").join("\n");
+  ok(brief.includes("Vlan10") && brief.includes("192.168.10.1"), "SVI Vlan10 создан и виден", brief.split("\n").filter((l) => l.includes("Vlan")).join(" | "));
+  const routes = sw.cliExec("show ip route").join("\n");
+  ok(routes.includes("C    192.168.10.0/24"), "connected-сеть через SVI 10");
+  ok(routes.includes("C    192.168.20.0/24"), "connected-сеть через SVI 20");
+
+  const p1 = pingViaCli(e, "pc-m10", "192.168.20.20");
+  ok(p1.includes("2 received"), "меж-VLAN ping PC-M10 → PC-M20 через SVI");
+
+  const m1 = e.runMissions().find((m) => m.id === "m1")!;
+  const m2 = e.runMissions().find((m) => m.id === "m2")!;
+  const m3 = e.runMissions().find((m) => m.id === "m3")!;
+  ok(m1.allPass && m2.allPass && m3.allPass, "все три миссии VLAN-лаборатории пройдены", JSON.stringify([m1.allPass, m2.allPass, m3.allPass]));
+
+  // OSPF на SVI коммутатора
+  sw.cliExec("conf t");
+  sw.cliExec("router ospf 1");
+  sw.cliExec("router-id 8.8.8.8");
+  sw.cliExec("network 192.168.10.0 0.0.0.255 area 0");
+  sw.cliExec("network 192.168.20.0 0.0.0.255 area 0");
+  sw.cliExec("end");
+  e.fastForward(3000);
+  const ospfOut = sw.cliExec("show ip ospf").join("\n");
+  ok(ospfOut.includes("ospf 1"), "OSPF-процесс на L3-коммутаторе активен");
+  const run = sw.cliExec("show running-config").join("\n");
+  ok(run.includes("router ospf 1") && run.includes("ip routing"), "show run включает ip routing и router ospf");
+}
+
+console.log("=== Тест 15: ДЦ spine-leaf (полная сходимость фабрики) ===");
+{
+  const e = new Engine(deepClone(LAB_DC_SPINE_LEAF));
+  const lf2 = e.nodes.get("lf-2") as Router;
+  lf2.cliExec("enable"); lf2.cliExec("conf t");
+  lf2.cliExec("router ospf 1");
+  lf2.cliExec("router-id 2.2.2.2");
+  lf2.cliExec("network 10.0.21.0 0.0.0.3 area 0");
+  lf2.cliExec("network 10.0.22.0 0.0.0.3 area 0");
+  lf2.cliExec("network 172.16.22.0 0.0.0.255 area 0");
+  lf2.cliExec("end");
+
+  e.fastForward(35000);
+
+  for (const id of ["sp-1", "sp-2", "lf-1", "lf-2"]) {
+    const nb = (e.nodes.get(id) as Router).cliExec("show ip ospf neighbor").join("\n");
+    ok((nb.match(/FULL/g) || []).length >= 2, `${id}: минимум 2 соседа FULL`);
+  }
+
+  const r1 = (e.nodes.get("lf-1") as Router).cliExec("show ip route").join("\n");
+  ok(r1.includes("O    172.16.22.0/24"), "LF-1 выучил серверную сеть стойки B");
+  const r2 = lf2.cliExec("show ip route").join("\n");
+  ok(r2.includes("O    172.16.11.0/24"), "LF-2 выучил серверную сеть стойки A");
+
+  const ping = pingViaCli(e, "srv-w1", "172.16.22.10");
+  ok(ping.includes("2 received"), "ping между стойками через фабрику");
+
+  const m1 = e.runMissions().find((m) => m.id === "m1")!;
+  const m2 = e.runMissions().find((m) => m.id === "m2")!;
+  ok(m1.allPass && m2.allPass, "миссии spine-leaf m1+m2 пройдены", JSON.stringify([m1.allPass, m2.allPass]));
+
+  // findPath: LF-1 → сервер стойки B
+  const path = e.findPath("lf-1", "172.16.22.10");
+  ok(path.complete && path.hops.some((h) => h.hostname === "SP-1" || h.hostname === "SP-2"), "findPath ведёт через спайн", JSON.stringify(path.hops.map((h) => h.hostname)));
 }
 
 console.log(`\nИтог: ${passed} OK, ${failed} FAIL`);

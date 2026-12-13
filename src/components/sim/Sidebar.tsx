@@ -10,7 +10,8 @@ const PALETTE: { type: NodeType; title: string; hint: string }[] = [
   { type: "pc", title: "ПК (Linux)", hint: "ip · ping · dig · curl" },
   { type: "server", title: "Сервер (Linux)", hint: "sshd · nginx · bind9 · dhcpd" },
   { type: "switch-l2", title: "Коммутатор L2", hint: "IOS: VLAN · STP" },
-  { type: "router", title: "Роутер", hint: "IOS: NAT · ACL · DHCP" },
+  { type: "switch-l3", title: "Коммутатор L3", hint: "IOS: SVI · ip routing · OSPF" },
+  { type: "router", title: "Роутер", hint: "IOS: NAT · ACL · DHCP · OSPF" },
 ];
 
 export default function Sidebar() {
@@ -104,7 +105,7 @@ export default function Sidebar() {
         <div className="sb-section">
           <h3>Устройство: {selected.hostname}</h3>
           <div className="dev-info">
-            <div className="kv"><span>Тип</span><code>{selected.type === "router" ? "Роутер (IOS)" : selected.type === "switch-l2" ? "Коммутатор L2 (IOS)" : selected.type === "server" ? "Сервер Linux" : "ПК Linux"}</code></div>
+            <div className="kv"><span>Тип</span><code>{selected.type === "router" ? "Роутер (IOS)" : selected.type === "switch-l2" ? "Коммутатор L2 (IOS)" : selected.type === "switch-l3" ? "Коммутатор L3 (IOS)" : selected.type === "server" ? "Сервер Linux" : "ПК Linux"}</code></div>
             <div className="kv"><span>Порты</span><code>{selected.ports.length}</code></div>
             <div className="kv"><span>Конфиг</span><code>{selected.configDirty ? "изменён (не сохранён)" : "как startup"}</code></div>
             {selected.services && (
@@ -135,7 +136,7 @@ export default function Sidebar() {
             >
               <span className="dev-dot" data-type={n.type} />
               {n.hostname}
-              <small>{n.type === "router" ? "роутер" : n.type === "switch-l2" ? "коммутатор" : n.type === "server" ? "сервер" : "ПК"}</small>
+              <small>{n.type === "router" ? "роутер" : n.type === "switch-l2" ? "коммутатор" : n.type === "switch-l3" ? "коммутатор L3" : n.type === "server" ? "сервер" : "ПК"}</small>
             </button>
           ))}
           {!nodes.length && <div className="empty">Добавьте устройства из палитры</div>}

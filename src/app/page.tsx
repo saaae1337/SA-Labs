@@ -63,13 +63,13 @@ const FEATURES = [
     no: "01",
     title: "Реализм CLI",
     text: "Cisco IOS 15.x-стиль: режимы user/priv/config, префиксные сокращения (conf t, sh ip int br), Tab и «?», история, % Invalid input с кареткой. Linux-узлы живут в iproute2: ip, dhclient, dig, curl, traceroute, systemctl.",
-    meta: "CLI-команд: 100+",
+    meta: "CLI-команд: 130+",
   },
   {
     no: "02",
     title: "Полный стек протоколов",
-    text: "Ethernet, ARP, IPv4/ICMP, VLAN 802.1Q, STP с таймерами, DHCP (полный DORA), DNS-запросы, NAT/PAT со статикой и перегрузкой, ACL standard/extended, TCP-handshake и HTTP, traceroute по TTL.",
-    meta: "протоколов: 12 · все считаются по-настоящему",
+    text: "Ethernet, ARP, IPv4/ICMP, VLAN 802.1Q, STP с таймерами, DHCP (полный DORA), DNS-запросы, NAT/PAT со статикой и перегрузкой, ACL standard/extended, OSPFv2 (hello → LSDB → SPF), TCP-handshake и HTTP, traceroute по TTL.",
+    meta: "протоколов: 14 · все считаются по-настоящему",
   },
   {
     no: "03",
@@ -80,20 +80,26 @@ const FEATURES = [
   {
     no: "04",
     title: "Инспектор пакетов",
-    text: "Wireshark-подобный список кадров: разбор Ethernet → VLAN → IP → ICMP/UDP/DHCP/DNS/TCP/HTTP, фильтры по протоколам и отброшенным пакетам, причи­ны дропов: ACL, STP, VLAN mismatch, TTL.",
+    text: "Wireshark-подобный список кадров: разбор Ethernet → VLAN → IP → ICMP/UDP/DHCP/DNS/TCP/HTTP/OSPF, фильтры по протоколам и отброшенным пакетам, причи­ны дропов: ACL, STP, VLAN mismatch, TTL.",
     meta: "захват: в реальном времени",
   },
   {
     no: "05",
     title: "Педагогический движок",
-    text: "11 миссий в 6 лабораториях с автопроверкой конечного состояния сети — не последовательности команд. Подсказки, эталонные решения, режим экзамена с таймером и генератор случайных неисправностей.",
+    text: "24 миссии в 9 лабораториях с автопроверкой конечного состояния сети — не последовательности команд. Подсказки, эталонные решения, режим экзамена с таймером и генератор случайных неисправностей (включая OSPF).",
     meta: "автогрейдер · экзамен · поломки",
   },
   {
     no: "06",
+    title: "Журнал и снимки",
+    text: "Каждая команда попадает в журнал. Снимки состояния (автоматически и вручную) сравниваются диффом по узлам — как git diff, а откат возвращает лабораторию к любому снимку. Экспорт JSON и всех running-config.",
+    meta: "диффы · откат · экспорт",
+  },
+  {
+    no: "07",
     title: "Открытый формат",
-    text: "Лаборатория — обычный JSON: узлы, связи, конфиги, службы, миссии, seed. Сохранение в браузере (IndexedDB), экспорт/импорт файлов, PWA работает офлайн. Ничего проприетарного.",
-    meta: "формат v1.1 · MIT / AGPL / CC-BY",
+    text: "Лаборатория — обычный JSON: узлы, связи, конфиги, OSPF, службы, миссии, seed. Сохранение в браузере (IndexedDB), экспорт/импорт файлов, PWA работает офлайн. Ничего проприетарного.",
+    meta: "формат v1.2 · MIT / AGPL / CC-BY",
   },
 ];
 
@@ -101,11 +107,13 @@ const CLI_MATRIX = [
   { area: "Коммутация", items: "VLAN, access/trunk, STP, MAC-таблица, portfast", status: ["ok", "готово"] },
   { area: "Адресация", items: "статический IP, DHCP-клиент (DORA), DHCP-сервер и пулы, аренды", status: ["ok", "готово"] },
   { area: "Маршрутизация", items: "connected/static, AD, маршрут по умолчанию, longest-prefix match", status: ["ok", "готово"] },
+  { area: "OSPFv2", items: "hello/смежность, Router-LSA и лавина, SPF-Дейкстра, show ip ospf neighbor/database", status: ["ok", "готово"] },
+  { area: "Коммутатор L3", items: "SVI (interface vlan N), ip routing, маршрутизация между VLAN", status: ["ok", "готово"] },
   { area: "Сервисы", items: "DNS (bind9), DHCP (isc-dhcp-server), HTTP (nginx), SSH", status: ["ok", "готово"] },
   { area: "NAT/PAT", items: "static, overload по ACL, таблица трансляций, proxy-ARP", status: ["ok", "готово"] },
   { area: "Безопасность", items: "standard/extended ACL, wildcard, ip access-group in/out", status: ["ok", "готово"] },
-  { area: "Диагностика", items: "ping, traceroute, dig/nslookup, ssh/telnet, show-команды", status: ["ok", "готово"] },
-  { area: "OSPF / EIGRP / BGP", items: "динамическая маршрутизация, neighbor/LSA/DUAL", status: ["later", "фаза 3–4"] },
+  { area: "Диагностика", items: "ping, traceroute, dig/nslookup, ssh/telnet, show-команды, режимы канваса", status: ["ok", "готово"] },
+  { area: "EIGRP / BGP", items: "DUAL, AS-path, атрибуты", status: ["later", "фаза 3–4"] },
   { area: "IPv6 / IPsec / VXLAN", items: "SLAAC, туннели, overlay дата-центра", status: ["later", "фаза 4"] },
 ];
 
@@ -124,15 +132,15 @@ const PHASES = [
   },
   {
     tag: "Фаза 3 · v1.5",
-    status: "в плане",
-    title: "Офис и филиал",
-    items: ["OSPF, EIGRP", "Windows Server (AD)", "диффы конфигов", "маркетплейс лабораторий", "LMS-интеграция"],
+    status: "выполнено",
+    title: "Динамическая маршрутизация",
+    items: ["OSPFv2: hello → LSDB → SPF", "коммутатор L3: SVI и меж-VLAN", "9 лабораторий, 24 миссии", "журнал, снимки, диффы", "экспорт конфигов"],
   },
   {
     tag: "Фаза 4 · v2.0",
     status: "в плане",
-    title: "Дата-центр",
-    items: ["spine-leaf, BGP, VXLAN", "100+ устройств, шардинг", "мультиплеер", "CTF-режим"],
+    title: "Дата-центр 2.0",
+    items: ["EIGRP / BGP, VXLAN/EVPN", "Windows Server (AD)", "100+ устройств, шардинг", "мультиплеер", "LMS-интеграция"],
   },
 ];
 
@@ -141,7 +149,7 @@ export default function Landing() {
     <div className="landing">
       <header className="landing-header">
         <Link href="/" className="logo"><span className="logo-mark paper">SA</span> SA Labs</Link>
-        <span className="doc-id">SPEC · NL-SIM-2026 · REV 2.0</span>
+        <span className="doc-id">SPEC · NL-SIM-2026 · REV 3.0</span>
         <nav>
           <Link href="/docs">Документация</Link>
           <a href="#spec">Спецификация</a>
@@ -153,16 +161,16 @@ export default function Landing() {
 
       <section className="hero">
         <div className="hero-inner">
-          <div className="hero-tag">Открытый веб-симулятор сетей · ревизия 2.0</div>
+          <div className="hero-tag">Открытый веб-симулятор сетей · ревизия 3.0</div>
           <h1>
             От первого кабеля<br />
-            <span className="amber">до NAT и ACL</span> —<br />
+            <span className="amber">до OSPF и дата-центра</span> —<br />
             в одном браузере
           </h1>
           <p className="lead">
             SA Labs — симулятор компьютерных сетей с реалистичным CLI Cisco IOS и Linux,
             дискретно-событийным ядром и автоматической проверкой лабораторных.
-            DHCP, DNS, NAT, ACL, VLAN, STP и HTTP считаются по-настоящему, а не рисуются.
+            DHCP, DNS, NAT, ACL, VLAN, STP, OSPF и HTTP считаются по-настоящему, а не рисуются.
             Без установки, без платных образов — просто откройте вкладку.
           </p>
           <div className="hero-cta">
@@ -177,17 +185,17 @@ export default function Landing() {
       </section>
 
       <div className="spec-row" id="spec">
-        <div className="spec-cell"><div className="v">100<small>+</small></div><div className="k">CLI-команд</div></div>
-        <div className="spec-cell"><div className="v">12</div><div className="k">протоколов</div></div>
-        <div className="spec-cell"><div className="v">6</div><div className="k">лабораторий</div></div>
-        <div className="spec-cell"><div className="v">11</div><div className="k">миссий с автопроверкой</div></div>
+        <div className="spec-cell"><div className="v">130<small>+</small></div><div className="k">CLI-команд</div></div>
+        <div className="spec-cell"><div className="v">14</div><div className="k">протоколов</div></div>
+        <div className="spec-cell"><div className="v">9</div><div className="k">лабораторий</div></div>
+        <div className="spec-cell"><div className="v">24</div><div className="k">миссии с автопроверкой</div></div>
         <div className="spec-cell"><div className="v">0</div><div className="k">установок требуется</div></div>
       </div>
 
       <section className="section" id="features">
         <div className="section-head"><span className="no">01 /</span><h2>Спецификация</h2></div>
         <p className="section-sub">
-          Каждая функция проверяется интеграционным тестом ядра (73 проверки) и сценариями в браузере.
+          Каждая функция проверяется интеграционным тестом ядра (99 проверок) и сценариями в браузере.
           Никаких «псевдо»-возможностей: если команда напечатана — она выполнена.
         </p>
         <div className="grid-3">

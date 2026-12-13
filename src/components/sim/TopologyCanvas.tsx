@@ -1,6 +1,7 @@
 /* SA Labs — редактор топологии v2: SVG-канвас в стиле чертежа.
    Точка-решётка, прямоугольные пластины устройств с угловыми засечками,
-   порты-квадраты, янтарные пакеты, зум/панорамирование, drag-and-drop. */
+   порты-квадраты, янтарные пакеты, зум/панорамирование, drag-and-drop.
+   Режимы канваса: Логика / Рентген (VLAN, IP, таблицы) / Маршруты (путь L3) / Трафик (загрузка линков). */
 "use client";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSim, sendRaw } from "@/lib/store";
@@ -42,6 +43,15 @@ export default function TopologyCanvas() {
   const selectLink = useSim((s) => s.selectLink);
   const removeSelected = useSim((s) => s.removeSelected);
   const estClock = useSim((s) => s.estClock);
+  const canvasMode = useSim((s) => s.canvasMode);
+  const setCanvasMode = useSim((s) => s.setCanvasMode);
+  const pathResult = useSim((s) => s.pathResult);
+  const pathFrom = useSim((s) => s.pathFrom);
+  const pathDst = useSim((s) => s.pathDst);
+  const pathRunning = useSim((s) => s.pathRunning);
+  const buildPath = useSim((s) => s.buildPath);
+  const clearPath = useSim((s) => s.clearPath);
+  const settings = useSim((s) => s.settings);
 
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
   const [view, setView] = useState<View>({ x: 40, y: 30, k: 1 });
@@ -146,6 +156,46 @@ export default function TopologyCanvas() {
   const nowV = estClock();
   void tick;
 
+  /* ---------- данные режимов ---------- */
+
+  // рентген: описание конца линка (VLAN / IP)
+  const linkEndLabel = (nodeId: string, portName: string): string => {
+    const n = nodes.find((x) => x.id === nodeId);
+    const p = n?.ports.find((x) => x.name === portName);
+    if (!p) return "—";
+    if (p.mode === "routed" && p.ip) return `${p.ip}/${p.prefix ?? 24}`;
+    if (p.mode === "trunk") return `trunk ${p.allowedVlans?.length ? p.allowedVlans.join(",") : "all"}`;
+    if (p.mode === "access") return `V${p.vlan ?? 1}`;
+    return "—";
+  };
+
+  // трафик: интенсивность по каждому линку за последние ~3 виртуальные секунды
+  const trafficByLink = (() => {
+    const map = new Map<string, number>();
+    if (canvasMode === "traffic") {
+      for (const a of anims) {
+        if (nowV - a.t0 < 3000) map.set(a.linkId, (map.get(a.linkId) || 0) + 1);
+      }
+    }
+    return map;
+  })();
+
+  // маршруты: пары узлов пути для подсветки
+  const pathLinkIds = (() => {
+    const set = new Set<string>();
+    if (canvasMode === "routes" && pathResult?.complete) {
+      for (let i = 0; i + 1 < pathResult.hops.length; i++) {
+        const a = pathResult.hops[i].node, b = pathResult.hops[i + 1].node;
+        for (const l of links) {
+          if ((l.fromNode === a && l.toNode === b) || (l.fromNode === b && l.toNode === a)) set.add(l.id);
+        }
+      }
+    }
+    return set;
+  })();
+
+  const [pathInput, setPathInput] = useState("");
+
   return (
     <div className="canvas-wrap" onWheel={onWheel}>
       <svg
@@ -165,20 +215,27 @@ export default function TopologyCanvas() {
             <circle cx="1.2" cy="1.2" r="1.2" fill="#23271F" />
           </pattern>
         </defs>
-        <rect className="grid-rect" width="100%" height="100%" fill="url(#dotgrid)" />
+        <rect className="grid-rect" width="100%" height="100%" fill={settings.grid ? "url(#dotgrid)" : "none"} />
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
           {/* связи */}
           {links.map((l) => {
             const ep = linkEndpoints(nodes, l);
             if (!ep) return null;
             const sel = selectedLinkId === l.id;
-            const stroke = sel ? "#FFB224" : l.up ? "#3E443A" : "#6E2B26";
+            const onPath = pathLinkIds.has(l.id);
+            const traffic = trafficByLink.get(l.id) || 0;
+            const trafficW = Math.min(6, 2 + traffic * 0.8);
+            const trafficColor = traffic === 0 ? "#3E443A" : traffic < 3 ? "#8FB6C0" : traffic < 6 ? "#FFB224" : "#E5584E";
+            const stroke = onPath ? "#FFB224" : sel ? "#FFB224" : canvasMode === "traffic" ? trafficColor : l.up ? "#3E443A" : "#6E2B26";
+            const width = onPath ? 3.5 : canvasMode === "traffic" ? trafficW : sel ? 3 : 2;
+            const dash = onPath ? undefined : !l.up ? "5 4" : undefined;
             return (
               <g key={l.id}>
                 <line
                   x1={ep.x1} y1={ep.y1} x2={ep.x2} y2={ep.y2}
                   stroke={stroke}
-                  strokeWidth={sel ? 3 : 2}
+                  strokeWidth={width}
+                  strokeDasharray={dash}
                   strokeLinecap="square"
                   className="link-line"
                   style={{ cursor: "pointer" }}
@@ -188,15 +245,25 @@ export default function TopologyCanvas() {
                   style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); selectLink(l.id); }} />
                 <rect className={`link-port ${l.aOper ? "up" : "down"}`} x={ep.x1 - 3.5} y={ep.y1 - 3.5} width={7} height={7} />
                 <rect className={`link-port ${l.bOper ? "up" : "down"}`} x={ep.x2 - 3.5} y={ep.y2 - 3.5} width={7} height={7} />
-                <text x={(ep.x1 + ep.x2) / 2} y={(ep.y1 + ep.y2) / 2 - 7} textAnchor="middle" className="link-label">
-                  {l.length} м
-                </text>
+                {canvasMode === "xray" ? (
+                  <text x={(ep.x1 + ep.x2) / 2} y={(ep.y1 + ep.y2) / 2 - 7} textAnchor="middle" className="link-label">
+                    {linkEndLabel(l.fromNode, l.fromPort)} ⇄ {linkEndLabel(l.toNode, l.toPort)}
+                  </text>
+                ) : canvasMode === "traffic" ? (
+                  <text x={(ep.x1 + ep.x2) / 2} y={(ep.y1 + ep.y2) / 2 - 7} textAnchor="middle" className="link-label">
+                    {traffic > 0 ? `${traffic} кадр/3с` : ""}
+                  </text>
+                ) : (
+                  <text x={(ep.x1 + ep.x2) / 2} y={(ep.y1 + ep.y2) / 2 - 7} textAnchor="middle" className="link-label">
+                    {l.length} м
+                  </text>
+                )}
               </g>
             );
           })}
 
-          {/* анимация пакетов */}
-          {anims.map((a) => {
+          {/* анимация пакетов (в режиме трафика — усиленная) */}
+          {(settings.anims ? anims : []).map((a) => {
             const l = links.find((x) => x.id === a.linkId);
             if (!l) return null;
             const ep = linkEndpoints(nodes, l);
@@ -241,7 +308,20 @@ export default function TopologyCanvas() {
                 </g>
                 <text x={NODE_W / 2} y={64} textAnchor="middle" className="node-label">{n.label || n.hostname}</text>
                 <text x={NODE_W / 2} y={77} textAnchor="middle" className="node-host">{n.hostname}{n.hasLease ? " · dhcp" : ""}</text>
-                {n.services && n.services.length > 0 && (
+                {canvasMode === "xray" ? (() => {
+                  const ipPort = n.ports.find((pt) => pt.ip);
+                  const vlanPorts = n.ports.filter((pt) => pt.mode === "trunk");
+                  const macCount = n.ports.reduce((s, pt) => s + (pt.counters?.rx || 0), 0);
+                  const badge = n.ospf ? `ospf·${n.ospf.neighbors}` : n.ipRouting ? "ip routing" : "";
+                  return (
+                    <>
+                      <text x={NODE_W / 2} y={87} textAnchor="middle" className="node-xray">
+                        {ipPort ? `${ipPort.ip}/${ipPort.prefix ?? 24}` : vlanPorts.length ? `trunk ${vlanPorts[0].allowedVlans?.length ? vlanPorts[0].allowedVlans.join(",") : "all"}` : `pkt ${macCount}`}
+                        {badge ? ` · ${badge}` : ""}
+                      </text>
+                    </>
+                  );
+                })() : n.services && n.services.length > 0 && (
                   <text x={NODE_W / 2} y={87} textAnchor="middle" className="node-svcs">
                     {n.services.join(" ")}
                   </text>
@@ -255,6 +335,12 @@ export default function TopologyCanvas() {
       </svg>
 
       <div className="canvas-hud">
+        <div className="hud-modes" role="tablist" aria-label="Режим канваса">
+          <button className={`hud-mode ${canvasMode === "logic" ? "active" : ""}`} onClick={() => setCanvasMode("logic")} title="Логика: устройства и соединения">Л</button>
+          <button className={`hud-mode ${canvasMode === "xray" ? "active" : ""}`} onClick={() => setCanvasMode("xray")} title="Рентген: VLAN, IP, OSPF-соседи">Р</button>
+          <button className={`hud-mode ${canvasMode === "routes" ? "active" : ""}`} onClick={() => setCanvasMode("routes")} title="Маршруты: путь L3 к адресу">М</button>
+          <button className={`hud-mode ${canvasMode === "traffic" ? "active" : ""}`} onClick={() => setCanvasMode("traffic")} title="Трафик: загрузка каналов">Т</button>
+        </div>
         <button className="hud-btn" onClick={fit} title="Вписать в экран">⤢</button>
         <span className="hud-clock" title="Виртуальное время симуляции">
           {linkMode ? "РЕЖИМ КАБЕЛЯ" : `T+${fmtClock(nowV)}`}
@@ -270,6 +356,32 @@ export default function TopologyCanvas() {
       {linkMode && (
         <div className="canvas-banner">
           Прокладка кабеля: кликните первое и второе устройство · Esc — отмена
+        </div>
+      )}
+      {canvasMode === "routes" && (
+        <div className="canvas-path-panel">
+          <div className="path-row">
+            <span className="path-from">{pathFrom ? nodes.find((n) => n.id === pathFrom)?.hostname || "выбрано" : (nodes.find((n) => n.id === selectedNodeId)?.hostname || "клик по устройству")}</span>
+            <span className="path-arrow">→</span>
+            <input
+              className="input small path-input"
+              placeholder="IP назначения, напр. 192.168.30.10"
+              value={pathInput}
+              onChange={(e) => setPathInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { buildPath(pathInput); } }}
+            />
+            <button className="btn small primary" disabled={pathRunning} onClick={() => buildPath(pathInput)}>Путь</button>
+            {pathResult && <button className="btn small ghost" onClick={clearPath}>✕</button>}
+          </div>
+          {pathResult && (
+            <div className={`path-result ${pathResult.complete ? "ok" : "err"}`}>
+              {pathResult.complete
+                ? pathResult.hops.map((h, i) => (
+                    <span key={i} className="path-hop">{i > 0 ? " → " : ""}{h.hostname}{h.iface ? <small> ·{h.iface}</small> : null}</span>
+                  ))
+                : `Путь не найден: ${pathResult.reason}`}
+            </div>
+          )}
         </div>
       )}
       <div className="canvas-hint">
