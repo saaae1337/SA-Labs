@@ -40,6 +40,15 @@ export interface DeviceCtx {
   log(severity: "info" | "warning" | "error" | "success", text: string, node?: string): void;
   consoleOut(nodeId: string, text: string, nl?: boolean): void;
   onTopologyChange(): void;
+  /** удалённые CLI-сессии (ssh/telnet): выполнить команду на другом устройстве */
+  deviceExec(nodeId: string, line: string): string[] | null;
+  devicePrompt(nodeId: string): string | null;
+  deviceMode(nodeId: string): string | null;
+  deviceHostname(nodeId: string): string | null;
+  deviceIsServer(nodeId: string): boolean;
+  deviceServiceRunning(nodeId: string, unit: string): boolean | null;
+  /** проверка достижимости L3 до устройства с адресом dstIp (для ssh/telnet) */
+  deviceProbe(fromNode: string, dstIp: string): { ok: boolean; reason?: "no-route" | "no-device" | "down"; deviceId?: string };
 }
 
 function ipNum(ip: string): number {

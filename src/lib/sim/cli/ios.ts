@@ -1,6 +1,7 @@
 /* SA Labs — Cisco IOS CLI: дерево команд, префиксное сопоставление (IOS-стиль),
-   Tab-автодополнение, контекстная справка «?», ошибки вида % Invalid input. */
-import { deepClone, isValidIp, isValidMask } from "../core";
+   Tab-автодополнение, контекстная справка «?», ошибки вида % Invalid input.
+   v1: + DHCP-пулы, ACL, NAT/PAT, traceroute. */
+import { deepClone, isValidIp, isValidMask, AclRule } from "../core";
 import { Port } from "../devices/base";
 
 export interface IosDev {
@@ -8,13 +9,16 @@ export interface IosDev {
   type: string;
   cfg: any;
   startupCfg: any;
-  cli: { mode: string; ifSel?: string; vlanSel?: number; history: string[] };
+  cli: { mode: string; ifSel?: string; vlanSel?: number; poolSel?: string; history: string[] };
   ctx: any;
   ports: Map<string, Port>;
   arp: Map<string, { mac: string; port: string; expires: number }>;
   bridgePriority?: number;
   macTable?: Map<string, any>;
   routes?: any[];
+  acls?: Map<number, AclRule[]>;
+  natTable?: Map<string, any>;
+  dhcpLeases?: Map<string, { ip: string; mac: string; hostname?: string; expires: number }>;
   setAdminUp(name: string, up: boolean): void;
   pingStart(dst: string, count: number, out: (s: string) => void, interval?: number, onDone?: () => void): boolean;
   pingStop(): void;
@@ -22,6 +26,10 @@ export interface IosDev {
   flushMacPort?(port: string): void;
   recalcOper(): void;
   applyStartup(): void;
+  traceStart?(dst: string, out: (s: string) => void): void;
+  syncNatAcl?(): void;
+  startDhcpClient?(ifName: string): void;
+  stopDhcpClient?(ifName: string): void;
 }
 
 export interface CmdDef {
@@ -81,6 +89,7 @@ function flattenPattern(toks: PatternTok[]): PatternTok[] {
   return out;
 }
 
+const ACL_NUM_HELP = "<1-199>";
 const SLOT_HELP: Record<string, string> = {
   ip: "A.B.C.D",
   mask: "A.B.C.D",
@@ -95,6 +104,8 @@ const SLOT_HELP: Record<string, string> = {
   text: "<текст>",
   rest: "…",
   dist: "<1-255>",
+  num: ACL_NUM_HELP,
+  port: "<0-65535>",
 };
 
 function validateSlot(slot: string, tok: string): boolean {
@@ -103,6 +114,8 @@ function validateSlot(slot: string, tok: string): boolean {
     case "mask": return isValidMask(tok);
     case "vlan": return /^\d+$/.test(tok) && +tok >= 1 && +tok <= 4094;
     case "dist": return /^\d+$/.test(tok) && +tok >= 1 && +tok <= 255;
+    case "num": return /^\d+$/.test(tok) && +tok >= 1 && +tok <= 199;
+    case "port": return /^\d+$/.test(tok) && +tok >= 0 && +tok <= 65535;
     case "list": return tok === "all" || tok.split(",").every((p) => /^\d+$/.test(p.trim()) && +p >= 1 && +p <= 4094);
     case "if": case "sif": return !!normalizeIfName(tok);
     case "rest": case "text": case "word": return tok.length > 0;
@@ -197,10 +210,12 @@ const CMD: CmdDef[] = [
   /* ---- user exec ---- */
   { words: "enable", modes: ["user"], help: "Войти в привилегированный режим", exec: (d) => { d.cli.mode = "priv"; return []; } },
   { words: "ping <dst>", modes: ["user", "priv"], help: "Отправить ICMP-запросы", exec: execPing },
+  { words: "traceroute <dst>", modes: ["user", "priv"], kinds: ["router"], help: "Трассировка пути по TTL", exec: execTraceroute },
   { words: "exit", modes: ["user"], help: "Завершить сессию", exec: () => ["exit"] },
 
   /* ---- privileged exec ---- */
   { words: "disable", modes: ["priv"], help: "Выйти в user exec", exec: (d) => { d.cli.mode = "user"; return []; } },
+  { words: "exit", modes: ["priv"], help: "Выйти в user exec (в telnet-сессии — разрыв соединения)", exec: (d) => { d.cli.mode = "user"; return []; } },
   { words: "configure terminal", modes: ["priv"], help: "Режим глобальной конфигурации", exec: (d) => { d.cli.mode = "conf"; return []; } },
   { words: "copy running-config startup-config", modes: ["priv"], help: "Сохранить конфигурацию в NVRAM", exec: execSave },
   { words: "write memory", modes: ["priv"], help: "Сохранить конфигурацию (синоним copy run start)", exec: execSave },
@@ -229,10 +244,17 @@ const CMD: CmdDef[] = [
   { words: "show mac address-table", modes: ["priv", "user"], kinds: ["switch-l2"], help: "Таблица MAC-адресов", exec: execShowMac },
   { words: "show vlan brief", modes: ["priv", "user"], kinds: ["switch-l2"], help: "Список VLAN", exec: execShowVlan },
   { words: "show spanning-tree", modes: ["priv", "user"], kinds: ["switch-l2"], help: "Состояние STP", exec: execShowStp },
+  { words: "show access-lists", modes: ["priv", "user"], kinds: ["router"], help: "Списки ACL", exec: execShowAcls },
+  { words: "show ip nat translations", modes: ["priv", "user"], kinds: ["router"], help: "Таблица трансляций NAT", exec: execShowNat },
+  { words: "show ip nat statistics", modes: ["priv", "user"], kinds: ["router"], help: "Статистика NAT", exec: execShowNatStat },
+  { words: "show ip dhcp binding", modes: ["priv", "user"], kinds: ["router"], help: "Аренды DHCP-сервера", exec: execShowDhcpBinding },
+  { words: "show ip dhcp pool", modes: ["priv", "user"], kinds: ["router"], help: "Пулы DHCP-сервера", exec: execShowDhcpPool },
   { words: "show version", modes: ["priv", "user"], help: "Версия IOS", exec: execShowVersion },
   { words: "show clock", modes: ["priv", "user"], help: "Виртуальное время симуляции", exec: (d) => [fmtClockOf(d)] },
   { words: "clear mac address-table", modes: ["priv"], kinds: ["switch-l2"], help: "Очистить MAC-таблицу", exec: (d) => { d.macTable?.clear(); return []; } },
   { words: "clear arp", modes: ["priv"], kinds: ["router"], help: "Очистить ARP-таблицу", exec: (d) => { d.arp.clear(); return []; } },
+  { words: "clear ip nat translation *", modes: ["priv"], kinds: ["router"], help: "Очистить таблицу NAT", exec: (d) => { d.natTable?.clear(); return ["Таблица трансляций NAT очищена"]; } },
+  { words: "clear ip dhcp binding *", modes: ["priv"], kinds: ["router"], help: "Очистить аренды DHCP", exec: (d) => { d.dhcpLeases?.clear(); return ["Аренды DHCP удалены"]; } },
 
   /* ---- global config ---- */
   { words: "hostname <word>", modes: ["conf"], help: "Имя устройства", exec: (d, a) => { d.cfg.hostname = a.word; return []; } },
@@ -263,6 +285,63 @@ const CMD: CmdDef[] = [
       d.cfg.vlans = (d.cfg.vlans || []).filter((v: any) => v.id !== id);
       for (const p of d.ports.values()) if (p.mode === "access" && p.vlan === id) p.vlan = 1;
       for (const ic of d.cfg.interfaces || []) if (ic.vlan === id) ic.vlan = 1;
+      return [];
+    } },
+
+  /* ---- global config: NAT ---- */
+  { words: "ip nat inside source static <ip> <ip>", modes: ["conf"], kinds: ["router"], help: "Статическая трансляция NAT", exec: execNatStatic },
+  { words: "ip nat inside source list <num> interface <if> overload", modes: ["conf"], kinds: ["router"], help: "PAT: перегрузка по ACL к интерфейсу", exec: execNatOverload },
+  { words: "no ip nat inside source static <ip> <ip>", modes: ["conf"], kinds: ["router"], help: "Удалить статическую трансляцию", exec: execNoNatStatic },
+  { words: "no ip nat inside source list <num>", modes: ["conf"], kinds: ["router"], help: "Удалить PAT-правило", exec: execNoNatOverload },
+
+  /* ---- global config: ACL ---- */
+  { words: "access-list <num> <act> <rest>", modes: ["conf"], kinds: ["router"], help: "Строка ACL (standard/extended)", exec: execAclLine },
+  { words: "no access-list <num>", modes: ["conf"], kinds: ["router"], help: "Удалить весь ACL с номером", exec: execNoAcl },
+
+  /* ---- global config: DHCP-пулы ---- */
+  { words: "ip dhcp pool <word>", modes: ["conf"], kinds: ["router"], help: "Создать/править пул DHCP", exec: (d, a) => {
+      d.cfg.dhcpPools = d.cfg.dhcpPools || [];
+      let pool = d.cfg.dhcpPools.find((x: any) => x.id === a.word);
+      if (!pool) { pool = { id: a.word, network: "", mask: "255.255.255.0" }; d.cfg.dhcpPools.push(pool); }
+      d.cli.poolSel = a.word;
+      d.cli.mode = "dhcp";
+      return [];
+    } },
+  { words: "no ip dhcp pool <word>", modes: ["conf"], kinds: ["router"], help: "Удалить пул DHCP", exec: (d, a) => {
+      d.cfg.dhcpPools = (d.cfg.dhcpPools || []).filter((x: any) => x.id !== a.word);
+      return [];
+    } },
+
+  /* ---- config-dhcp ---- */
+  { words: "network <ip> <mask>", modes: ["dhcp"], kinds: ["router"], help: "Сеть пула DHCP", exec: (d, a) => {
+      const pool = dhcpPool(d);
+      if (!pool) return ["% No pool selected"];
+      pool.network = a.ip; pool.mask = a.mask;
+      return [];
+    } },
+  { words: "default-router <ip>", modes: ["dhcp"], kinds: ["router"], help: "Шлюз для клиентов", exec: (d, a) => {
+      const pool = dhcpPool(d);
+      if (!pool) return ["% No pool selected"];
+      pool.defaultRouter = a.ip;
+      return [];
+    } },
+  { words: "dns-server <ip>", modes: ["dhcp"], kinds: ["router"], help: "DNS-сервер для клиентов", exec: (d, a) => {
+      const pool = dhcpPool(d);
+      if (!pool) return ["% No pool selected"];
+      pool.dnsServer = a.ip;
+      return [];
+    } },
+  { words: "range <ip> <ip>", modes: ["dhcp"], kinds: ["router"], help: "Диапазон выдаваемых адресов", exec: (d, a) => {
+      const pool = dhcpPool(d);
+      if (!pool) return ["% No pool selected"];
+      const first = Object.values(a)[0], second = Object.values(a)[1];
+      pool.start = first; pool.end = second;
+      return [];
+    } },
+  { words: "lease <dist>", modes: ["dhcp"], kinds: ["router"], help: "Срок аренды, минут", exec: (d, a) => {
+      const pool = dhcpPool(d);
+      if (!pool) return ["% No pool selected"];
+      pool.leaseMin = +Object.values(a)[0];
       return [];
     } },
 
@@ -301,6 +380,45 @@ const CMD: CmdDef[] = [
       (p as any).prefix = undefined;
       upsertIfaceCfg(d, p.name, { ip: undefined, prefix: undefined });
       d.recomputeConnected?.();
+      return [];
+    } },
+  { words: "ip address dhcp", modes: ["if"], kinds: ["router"], help: "Получить адрес по DHCP", exec: (d) => {
+      const name = d.cli.ifSel!;
+      upsertIfaceCfg(d, name, { ip: undefined, prefix: undefined, dhcp: true });
+      if (d.startDhcpClient) d.startDhcpClient(name);
+      return [];
+    } },
+  { words: "no ip address dhcp", modes: ["if"], kinds: ["router"], help: "Отключить DHCP-клиент", exec: (d) => {
+      const name = d.cli.ifSel!;
+      upsertIfaceCfg(d, name, { dhcp: undefined });
+      if (d.stopDhcpClient) d.stopDhcpClient(name);
+      return [];
+    } },
+  { words: "ip nat inside|outside", modes: ["if"], kinds: ["router"], help: "Роль интерфейса в NAT", exec: (d, a) => {
+      const role = Object.values(a).find((v) => v === "inside" || v === "outside") as string;
+      const ic = ifaceCfg(d, d.cli.ifSel!);
+      ic.nat = role === "outside" ? "outside" : "inside";
+      return [`% Интерфейс ${fullIfName(d.cli.ifSel!)} помечен как NAT ${ic.nat}`];
+    } },
+  { words: "no ip nat inside|outside", modes: ["if"], kinds: ["router"], help: "Убрать роль NAT", exec: (d) => {
+      const ic = ifaceCfg(d, d.cli.ifSel!);
+      ic.nat = undefined;
+      delete ic.nat;
+      return [];
+    } },
+  { words: "ip access-group <num> in|out", modes: ["if"], kinds: ["router"], help: "Применить ACL к интерфейсу", exec: (d, a) => {
+      const num = +a.num;
+      const dir = Object.values(a).find((v) => v === "in" || v === "out") as string;
+      const ic = ifaceCfg(d, d.cli.ifSel!);
+      if (dir === "in") ic.aclIn = num; else ic.aclOut = num;
+      d.syncNatAcl?.();
+      return [];
+    } },
+  { words: "no ip access-group <num> in|out", modes: ["if"], kinds: ["router"], help: "Убрать ACL с интерфейса", exec: (d, a) => {
+      const dir = Object.values(a).find((v) => v === "in" || v === "out") as string;
+      const ic = ifaceCfg(d, d.cli.ifSel!);
+      if (dir === "in") { ic.aclIn = undefined; delete ic.aclIn; } else { ic.aclOut = undefined; delete ic.aclOut; }
+      d.syncNatAcl?.();
       return [];
     } },
 
@@ -356,18 +474,19 @@ const CMD: CmdDef[] = [
     } },
 
   /* ---- выход ---- */
-  { words: "exit", modes: ["conf", "if", "vlan"], help: "Выйти из режима", exec: (d) => {
-      if (d.cli.mode === "if" || d.cli.mode === "vlan") d.cli.mode = "conf";
+  { words: "exit", modes: ["conf", "if", "vlan", "dhcp"], help: "Выйти из режима", exec: (d) => {
+      if (d.cli.mode === "if" || d.cli.mode === "vlan" || d.cli.mode === "dhcp") d.cli.mode = "conf";
       else if (d.cli.mode === "conf") d.cli.mode = "priv";
       if (d.cli.mode !== "if") d.cli.ifSel = undefined;
       if (d.cli.mode !== "vlan") d.cli.vlanSel = undefined;
+      if (d.cli.mode !== "dhcp") d.cli.poolSel = undefined;
       return [];
     } },
-  { words: "end", modes: ["conf", "if", "vlan"], help: "Вернуться в privileged exec", exec: (d) => {
-      d.cli.mode = "priv"; d.cli.ifSel = undefined; d.cli.vlanSel = undefined;
+  { words: "end", modes: ["conf", "if", "vlan", "dhcp"], help: "Вернуться в privileged exec", exec: (d) => {
+      d.cli.mode = "priv"; d.cli.ifSel = undefined; d.cli.vlanSel = undefined; d.cli.poolSel = undefined;
       return [];
     } },
-  { words: "do <rest>", modes: ["conf", "if", "vlan"], help: "Выполнить exec-команду из режима конфигурации", exec: (d, _a, raw) => {
+  { words: "do <rest>", modes: ["conf", "if", "vlan", "dhcp"], help: "Выполнить exec-команду из режима конфигурации", exec: (d, _a, raw) => {
       return handleIosLine(d, raw.replace(/^\s*do\s+/i, ""), "priv");
     } },
 ];
@@ -442,6 +561,220 @@ function execNoIpRoute(d: IosDev, a: Record<string, string>): string[] {
   return [];
 }
 
+/* ================= NAT / ACL / DHCP / traceroute ================= */
+
+function dhcpPool(d: IosDev): any | null {
+  return (d.cfg.dhcpPools || []).find((x: any) => x.id === d.cli.poolSel) || null;
+}
+
+function ifaceCfg(d: IosDev, name: string): any {
+  d.cfg.interfaces = d.cfg.interfaces || [];
+  let ic = d.cfg.interfaces.find((x: any) => x.name === name);
+  if (!ic) { ic = { name }; d.cfg.interfaces.push(ic); }
+  return ic;
+}
+
+function execNatStatic(d: IosDev, a: Record<string, string>): string[] {
+  const vals = Object.values(a);
+  const local = vals[0], global = vals[1];
+  d.cfg.natStatic = d.cfg.natStatic || [];
+  if (d.cfg.natStatic.some((x: any) => x.local === local)) return ["% трансляция для этого локального адреса уже есть"];
+  d.cfg.natStatic.push({ local, global });
+  d.syncNatAcl?.();
+  return [];
+}
+
+function execNoNatStatic(d: IosDev, a: Record<string, string>): string[] {
+  const vals = Object.values(a);
+  const local = vals[0], global = vals[1];
+  const before = (d.cfg.natStatic || []).length;
+  d.cfg.natStatic = (d.cfg.natStatic || []).filter((x: any) => !(x.local === local && (!global || x.global === global)));
+  if ((d.cfg.natStatic || []).length === before) return ["% No matching translation"];
+  d.syncNatAcl?.();
+  return [];
+}
+
+function execNatOverload(d: IosDev, a: Record<string, string>): string[] {
+  const vals = Object.values(a);
+  const num = +vals[0];
+  const ifCanon = normalizeIfName(vals[1] || "");
+  if (!ifCanon) return ["% Invalid interface"];
+  d.cfg.natOverload = { acl: num, outsideIf: ifCanon };
+  d.syncNatAcl?.();
+  return [];
+}
+
+function execNoNatOverload(d: IosDev, a: Record<string, string>): string[] {
+  const num = +Object.values(a)[0];
+  if (!d.cfg.natOverload || d.cfg.natOverload.acl !== num) return ["% No matching NAT configuration"];
+  d.cfg.natOverload = undefined;
+  delete d.cfg.natOverload;
+  d.syncNatAcl?.();
+  return [];
+}
+
+/** разбор адрес-спецификации ACL: any | host X | X <wildcard> */
+function parseAddrSpec(tokens: string[], i: number): { addr: string; wc: string; next: number } | null {
+  const t = tokens[i]?.toLowerCase();
+  if (t === "any") return { addr: "0.0.0.0", wc: "255.255.255.255", next: i + 1 };
+  if (t === "host" && tokens[i + 1] && isValidIp(tokens[i + 1])) return { addr: tokens[i + 1], wc: "0.0.0.0", next: i + 2 };
+  if (t && isValidIp(t)) {
+    // второй токен — wildcard-маска ACL (например 0.0.0.255), это любой валидный IP
+    if (tokens[i + 1] && isValidIp(tokens[i + 1])) return { addr: t, wc: tokens[i + 1], next: i + 2 };
+    return { addr: t, wc: "0.0.0.0", next: i + 1 }; // host без ключевого слова
+  }
+  return null;
+}
+
+function execAclLine(d: IosDev, _a: Record<string, string>, raw: string): string[] {
+  const tokens = raw.trim().split(/\s+/);
+  // tokens: ["access-list"(или сокращение), <num>, <act>, ...спецификации]
+  const num = parseInt(tokens[1], 10);
+  if (!(num >= 1 && num <= 199)) return ["% ACL number must be 1-199"];
+  const act = tokens[2]?.toLowerCase();
+  if (act !== "permit" && act !== "deny") return ["% Invalid action: ожидалось permit или deny"];
+  const specs = tokens.slice(3);
+  const standard = num < 100;
+  let proto: "ip" | "icmp" | "tcp" | "udp" = "ip";
+  let i = 0;
+  if (!standard) {
+    const p = specs[0]?.toLowerCase();
+    if (p === "ip" || p === "icmp" || p === "tcp" || p === "udp") { proto = p; i = 1; }
+    else return ["% Ожидался протокол: ip | icmp | tcp | udp"];
+  }
+  const src = parseAddrSpec(specs, i);
+  if (!src) return ["% Invalid source address specification (any | host A.B.C.D | A.B.C.D <wildcard>)"];
+  let dst = { addr: "0.0.0.0", wc: "255.255.255.255", next: src.next };
+  let eqPort: number | undefined;
+  let ack = false;
+  if (!standard) {
+    const dspec = parseAddrSpec(specs, src.next);
+    if (!dspec) return ["% Invalid destination address specification (any | host A.B.C.D | A.B.C.D <wildcard>)"];
+    dst = dspec;
+    let j = dspec.next;
+    while (j < specs.length) {
+      const t = specs[j].toLowerCase();
+      if (t === "eq" && specs[j + 1] && /^\d+$/.test(specs[j + 1])) { eqPort = +specs[j + 1]; j += 2; continue; }
+      if (t === "ack") { ack = true; j += 1; continue; }
+      return [`% Invalid input: "${specs[j]}" — ожидалось eq <порт> или ack`];
+    }
+  }
+  const rule: AclRule = { action: act, proto, src: src.addr, srcWc: src.wc, dst: dst.addr, dstWc: dst.wc, eqPort, ack };
+  d.cfg.acls = d.cfg.acls || {};
+  d.cfg.acls[String(num)] = d.cfg.acls[String(num)] || [];
+  d.cfg.acls[String(num)].push(rule);
+  d.syncNatAcl?.();
+  return [];
+}
+
+function execNoAcl(d: IosDev, a: Record<string, string>): string[] {
+  const num = +Object.values(a)[0];
+  if (!d.cfg.acls || !d.cfg.acls[String(num)]) return ["% No matching access-list"];
+  delete d.cfg.acls[String(num)];
+  d.syncNatAcl?.();
+  return [];
+}
+
+function execTraceroute(d: IosDev, a: Record<string, string>): string[] {
+  if (!d.traceStart) return ["% traceroute недоступен на этом устройстве"];
+  d.traceStart(a.dst, (s) => d.ctx.consoleOut(d.id, s, true));
+  return [];
+}
+
+function aclRuleStr(num: number, r: AclRule): string {
+  const spec = (addr: string, wc: string) => wc === "255.255.255.255" ? "any" : wc === "0.0.0.0" ? `host ${addr}` : `${addr} ${wc}`;
+  const extended = num >= 100;
+  const proto = r.proto !== "ip" || extended ? r.proto + " " : "";
+  const dstPart = extended || r.proto !== "ip" ? ` ${spec(r.dst, r.dstWc)}` : "";
+  const portPart = r.eqPort != null ? ` eq ${r.eqPort}` : "";
+  const ackPart = r.ack ? " ack" : "";
+  return ` access-list ${num} ${r.action} ${proto}${spec(r.src, r.srcWc)}${dstPart}${portPart}${ackPart}`;
+}
+
+function execShowAcls(d: IosDev): string[] {
+  const out: string[] = [];
+  const acls = d.cfg.acls || {};
+  const nums = Object.keys(acls).map(Number).sort((x, y) => x - y);
+  if (!nums.length) return ["(списки ACL не настроены)"];
+  for (const num of nums) {
+    out.push(`Extended IP access list ${num}`);
+    for (const r of acls[String(num)]) out.push(aclRuleStr(num, r));
+    // применён ли
+    const applied: string[] = [];
+    for (const ic of d.cfg.interfaces || []) {
+      if (ic.aclIn === num) applied.push(`${fullIfName(ic.name)} in`);
+      if (ic.aclOut === num) applied.push(`${fullIfName(ic.name)} out`);
+    }
+    if (applied.length) out.push(`  применён: ${applied.join(", ")}`);
+  }
+  return out;
+}
+
+function execShowNat(d: IosDev): string[] {
+  const out: string[] = [];
+  out.push("Pro  Inside global      Inside local       Outside local      Outside global");
+  const table = d.natTable || new Map();
+  const entries = [...table.values()].sort((x, y) => x.insideIp.localeCompare(y.insideIp, undefined, { numeric: true }));
+  if (!entries.length) {
+    out.push("(трансляций нет — трафик inside→outside создаст записи автоматически)");
+    return out;
+  }
+  for (const e of entries) {
+    const pro = e.proto === "icmp" ? "icmp" : e.proto;
+    out.push(`${pro.padEnd(4)} ${`${e.outsideIp}:${e.outsidePort}`.padEnd(18)} ${`${e.insideIp}:${e.insidePort}`.padEnd(18)} ${`${e.dstIp}:${e.dstPort}`.padEnd(18)} ${`${e.dstIp}:${e.dstPort}`}`);
+  }
+  return out;
+}
+
+function execShowNatStat(d: IosDev): string[] {
+  const out: string[] = [];
+  const insideIf = (d.cfg.interfaces || []).filter((ic: any) => ic.nat === "inside").map((ic: any) => fullIfName(ic.name));
+  const outsideIf = (d.cfg.interfaces || []).filter((ic: any) => ic.nat === "outside").map((ic: any) => fullIfName(ic.name));
+  out.push(`${d.cfg.hostname}#show ip nat statistics`);
+  out.push(`Total active translations: ${(d.natTable || new Map()).size} (0 static, ${(d.natTable || new Map()).size} dynamic)`);
+  out.push(`Outside interfaces: ${outsideIf.length ? outsideIf.join(", ") : "—"}`);
+  out.push(`Inside interfaces: ${insideIf.length ? insideIf.join(", ") : "—"}`);
+  const st = d.cfg.natStatic || [];
+  out.push(`Static translations: ${st.length ? st.map((s: any) => `${s.local}→${s.global}`).join(", ") : "—"}`);
+  const ov = d.cfg.natOverload;
+  out.push(`PAT (overload): ${ov ? `ACL ${ov.acl} → ${fullIfName(ov.outsideIf)}` : "—"}`);
+  out.push(`Hits: ${0}  Misses: ${0}`);
+  return out;
+}
+
+function execShowDhcpBinding(d: IosDev): string[] {
+  const out: string[] = [];
+  out.push("IP address       Client MAC          Lease expiration     Type");
+  const now = d.ctx.now();
+  const leases = [...(d.dhcpLeases || new Map()).values()].filter((l) => l.expires > now);
+  if (!leases.length) {
+    out.push("(аренд нет — клиенты получат адреса при ip address dhcp / dhclient)");
+    return out;
+  }
+  for (const l of leases) {
+    out.push(`${l.ip.padEnd(16)} ${l.mac.padEnd(19)} ${Math.round((l.expires - now) / 60000) + " мин".padEnd(8)}      automatic`);
+  }
+  return out;
+}
+
+function execShowDhcpPool(d: IosDev): string[] {
+  const out: string[] = [];
+  const pools = d.cfg.dhcpPools || [];
+  if (!pools.length) return ["(пулы DHCP не настроены: ip dhcp pool <имя>)"];
+  for (const p of pools) {
+    out.push(`Pool ${p.id} :`);
+    out.push(`  network        ${p.network || "—"} ${p.mask || ""}`);
+    out.push(`  default-router ${p.defaultRouter || "—"}`);
+    out.push(`  dns-server     ${p.dnsServer || "—"}`);
+    out.push(`  range          ${p.start || "(по умолчанию +100)"} — ${p.end || "(до +254)"}`);
+    out.push(`  lease          ${p.leaseMin ?? 60} мин`);
+    const active = [...(d.dhcpLeases || new Map()).values()].filter((l) => l.expires > d.ctx.now()).length;
+    out.push(`  активных аренд: ${active}`);
+    out.push("");
+  }
+  return out;
+}
+
 /* ================= вывод show ================= */
 
 function execShowRun(d: IosDev): string[] {
@@ -487,9 +820,37 @@ function execShowRun(d: IosDev): string[] {
     out.push("!");
   }
   if (d.type === "router") {
+    for (const p of [...d.ports.values()]) {
+      const ic = (d.cfg.interfaces || []).find((x: any) => x.name === p.name);
+      if (ic?.nat) {
+        out.push(`interface ${fullIfName(p.name)}`);
+        out.push(` ip nat ${ic.nat}`);
+        out.push("!");
+      }
+    }
     for (const r of d.routes || []) {
       if (r.type !== "S") continue;
       out.push(`ip route ${r.net} ${maskOfPrefix(r.prefix)} ${r.nextHop}`);
+    }
+    for (const [num, rules] of Object.entries(d.cfg.acls || {})) {
+      for (const r of rules as AclRule[]) out.push(aclRuleStr(+num, r).trim());
+      for (const ic of d.cfg.interfaces || []) {
+        if (ic.aclIn === +num) out.push(`interface ${fullIfName(ic.name)}\n ip access-group ${num} in`);
+        if (ic.aclOut === +num) out.push(`interface ${fullIfName(ic.name)}\n ip access-group ${num} out`);
+      }
+    }
+    const st = d.cfg.natStatic || [];
+    for (const s of st) out.push(`ip nat inside source static ${s.local} ${s.global}`);
+    const ov = d.cfg.natOverload;
+    if (ov) out.push(`ip nat inside source list ${ov.acl} interface ${fullIfName(ov.outsideIf)} overload`);
+    for (const pool of d.cfg.dhcpPools || []) {
+      out.push(`ip dhcp pool ${pool.id}`);
+      if (pool.network) out.push(` network ${pool.network} ${pool.mask}`);
+      if (pool.defaultRouter) out.push(` default-router ${pool.defaultRouter}`);
+      if (pool.dnsServer) out.push(` dns-server ${pool.dnsServer}`);
+      if (pool.start && pool.end) out.push(` range ${pool.start} ${pool.end}`);
+      if (pool.leaseMin) out.push(` lease ${pool.leaseMin}`);
+      out.push("!");
     }
     out.push("!");
   }
@@ -650,7 +1011,7 @@ export function handleIosLine(d: IosDev, line: string, modeOverride?: string): s
   const mode = modeOverride || d.cli.mode;
   if (!trimmed) return [];
 
-  if (/^do\s+/i.test(trimmed) && ["conf", "if", "vlan"].includes(mode)) {
+  if (/^do\s+/i.test(trimmed) && ["conf", "if", "vlan", "dhcp"].includes(mode)) {
     return handleIosLine(d, trimmed.replace(/^do\s+/i, ""), "priv");
   }
 
@@ -802,6 +1163,7 @@ export function iosHelp(d: IosDev, line: string): string[] {
         .replace(/<if>/g, "GiX/Y").replace(/<sif>/g, "GiX/Y")
         .replace(/<vlan>/g, "<1-4094>").replace(/<list>/g, "<список>")
         .replace(/<dist>/g, "<1-255>").replace(/<word>/g, "<слово>")
+        .replace(/<num>/g, "<1-199>").replace(/<port>/g, "<0-65535>")
         .replace(/<rest>/g, "<текст>").replace(/<text>/g, "<текст>");
       const key = shown + "|" + c.help;
       if (!seen.has(key)) { seen.add(key); lines.push(`${shown.padEnd(48)} ${c.help}`); }

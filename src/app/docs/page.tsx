@@ -3,240 +3,260 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Документация — SA Labs",
-  description: "Руководство пользователя SA Labs: быстрый старт, CLI-справочник Cisco IOS и Linux, формат лабораторий, горячие клавиши.",
+  description:
+    "Руководство пользователя SA Labs: быстрый старт, CLI-справочник Cisco IOS и Linux, службы, DHCP/DNS/NAT/ACL, миссии и экзамены, формат лабораторий, горячие клавиши.",
 };
 
 export default function Docs() {
   return (
+    <div className="docs-shell">
     <div className="docs">
-      <Link href="/" style={{ fontSize: 13 }}>← На главную</Link>
+      <Link href="/" className="back">← на главную</Link>
       <h1>Документация SA Labs</h1>
-      <p className="muted">Веб-симулятор сетей · MVP v0.1 · формат лаборатории JSON v1.0</p>
+      <p className="doc-meta">СИМУЛЯТОР СЕТЕЙ · РЕВИЗИЯ 2.0 · ФОРМАТ ЛАБОРАТОРИИ JSON v1.1</p>
 
       <div className="toc">
-        <a href="#start">1. Быстрый старт</a>
-        <a href="#devices">2. Каталог устройств</a>
-        <a href="#cli-ios">3. CLI Cisco IOS (роутер и коммутатор)</a>
-        <a href="#cli-linux">4. CLI Linux (ПК и сервер)</a>
-        <a href="#editor">5. Редактор топологии</a>
-        <a href="#inspector">6. Инспектор и диагностика</a>
-        <a href="#missions">7. Миссии и автопроверка</a>
-        <a href="#format">8. Формат лаборатории (JSON)</a>
-        <a href="#hotkeys">9. Горячие клавиши</a>
-        <a href="#how">10. Как это работает (DES)</a>
+        <a href="#start"><span className="toc-no">1</span>Быстрый старт</a>
+        <a href="#devices"><span className="toc-no">2</span>Каталог устройств</a>
+        <a href="#cli-ios"><span className="toc-no">3</span>CLI Cisco IOS</a>
+        <a href="#cli-linux"><span className="toc-no">4</span>CLI Linux (ПК и сервер)</a>
+        <a href="#services"><span className="toc-no">5</span>Службы сервера</a>
+        <a href="#dhcp"><span className="toc-no">6</span>DHCP: клиент и сервер</a>
+        <a href="#dns"><span className="toc-no">7</span>DNS: имена в сети</a>
+        <a href="#nat"><span className="toc-no">8</span>NAT и PAT</a>
+        <a href="#acl"><span className="toc-no">9</span>ACL: списки доступа</a>
+        <a href="#diagnostics"><span className="toc-no">10</span>Диагностика</a>
+        <a href="#missions"><span className="toc-no">11</span>Миссии и экзамены</a>
+        <a href="#editor"><span className="toc-no">12</span>Редактор топологии</a>
+        <a href="#format"><span className="toc-no">13</span>Формат лаборатории</a>
+        <a href="#hotkeys"><span className="toc-no">14</span>Горячие клавиши</a>
+        <a href="#how"><span className="toc-no">15</span>Как это работает (DES)</a>
       </div>
 
-      <h2 id="start">1. Быстрый старт</h2>
+      <h2 id="start"><span className="no">1</span>Быстрый старт</h2>
       <ol>
-        <li>Откройте <Link href="/app">симулятор</Link> — загрузится демо-лаборатория «Домашняя сеть».</li>
-        <li>Нажмите <b>▶ Пуск</b> на верхней панели — виртуальное время пойдёт (по умолчанию скорость 5x).</li>
-        <li>Кликните по устройству → <b>Терминал</b> (или двойной клик по устройству).</li>
-        <li>В терминале ПК назначьте адрес: <code>ip addr add 192.168.1.10/24 dev eth0</code>, затем маршрут: <code>ip route add default via 192.168.1.1</code>.</li>
-        <li>Проверьте связность: <code>ping -c 4 8.8.8.8</code>. Пакеты и ARP-обмен видно на канвасе и во вкладке «Пакеты».</li>
-        <li>Нажмите <b>Проверить</b> на вкладке «Миссии» — движок прогонит ping-проверки и покажет отчёт.</li>
+        <li>Откройте <Link href="/app">симулятор</Link> — загрузится последняя лаборатория.</li>
+        <li>Выберите лабораторию в левой панели (шесть демо-лабораторий с миссиями).</li>
+        <li>Дважды кликните по устройству — откроется терминал внизу.</li>
+        <li>Настройте сеть через CLI, наблюдайте пакеты во вкладке «Пакеты».</li>
+        <li>Нажмите «Проверить миссии» — автогрейдер прогонит ping/DNS/HTTP-проверки в виртуальном времени.</li>
       </ol>
+      <div className="note"><b>Совет.</b> <span className="kbd">Ctrl+K</span> — командная палитра: устройства, добавление узлов, лаборатории и диагностика без мыши.</div>
+
+      <h2 id="devices"><span className="no">2</span>Каталог устройств</h2>
+      <table>
+        <thead><tr><th>Устройство</th><th>CLI</th><th>Ключевые функции</th></tr></thead>
+        <tbody>
+          <tr><td>ПК (Linux)</td><td>iproute2-стиль</td><td>ip, ping, dhclient, dig, curl, traceroute, ssh, resolv, cat</td></tr>
+          <tr><td>Сервер (Linux)</td><td>iproute2 + systemctl</td><td>всё как у ПК + службы: sshd, nginx, bind9 (named), dhcpd</td></tr>
+          <tr><td>Коммутатор L2 (Cisco IOS)</td><td>IOS</td><td>VLAN 802.1Q, access/trunk, STP, MAC-таблица, portfast</td></tr>
+          <tr><td>Роутер (Cisco IOS)</td><td>IOS</td><td>интерфейсы, статика, DHCP-пулы, NAT/PAT, ACL, traceroute</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="cli-ios"><span className="no">3</span>CLI Cisco IOS</h2>
       <p>
-        Симуляция — <b>пауза по умолчанию</b>, чтобы вы успели осмотреться. Таймеры STP и ping идут в
-        виртуальном времени: при скорости 10x ping из 5 пакетов занимает около секунды реального времени.
+        Поддерживаются режимы <code>user exec → privileged → global config → interface / vlan / dhcp-pool</code>,
+        префиксные сокращения (<code>conf t</code>, <code>sh ip int br</code>), автодополнение по <span className="kbd">Tab</span>,
+        контекстная справка по <code>?</code>, история по стрелкам, сохранение конфигурации и откат через reload.
       </p>
+      <div className="code-block">{`enable                        ! войти в privileged
+configure terminal            ! глобальная конфигурация
+hostname R-1
+interface gi0/0
+  ip address 192.168.1.1 255.255.255.0
+  ip nat inside               ! роль интерфейса в NAT
+  ip address dhcp             ! получить адрес по DHCP
+  ip access-group 100 in      ! применить ACL
+  no shutdown
+exit
+ip route 10.9.0.0 255.255.0.0 10.0.0.2
+ip dhcp pool LAN
+  network 192.168.10.0 255.255.255.0
+  default-router 192.168.10.1
+  dns-server 192.168.10.50
+  range 192.168.10.100 192.168.10.149
+  lease 60
+exit
+access-list 1 permit 192.168.1.0 0.0.0.255
+access-list 100 deny ip any host 192.168.7.50
+access-list 100 permit ip any any
+ip nat inside source list 1 interface gi0/1 overload
+ip nat inside source static 192.168.1.10 203.0.113.20
+end
+write memory`}</div>
+      <h3>show-команды</h3>
+      <div className="code-block">{`show ip route              show running-config
+show ip interface brief    show startup-config
+show interfaces [gi0/0]    show arp
+show mac address-table     show vlan brief          (коммутатор)
+show spanning-tree         show access-lists
+show ip nat translations   show ip nat statistics
+show ip dhcp binding       show ip dhcp pool
+show version               show clock
+traceroute <цель>          clear ip nat translation *
+clear arp                  clear ip dhcp binding *`}</div>
 
-      <h2 id="devices">2. Каталог устройств</h2>
-      <table>
-        <thead><tr><th>Устройство</th><th>OS / CLI</th><th>Порты</th><th>Ключевые функции</th></tr></thead>
-        <tbody>
-          <tr><td>ПК (Linux)</td><td>iproute2-стиль</td><td>eth0</td><td>ip addr/link/route/neigh, ping, arp</td></tr>
-          <tr><td>Сервер (Linux)</td><td>iproute2-стиль</td><td>eth0</td><td>то же, роль «сервис» в топологии</td></tr>
-          <tr><td>Коммутатор L2</td><td>Cisco IOS 15</td><td>Gi0/1…Gi0/8</td><td>MAC-таблица, VLAN 802.1Q, access/trunk, STP, portfast</td></tr>
-          <tr><td>Роутер</td><td>Cisco IOS 15</td><td>Gi0/0…Gi0/3</td><td>IP-интерфейсы, статическая маршрутизация, ARP, ICMP</td></tr>
-        </tbody>
-      </table>
-      <p>Кабель — медный (гигабит). Соединение прокладывается в режиме «Проложить кабель»: клик по первому и второму устройству, порты выбираются автоматически. Валидация не даёт занять порт дважды и соединить устройство с самим собой.</p>
+      <h2 id="cli-linux"><span className="no">4</span>CLI Linux (ПК и сервер)</h2>
+      <div className="code-block">{`ip addr show                          ip addr add 192.168.1.10/24 dev eth0
+ip link set eth0 up|down              ip route add default via 192.168.1.1
+ip neigh show|flush                   arp -a
+ping <ip|имя> [-c N]                  dhclient eth0   /   dhclient -r
+dig <имя> [@сервер]                   nslookup <имя>
+resolv add <dns-сервер>               cat /etc/resolv.conf | /etc/hosts
+curl http://web.lab/index.html        traceroute <ip|имя>
+ssh [user@]<ip>                       telnet <ip>
+hostname <имя>`}</div>
+      <div className="note"><b>SSH.</b> Сессия открывается, если до цели есть L3-маршрут и служба sshd запущена. Внутри сессии вы работаете в CLI удалённого устройства; <code>exit</code> возвращает на исходный узел.</div>
 
-      <h2 id="cli-ios">3. CLI Cisco IOS (роутер и коммутатор)</h2>
+      <h2 id="services"><span className="no">5</span>Службы сервера</h2>
+      <p>Сервер управляется через systemd-подобный интерфейс. Остановка службы сразу меняет поведение сети: DNS перестаёт отвечать, nginx отвергает TCP-соединения (RST), dhcpd молчит.</p>
+      <div className="code-block">{`systemctl list-units
+systemctl status nginx
+systemctl stop nginx                  systemctl start named
+nginx page <текст/HTML>               ! содержимое index.html
+named record add web.lab 192.168.10.50
+named record del web.lab              named record list
+dhcpd range 192.168.10.100 192.168.10.149
+dhcpd gateway 192.168.10.1            dhcpd dns 192.168.10.50
+dhcpd prefix 24                       dhcpd interface eth0
+dhcpd leases`}</div>
+
+      <h2 id="dhcp"><span className="no">6</span>DHCP: клиент и сервер</h2>
       <p>
-        Поддерживаются режимы: <code>&gt;</code> (user exec) → <code>enable</code> → <code>#</code> (privileged) →
-        <code>configure terminal</code> → <code>(config)</code> → <code>interface Gi0/0</code> → <code>(config-if)</code> и
-        <code>vlan 10</code> → <code>(config-vlan)</code>. Работают префиксные сокращения как в настоящем IOS:
-        <code>conf t</code>, <code>sh ip int br</code>, <code>copy run start</code>. Неизвестная команда выдаёт
-        <code>% Invalid input detected at &apos;^&apos; marker.</code> с кареткой под ошибочным токеном.
+        Реализована полная последовательность DORA: Discover → Offer → Request → Ack — каждый кадр виден в инспекторе.
+        Клиент умеет <code>dhclient eth0</code> (и <code>dhclient -r</code> для освобождения), сервер отвечает из пула,
+        выдаёт адрес, маску, шлюз и DNS, ведёт таблицу аренд, продлевает их на середине срока и отзывает по истечении.
       </p>
-
-      <h3>Команды privileged exec</h3>
-      <table>
-        <thead><tr><th>Команда</th><th>Действие</th></tr></thead>
-        <tbody>
-          <tr><td><code>show running-config</code> / <code>show run</code></td><td>текущая конфигурация</td></tr>
-          <tr><td><code>show startup-config</code></td><td>сохранённая конфигурация (NVRAM)</td></tr>
-          <tr><td><code>show ip route</code></td><td>таблица маршрутизации (C/L/S)</td></tr>
-          <tr><td><code>show ip interface brief</code></td><td>состояние интерфейсов</td></tr>
-          <tr><td><code>show interfaces [Gi0/x]</code></td><td>подробности интерфейса</td></tr>
-          <tr><td><code>show arp</code></td><td>ARP-таблица (роутер)</td></tr>
-          <tr><td><code>show mac address-table</code></td><td>MAC-таблица (коммутатор)</td></tr>
-          <tr><td><code>show vlan brief</code></td><td>VLAN и порты (коммутатор)</td></tr>
-          <tr><td><code>show spanning-tree</code></td><td>роли и состояния портов STP</td></tr>
-          <tr><td><code>show version</code> / <code>show clock</code></td><td>версия IOS / виртуальное время</td></tr>
-          <tr><td><code>copy running-config startup-config</code>, <code>write memory</code></td><td>сохранить конфиг</td></tr>
-          <tr><td><code>erase startup-config</code></td><td>стереть NVRAM</td></tr>
-          <tr><td><code>reload</code></td><td>перезагрузка к startup-config</td></tr>
-          <tr><td><code>clear arp</code> / <code>clear mac address-table</code></td><td>очистка таблиц</td></tr>
-          <tr><td><code>ping A.B.C.D</code></td><td>ICMP-проверка (5 пакетов, ! = ответ, . = таймаут, U = unreachable)</td></tr>
-        </tbody>
-      </table>
-
-      <h3>Глобальная конфигурация</h3>
-      <table>
-        <thead><tr><th>Команда</th><th>Действие</th></tr></thead>
-        <tbody>
-          <tr><td><code>hostname ИМЯ</code></td><td>имя устройства (и prompt)</td></tr>
-          <tr><td><code>ip route СЕТЬ МАСКА NEXT-HOP [dist]</code></td><td>статический маршрут</td></tr>
-          <tr><td><code>no ip route СЕТЬ МАСКА NEXT-HOP</code></td><td>удалить маршрут</td></tr>
-          <tr><td><code>vlan ID</code> → <code>name ИМЯ</code></td><td>создать VLAN (коммутатор)</td></tr>
-          <tr><td><code>no vlan ID</code></td><td>удалить VLAN</td></tr>
-          <tr><td><code>do КОМАНДА</code></td><td>exec-команда из режима конфигурации</td></tr>
-        </tbody>
-      </table>
-
-      <h3>Интерфейс роутера</h3>
-      <table>
-        <thead><tr><th>Команда</th><th>Действие</th></tr></thead>
-        <tbody>
-          <tr><td><code>ip address A.B.C.D МАСКА</code></td><td>назначить IPv4</td></tr>
-          <tr><td><code>no ip address</code></td><td>убрать адрес</td></tr>
-          <tr><td><code>no shutdown</code> / <code>shutdown</code></td><td>включить/выключить интерфейс</td></tr>
-          <tr><td><code>description ТЕКСТ</code></td><td>описание</td></tr>
-        </tbody>
-      </table>
-
-      <h3>Порт коммутатора</h3>
-      <table>
-        <thead><tr><th>Команда</th><th>Действие</th></tr></thead>
-        <tbody>
-          <tr><td><code>switchport mode access|trunk</code></td><td>режим порта</td></tr>
-          <tr><td><code>switchport access vlan ID</code></td><td>access VLAN</td></tr>
-          <tr><td><code>switchport trunk allowed vlan СПИСОК|all</code></td><td>разрешённые VLAN транка (например <code>10,20</code>)</td></tr>
-          <tr><td><code>spanning-tree portfast</code></td><td>edge-порт: сразу forwarding</td></tr>
-        </tbody>
-      </table>
-      <p className="muted">
-        В MVP роутер не выполняет транзит между VLAN одного коммутатора через подынтерфейсы — соединяйте VLANы отдельными физическими интерфейсами, как в реальной сети с «роутер-на-стик» до настройки.
-      </p>
-
-      <h2 id="cli-linux">4. CLI Linux (ПК и сервер)</h2>
-      <table>
-        <thead><tr><th>Команда</th><th>Пример</th></tr></thead>
-        <tbody>
-          <tr><td><code>ip addr show</code> / <code>ip a</code></td><td><code>ip addr add 192.168.1.10/24 dev eth0</code></td></tr>
-          <tr><td><code>ip link</code></td><td><code>ip link set eth0 down</code></td></tr>
-          <tr><td><code>ip route show</code></td><td><code>ip route add default via 192.168.1.1</code>, <code>ip route add 10.0.0.0/8 via 192.168.1.2</code></td></tr>
-          <tr><td><code>ip neigh show</code></td><td><code>ip neigh flush all</code></td></tr>
-          <tr><td><code>ping</code></td><td><code>ping 8.8.8.8</code> (до Ctrl+C), <code>ping -c 4 8.8.8.8</code></td></tr>
-          <tr><td><code>arp -a</code></td><td>ARP-таблица в старом синтаксисе</td></tr>
-          <tr><td><code>hostname</code></td><td><code>hostname pc-new</code></td></tr>
-        </tbody>
-      </table>
-
-      <h2 id="editor">5. Редактор топологии</h2>
       <ul>
-        <li><b>Добавление</b>: кнопка в палитре слева — устройство появится на канвасе.</li>
-        <li><b>Перемещение</b>: перетаскивание мышью. <b>Выбор</b>: клик. <b>Удаление</b>: кнопка ✕ или <span className="kbd">Delete</span>.</li>
-        <li><b>Кабель</b>: режим «Проложить кабель» (или Esc для отмены), затем два клика по устройствам.</li>
-        <li><b>Зум</b>: колесо мыши, <b>панорама</b>: перетаскивание фона, <b>вписать</b>: кнопка ⤢.</li>
-        <li>Зелёные точки на концах кабеля — порт поднят; красные — линк или интерфейс в состоянии down.</li>
-        <li>Звёздочка <code>*</code> на устройстве — running-config отличается от startup-config.</li>
-        <li>При создании петли коммутаторов STP заблокирует избыточный порт (оранжевый бейдж в таблицах, в «Логе» появится предупреждение).</li>
+        <li><b>Сервер-роутер (IOS):</b> <code>ip dhcp pool LAN</code> → network / default-router / dns-server / range / lease; <code>show ip dhcp binding</code>.</li>
+        <li><b>Сервер-Linux:</b> <code>dhcpd range/gateway/dns/prefix/interface</code> + <code>dhcpd leases</code>.</li>
+        <li><b>Клиент-роутер (WAN):</b> <code>interface gi0/1 → ip address dhcp</code>.</li>
       </ul>
 
-      <h2 id="inspector">6. Инспектор и диагностика</h2>
+      <h2 id="dns"><span className="no">7</span>DNS: имена в сети</h2>
       <ul>
-        <li><b>Пакеты</b>: каждый кадр между устройствами — время, отправитель → получатель, протокол, длина, краткое описание. Клик по строке — разбор заголовков Ethernet / 802.1Q / IPv4 / ICMP / ARP. Фильтры: ARP, ICMP, STP, «только отброшенные», текстовый поиск.</li>
-        <li><b>Таблицы</b>: интерфейсы (IP, MAC, статус, режим, счётчики), ARP-таблица, MAC-таблица, маршруты, VLAN, роли STP. Обновляются каждые 1.5 с.</li>
-        <li><b>Лог</b>: системные события — <code>%LINK-3-UPDOWN</code>, предупреждения STP, сбросы и т.п.</li>
+        <li>Клиент хранит <code>/etc/resolv.conf</code> (<code>resolv add 8.8.8.8</code>) и кеш; сервер DHCP может прилетать с DNS автоматически.</li>
+        <li><code>dig</code>/<code>nslookup</code> шлют UDP-запрос на порт 53; ответ содержит A-запись или NXDOMAIN.</li>
+        <li><code>ping web.lab</code> и <code>curl http://web.lab</code> разрешают имя через DNS перед отправкой.</li>
+        <li>Записи зоны: <code>named record add web.lab 192.168.10.50</code> на сервере.</li>
       </ul>
 
-      <h2 id="missions">7. Миссии и автопроверка</h2>
+      <h2 id="nat"><span className="no">8</span>NAT и PAT</h2>
+      <ol>
+        <li>Разметьте роли интерфейсов: <code>ip nat inside</code> / <code>ip nat outside</code>.</li>
+        <li><b>PAT (overload):</b> <code>access-list 1 permit 192.168.1.0 0.0.0.255</code> → <code>ip nat inside source list 1 interface gi0/1 overload</code>. Каждый поток получает запись в таблице трансляций с таймером.</li>
+        <li><b>Статический NAT:</b> <code>ip nat inside source static 192.168.1.10 203.0.113.20</code> — адрес публикуется, роутер отвечает proxy-ARP за него во внешней сети.</li>
+        <li>Наблюдение: <code>show ip nat translations</code>, <code>show ip nat statistics</code>, таблица NAT во вкладке «Таблицы».</li>
+      </ol>
+      <div className="note"><b>Реализм.</b> Провайдер не маршрутизирует частные сети: без трансляции обратный трафик не вернётся — это видно в инспекторе как «нет маршрута» на внешнем роутере.</div>
+
+      <h2 id="acl"><span className="no">9</span>ACL: списки доступа</h2>
+      <div className="code-block">{`! standard (1-99): только источник
+access-list 1 permit 192.168.1.0 0.0.0.255
+! extended (100-199): протокол, источник, назначение, порт
+access-list 100 deny ip any host 192.168.7.50
+access-list 100 permit tcp any host 192.168.7.50 eq 80
+access-list 100 permit ip any any
+! применение
+interface gi0/1
+  ip access-group 100 in        ! или out`}</div>
       <p>
-        Миссия — это набор проверок конечного состояния сети, а не последовательности команд: студент волен
-        решать любым способом. Типы проверок MVP: <code>ping</code> (реальный прогон ICMP в виртуальном времени),
-        <code>iface-up</code>, <code>ip-in-subnet</code>, <code>route-exists</code>, <code>vlan-access</code>,
-        <code>vlan-trunk-allows</code>. Подсказки выдаются по одной с индикатором; после прохождения показывается
-        эталонное решение.
+        Правила проверяются по порядку, в конце каждого списка — неявный <code>deny any</code>.
+        Отброшенные пакеты видны в инспекторе (фильтр «Только отброшенные») с указанием номера ACL и интерфейса.
+        ACL также используется как фильтр для PAT-правила.
       </p>
 
-      <h2 id="format">8. Формат лаборатории (JSON)</h2>
-      <p>Лаборатория — открытый JSON (раздел 13 плана). Сохраняйте через «Экспорт JSON», импортируйте кнопкой «Импорт JSON».</p>
+      <h2 id="diagnostics"><span className="no">10</span>Диагностика</h2>
+      <ul>
+        <li><b>ping</b> — по IP и по имени; <code>-c N</code> на Linux; Ctrl+C прерывает.</li>
+        <li><b>traceroute</b> — на Linux и в IOS; видны промежуточные хопы по TTL и время отклика.</li>
+        <li><b>Инспектор пакетов</b> — разбор всех заголовков, причины дропов: link down, interface down, VLAN mismatch, STP-состояние, TTL exceeded, no route, ACL deny, NAT no translation.</li>
+        <li><b>Таблицы</b> — интерфейсы (с ролями NAT и ACL), ARP, MAC, маршруты, VLAN, DHCP-аренды, NAT-трансляции, списки ACL, службы.</li>
+        <li><b>Генератор неисправностей</b> — кнопка «Сломать сеть»: шлюз, интерфейс, VLAN, маршрут, служба или ACL. Найдите и устраните.</li>
+      </ul>
+
+      <h2 id="missions"><span className="no">11</span>Миссии и экзамены</h2>
+      <p>
+        Миссии проверяют <b>конечное состояние сети</b>, а не последовательность команд: ping-проверки (в т.ч. отрицательные — «гость не должен пинговать сервер»), DHCP-аренды, DNS-разрешение, HTTP 200, состояние служб, наличие ACL/маршрута, NAT-трансляции.
+      </p>
+      <div className="note ok"><b>Экзамен.</b> Кнопка «Начать экзамен» включает таймер лаборатории и прячет подсказки и эталонные решения. По истечении времени выполняется автопроверка с отчётом.</div>
+
+      <h2 id="editor"><span className="no">12</span>Редактор топологии</h2>
+      <ul>
+        <li>Добавление устройств из палитры, перетаскивание по канвасу.</li>
+        <li>Кабель: кнопка «Проложить кабель» или палитра → клик по двум устройствам; свободные порты выбираются автоматически, занятые — валидируются.</li>
+        <li>Зум колесом, панорама фоном, «вписать в экран».</li>
+        <li>Клик по кабелю выделяет его; <span className="kbd">Delete</span> удаляет выделенное.</li>
+        <li>Петли L2 обнаруживаются автоматически — STP блокирует избыточный порт.</li>
+      </ul>
+
+      <h2 id="format"><span className="no">13</span>Формат лаборатории (JSON v1.1)</h2>
       <div className="code-block">{`{
-  "version": "1.0",
-  "meta": {
-    "id": "lab-001",
-    "title": "Домашняя сеть",
-    "difficulty": "beginner",
-    "tags": ["home", "nat"]
-  },
-  "simulation": { "seed": 42, "timeScale": 1 },
+  "version": "1.1",
+  "meta": { "id": "lab-nat-inet", "title": "…", "difficulty": "advanced",
+            "tags": ["nat"], "examMinutes": 20 },
+  "simulation": { "seed": 2026 },
   "nodes": [
-    {
-      "id": "pc-1", "type": "pc", "label": "PC-Вася",
-      "position": { "x": 120, "y": 190 },
+    { "id": "r-nat", "type": "router", "position": { "x": 540, "y": 170 },
       "config": {
-        "hostname": "pc-vasya",
+        "hostname": "R-NAT",
         "interfaces": [
-          { "name": "eth0", "ip": "192.168.1.10", "prefix": 24, "gateway": "192.168.1.1" }
-        ]
+          { "name": "Gi0/0", "ip": "192.168.1.1", "prefix": 24, "nat": "inside" },
+          { "name": "Gi0/1", "ip": "203.0.113.2", "prefix": 24, "nat": "outside" }
+        ],
+        "routes": [{ "dest": "0.0.0.0", "mask": "0.0.0.0", "nextHop": "203.0.113.1" }],
+        "acls": { "1": [{ "action": "permit", "proto": "ip",
+                          "src": "192.168.1.0", "srcWc": "0.0.0.255",
+                          "dst": "0.0.0.0", "dstWc": "255.255.255.255" }] },
+        "natOverload": { "acl": 1, "outsideIf": "Gi0/1" },
+        "natStatic": [{ "local": "192.168.1.10", "global": "203.0.113.20" }],
+        "dhcpPools": [{ "id": "LAN", "network": "192.168.10.0", "mask": "255.255.255.0",
+                        "defaultRouter": "192.168.10.1", "dnsServer": "192.168.10.50" }]
       }
     },
-    {
-      "id": "sw-1", "type": "switch-l2",
-      "position": { "x": 360, "y": 190 },
-      "config": { "hostname": "SW-1", "vlans": [{ "id": 1, "name": "default" }] }
-    }
+    { "id": "srv-1", "type": "server",
+      "config": { "services": {
+        "sshd": { "running": true },
+        "nginx": { "running": true, "index": "<h1>It works</h1>" },
+        "named": { "running": true, "records": { "web.lab": "192.168.10.50" } },
+        "dhcpd": { "running": true, "interface": "eth0", "start": "…", "end": "…",
+                   "prefix": 24, "gateway": "…", "dns": "…" } } } }
   ],
-  "links": [
-    { "id": "l1", "from": "pc-1:eth0", "to": "sw-1:Gi0/1", "type": "copper", "length": 5 }
-  ],
-  "missions": [
-    {
-      "id": "m1", "title": "Первый ping",
-      "description": "Добейтесь ping до 8.8.8.8",
-      "checks": [ { "type": "ping", "from": "pc-1", "to": "8.8.8.8", "desc": "dns.google отвечает" } ],
-      "hints": ["Проверьте шлюз: ip route show"]
-    }
-  ]
+  "links": [{ "id": "l1", "from": "pc-1:eth0", "to": "sw-1:Gi0/1", "length": 5 }],
+  "missions": [{ "id": "m1", "title": "…", "checks": [{ "type": "ping", "from": "pc-1", "to": "8.8.8.8" }], "hints": ["…"] }]
 }`}</div>
-      <p className="muted">
-        <b>seed</b> делает симуляцию воспроизводимой: одинаковый JSON и одинаковые действия дают одинаковый результат — это основа автопроверки и отладки.
-      </p>
+      <p>Типы проверок миссий: <code>ping</code> (с <code>expect: "fail"</code>), <code>iface-up</code>, <code>ip-in-subnet</code>, <code>route-exists</code>, <code>vlan-access</code>, <code>vlan-trunk-allows</code>, <code>dhcp-lease</code>, <code>dns-resolves</code>, <code>http-ok</code>, <code>service-state</code>, <code>acl-present</code>, <code>nat-translation</code>.</p>
 
-      <h2 id="hotkeys">9. Горячие клавиши</h2>
+      <h2 id="hotkeys"><span className="no">14</span>Горячие клавиши</h2>
       <table>
         <thead><tr><th>Клавиши</th><th>Действие</th></tr></thead>
         <tbody>
-          <tr><td><span className="kbd">Tab</span></td><td>автодополнение команды (в терминале)</td></tr>
-          <tr><td><span className="kbd">?</span></td><td>контекстная справка по командам (в терминале)</td></tr>
-          <tr><td><span className="kbd">↑</span> / <span className="kbd">↓</span></td><td>история команд</td></tr>
-          <tr><td><span className="kbd">Ctrl+C</span></td><td>прервать ping / отменить ввод</td></tr>
-          <tr><td><span className="kbd">Space</span></td><td>пауза/пуск симуляции</td></tr>
-          <tr><td><span className="kbd">Delete</span></td><td>удалить выбранное устройство или кабель</td></tr>
-          <tr><td><span className="kbd">Esc</span></td><td>отменить прокладку кабеля</td></tr>
+          <tr><td><span className="kbd">Ctrl+K</span></td><td>командная палитра</td></tr>
+          <tr><td><span className="kbd">Ctrl+S</span></td><td>сохранить лабораторию</td></tr>
+          <tr><td><span className="kbd">Пробел</span></td><td>пауза / пуск симуляции</td></tr>
+          <tr><td><span className="kbd">Delete</span></td><td>удалить выбранное устройство/кабель</td></tr>
+          <tr><td><span className="kbd">Esc</span></td><td>отмена режима кабеля / закрыть палитру</td></tr>
+          <tr><td><span className="kbd">Tab</span>, <code>?</code></td><td>автодополнение и справка в терминале</td></tr>
+          <tr><td><span className="kbd">↑ ↓</span></td><td>история команд</td></tr>
+          <tr><td><span className="kbd">Ctrl+C</span></td><td>прервать ping в терминале</td></tr>
         </tbody>
       </table>
 
-      <h2 id="how">10. Как это работает (DES)</h2>
+      <h2 id="how"><span className="no">15</span>Как это работает (DES)</h2>
       <p>
-        Ядро — дискретно-событийная симуляция: виртуальное время движется от события к событию
-        («кадр прибыл в порт», «истёк таймер ARP», «ping-таймаут»), между событиями время перескакивает.
-        Очередь событий — min-heap с O(log n) на операцию. Всё ядро живёт в <b>Web Worker</b>: UI не блокируется,
-        обмен — через postMessage (батч каждые 40 мс). Случайность (джиттер обработки) привязана к seed лаборатории.
+        Ядро — дискретно-событийная симуляция: события («пакет прибыл на порт», «истёк таймер STP», «истекла аренда DHCP»)
+        лежат в min-heap по виртуальному времени; между событиями время «прыгает». Каждое устройство — конечный автомат
+        с таблицами состояния (MAC, ARP, маршруты, NAT, аренды, STP). Случайность (задержки обработки, выбор порта) —
+        из детерминированного PRNG с сидом лаборатории: один seed и одни действия дают один результат.
       </p>
       <ul>
-        <li><b>Ethernet/ARP</b>: изучение MAC-адресов с таймаутом 300 с, широковещательные запросы, flooding неизвестных unicast.</li>
-        <li><b>IPv4/ICMP</b>: longest-prefix match, AD/metric, TTL и ICMP Time Exceeded, ICMP Net/Host Unreachable.</li>
-        <li><b>STP (802.1D)</b>: выбор корневого моста по bridge ID, корневые/designated/alternate порты, таймеры переходов listening → learning → forwarding, порт fast для edge.</li>
-        <li><b>VLAN 802.1Q</b>: тегирование на транках, native VLAN 1, фильтрация разрешённых VLAN.</li>
+        <li>Пакет: формирование → propagation (длина кабеля) → сериализация → обработка получателем.</li>
+        <li>Транзит через роутер: TTL → ACL in → маршрут → NAT → ACL out → ARP → отправка.</li>
+        <li>STP: пересчёт Дейкстрой от корневого моста, порты проходят listening → learning → forwarding.</li>
+        <li>DES живёт в Web Worker и не блокирует интерфейс; обмен — сообщениями.</li>
       </ul>
-
-      <p style={{ marginTop: 40 }}>
-        <Link href="/app" className="btn primary">Перейти в симулятор →</Link>
-      </p>
+    </div>
     </div>
   );
 }

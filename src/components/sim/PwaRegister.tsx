@@ -25,8 +25,9 @@ export default function PwaRegister() {
     <div
       style={{
         position: "fixed", top: 10, left: "50%", transform: "translateX(-50%)",
-        background: "rgba(245,158,11,0.15)", border: "1px solid #f59e0b",
-        color: "#fcd34d", padding: "5px 16px", borderRadius: 20, fontSize: 12, zIndex: 200,
+        background: "#1B1F18", border: "1px solid #FFB224", borderLeft: "3px solid #FFB224",
+        color: "#FFB224", padding: "6px 16px", fontSize: 12, zIndex: 200,
+        fontFamily: "var(--font-mono), monospace", letterSpacing: "0.04em",
       }}
     >
       Офлайн-режим — симуляция продолжает работать из кеша PWA

@@ -1,12 +1,28 @@
 import type { Metadata, Viewport } from "next";
-import Link from "next/link";
+import { Russo_One, IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
 import PwaRegister from "@/components/sim/PwaRegister";
+
+const display = Russo_One({
+  subsets: ["latin", "cyrillic"],
+  weight: "400",
+  variable: "--font-display",
+});
+const sans = IBM_Plex_Sans({
+  subsets: ["latin", "cyrillic"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
+});
+const mono = IBM_Plex_Mono({
+  subsets: ["latin", "cyrillic"],
+  weight: ["400", "500", "600"],
+  variable: "--font-mono",
+});
 
 export const metadata: Metadata = {
   title: "SA Labs — веб-симулятор сетей",
   description:
-    "Открытый веб-симулятор компьютерных сетей: от первого кабеля в домашней сети до маршрутизации между офисами. Cisco IOS CLI, Linux, ARP, ICMP, VLAN, STP — всё в браузере.",
+    "Открытый веб-симулятор компьютерных сетей: Cisco IOS CLI и Linux, DHCP, DNS, NAT/PAT, ACL, VLAN, STP, HTTP — дискретно-событийное ядро прямо в браузере. Без установки, офлайн-ready PWA.",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
@@ -15,14 +31,14 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0a0e1a",
+  themeColor: "#101210",
   width: "device-width",
   initialScale: 1,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ru">
+    <html lang="ru" className={`${display.variable} ${sans.variable} ${mono.variable}`}>
       <body>
         {children}
         <PwaRegister />

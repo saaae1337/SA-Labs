@@ -1,4 +1,5 @@
-/* SA Labs — правая панель: инспектор пакетов, таблицы устройств, лог, миссии */
+/* SA Labs — правая панель v2: инспектор пакетов (Wireshark-стиль), таблицы
+   устройств (интерфейсы/ARP/MAC/маршруты/службы/DHCP/NAT/ACL), лог, миссии+экзамен */
 "use client";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSim, requestTables, sendRaw } from "@/lib/store";
@@ -6,15 +7,18 @@ import { CaptureRecord, fmtClock, fmtCapTime } from "@/lib/sim/core";
 import type { NodeTables } from "@/lib/protocol";
 
 const PROTO_COLORS: Record<string, string> = {
-  ARP: "#f59e0b", ICMP: "#38bdf8", "ICMP Echo": "#38bdf8", "ICMP Reply": "#10b981",
-  "ICMP Unreachable": "#f87171", "ICMP TimeExceeded": "#f87171", STP: "#a78bfa",
-  IPv4: "#94a3b8", Ethernet: "#64748b",
+  ARP: "#FFB224", DHCP: "#8FB6C0", DNS: "#C88A4E", HTTP: "#67C97C", TCP: "#8FB6C0", UDP: "#8FB6C0",
+  ICMP: "#FFB224", "ICMP Echo": "#FFB224", "ICMP Reply": "#67C97C",
+  "ICMP Unreachable": "#E5584E", "ICMP TimeExceeded": "#E5584E", STP: "#9BA08D",
+  IPv4: "#9BA08D", Ethernet: "#6E7363",
 };
 
 function protoColor(p: string): string {
   if (PROTO_COLORS[p]) return PROTO_COLORS[p];
-  if (p.startsWith("ICMP")) return "#38bdf8";
-  return "#94a3b8";
+  if (p.startsWith("ICMP")) return "#FFB224";
+  if (p.startsWith("DHCP")) return "#8FB6C0";
+  if (p.startsWith("DNS")) return "#C88A4E";
+  return "#9BA08D";
 }
 
 /* ---------- Инспектор пакетов ---------- */
@@ -33,6 +37,9 @@ function PacketsTab() {
       .filter((c) => {
         if (filter === "arp") return c.proto === "ARP";
         if (filter === "icmp") return c.proto.startsWith("ICMP") || c.proto === "IPv4";
+        if (filter === "dhcp") return c.proto.startsWith("DHCP");
+        if (filter === "dns") return c.proto.startsWith("DNS");
+        if (filter === "tcp") return c.proto === "HTTP" || c.proto === "TCP";
         if (filter === "stp") return c.proto === "STP";
         if (filter === "drops") return c.outcome === "dropped";
         return true;
@@ -59,6 +66,9 @@ function PacketsTab() {
           <option value="all">Все протоколы</option>
           <option value="arp">ARP</option>
           <option value="icmp">ICMP / IPv4</option>
+          <option value="dhcp">DHCP</option>
+          <option value="dns">DNS</option>
+          <option value="tcp">TCP / HTTP</option>
           <option value="stp">STP</option>
           <option value="drops">Только отброшенные</option>
         </select>
@@ -70,7 +80,7 @@ function PacketsTab() {
         />
       </div>
       <div className="pkt-list">
-        {filtered.length === 0 && <div className="empty">Пакетов пока нет. Запустите ping или подождите STP-hello.</div>}
+        {filtered.length === 0 && <div className="empty">Пакетов пока нет. Запустите ping, dhclient или curl.</div>}
         {filtered.map((c) => (
           <div
             key={c.n}
@@ -93,6 +103,10 @@ function PacketsTab() {
   );
 }
 
+function KV({ k, v }: { k: string; v: React.ReactNode }) {
+  return <div className="kv"><span>{k}</span><code>{v}</code></div>;
+}
+
 function PacketDetail({ c, nameOf, onClose }: { c: CaptureRecord; nameOf: (s: string) => string; onClose: () => void }) {
   const f = c.frame;
   return (
@@ -104,34 +118,82 @@ function PacketDetail({ c, nameOf, onClose }: { c: CaptureRecord; nameOf: (s: st
       </div>
       <div className="pkt-layers">
         <div className="layer">
-          <div className="layer-title">Ethernet II</div>
-          <div className="kv"><span>Src MAC</span><code>{f.srcMac}</code></div>
-          <div className="kv"><span>Dst MAC</span><code>{f.dstMac}</code></div>
-          <div className="kv"><span>EtherType</span><code>{f.ethType === "ipv4" ? "0x0800 (IPv4)" : f.ethType === "arp" ? "0x0806 (ARP)" : "0x0026 (STP)"}</code></div>
-          {f.vlan ? <div className="kv"><span>802.1Q VLAN</span><code>{f.vlan}</code></div> : null}
+          <div className="layer-title">Ethernet II <small>уровень 2</small></div>
+          <KV k="Src MAC" v={f.srcMac} />
+          <KV k="Dst MAC" v={f.dstMac} />
+          <KV k="EtherType" v={f.ethType === "ipv4" ? "0x0800 (IPv4)" : f.ethType === "arp" ? "0x0806 (ARP)" : "0x0026 (STP)"} />
+          {f.vlan ? <KV k="802.1Q VLAN" v={f.vlan} /> : null}
         </div>
+        {f.arp && (
+          <div className="layer">
+            <div className="layer-title">ARP <small>поиск адреса</small></div>
+            <KV k="Operation" v={f.arp.op === "request" ? "request (1)" : "reply (2)"} />
+            <KV k="Sender" v={`${f.arp.senderIp} (${f.arp.senderMac})`} />
+            <KV k="Target" v={`${f.arp.targetIp}${f.arp.targetMac ? ` (${f.arp.targetMac})` : ""}`} />
+          </div>
+        )}
         {f.ip && (
           <div className="layer">
-            <div className="layer-title">IPv4</div>
-            <div className="kv"><span>Source</span><code>{f.ip.srcIp}</code></div>
-            <div className="kv"><span>Destination</span><code>{f.ip.dstIp}</code></div>
-            <div className="kv"><span>TTL</span><code>{f.ip.ttl}</code></div>
-            <div className="kv"><span>Protocol</span><code>ICMP</code></div>
+            <div className="layer-title">IPv4 <small>уровень 3</small></div>
+            <KV k="Source" v={f.ip.srcIp} />
+            <KV k="Destination" v={f.ip.dstIp} />
+            <KV k="TTL" v={f.ip.ttl} />
+            <KV k="Protocol" v={f.ip.proto.toUpperCase()} />
           </div>
         )}
         {f.ip?.icmp && (
           <div className="layer">
-            <div className="layer-title">ICMP</div>
-            <div className="kv"><span>Type</span><code>{f.ip.icmp.type}</code></div>
-            <div className="kv"><span>Id / Seq</span><code>{f.ip.icmp.id} / {f.ip.icmp.seq}</code></div>
+            <div className="layer-title">ICMP <small>{f.ip.icmp.type}</small></div>
+            <KV k="Type / Code" v={`${f.ip.icmp.type}${f.ip.icmp.code ? ` / ${f.ip.icmp.code}` : ""}`} />
+            <KV k="Id / Seq" v={`${f.ip.icmp.id} / ${f.ip.icmp.seq}`} />
           </div>
         )}
-        {f.arp && (
+        {f.ip?.udp?.dhcp && (
           <div className="layer">
-            <div className="layer-title">ARP</div>
-            <div className="kv"><span>Operation</span><code>{f.arp.op === "request" ? "request (1)" : "reply (2)"}</code></div>
-            <div className="kv"><span>Sender</span><code>{f.arp.senderIp} ({f.arp.senderMac})</code></div>
-            <div className="kv"><span>Target</span><code>{f.arp.targetIp}{f.arp.targetMac ? ` (${f.arp.targetMac})` : ""}</code></div>
+            <div className="layer-title">DHCP <small>{f.ip.udp.dhcp.op} · UDP {f.ip.udp.srcPort}→{f.ip.udp.dstPort}</small></div>
+            <KV k="Операция" v={f.ip.udp.dhcp.op.toUpperCase()} />
+            <KV k="xid" v={f.ip.udp.dhcp.xid} />
+            <KV k="client (chaddr)" v={f.ip.udp.dhcp.clientMac || "—"} />
+            {f.ip.udp.dhcp.yiaddr && <KV k="your-ip (yiaddr)" v={f.ip.udp.dhcp.yiaddr} />}
+            {f.ip.udp.dhcp.serverId && <KV k="server-id" v={f.ip.udp.dhcp.serverId} />}
+            {f.ip.udp.dhcp.requestedIp && <KV k="requested-ip" v={f.ip.udp.dhcp.requestedIp} />}
+            {f.ip.udp.dhcp.gateway && <KV k="option: router" v={f.ip.udp.dhcp.gateway} />}
+            {f.ip.udp.dhcp.dns && <KV k="option: dns" v={f.ip.udp.dhcp.dns} />}
+            {f.ip.udp.dhcp.leaseMin != null && <KV k="option: lease" v={`${f.ip.udp.dhcp.leaseMin} мин`} />}
+          </div>
+        )}
+        {f.ip?.udp?.dns && !f.ip.udp.dhcp && (
+          <div className="layer">
+            <div className="layer-title">DNS <small>UDP {f.ip.udp.srcPort}→{f.ip.udp.dstPort}</small></div>
+            <KV k="Операция" v={f.ip.udp.dns.op} />
+            <KV k="Имя" v={f.ip.udp.dns.name} />
+            <KV k="Тип" v={f.ip.udp.dns.qtype || "A"} />
+            <KV k="Ответ" v={f.ip.udp.dns.rcode === 3 ? "NXDOMAIN (нет записи)" : f.ip.udp.dns.answer || "—"} />
+          </div>
+        )}
+        {f.ip?.tcp && (
+          <div className="layer">
+            <div className="layer-title">TCP <small>{f.ip.tcp.flags.join("+").toUpperCase()} · {f.ip.tcp.srcPort}→{f.ip.tcp.dstPort}</small></div>
+            <KV k="Флаги" v={f.ip.tcp.flags.join(", ")} />
+            <KV k="Seq / Ack" v={`${f.ip.tcp.seq} / ${f.ip.tcp.ackNum}`} />
+          </div>
+        )}
+        {f.ip?.tcp?.http && (
+          <div className="layer">
+            <div className="layer-title">HTTP <small>{f.ip.tcp.http.kind === "request" ? `${f.ip.tcp.http.method} ${f.ip.tcp.http.path}` : `HTTP ${f.ip.tcp.http.status}`}</small></div>
+            {f.ip.tcp.http.kind === "request" ? (
+              <>
+                <KV k="Метод" v={f.ip.tcp.http.method} />
+                <KV k="Path" v={f.ip.tcp.http.path} />
+                <KV k="Host" v={f.ip.tcp.http.host} />
+              </>
+            ) : (
+              <>
+                <KV k="Статус" v={`${f.ip.tcp.http.status} ${f.ip.tcp.http.reason || ""}`} />
+                <KV k="Server" v={f.ip.tcp.http.server || "—"} />
+                {f.ip.tcp.http.body && <KV k="Тело" v={`${f.ip.tcp.http.body.length} байт`} />}
+              </>
+            )}
           </div>
         )}
       </div>
@@ -172,6 +234,24 @@ function TablesTab() {
         <button className="btn small ghost" onClick={() => sendRaw({ t: "nodeTables", nodeId: target!, reqId: Math.random() } as any)}>Обновить</button>
       </div>
 
+      {tables.services && (
+        <section className="tbl-section">
+          <h4>Службы (systemd)</h4>
+          <table className="tbl">
+            <thead><tr><th>Юнит</th><th>Назначение</th><th>Состояние</th></tr></thead>
+            <tbody>
+              {tables.services.map((s) => (
+                <tr key={s.unit}>
+                  <td><code>{s.unit}</code></td>
+                  <td>{s.desc}</td>
+                  <td><span className={`status ${s.running ? "up" : "down"}`}>{s.running ? "running" : "stopped"}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
       <section className="tbl-section">
         <h4>Интерфейсы</h4>
         <table className="tbl">
@@ -179,14 +259,14 @@ function TablesTab() {
           <tbody>
             {tables.interfaces.map((i) => (
               <tr key={i.name}>
-                <td><code>{i.name}</code></td>
+                <td><code>{i.name}</code>{i.nat ? <span className="dim"> · nat {i.nat}</span> : null}{(i.aclIn || i.aclOut) ? <span className="dim"> · acl {i.aclIn ? `${i.aclIn} in` : ""}{i.aclIn && i.aclOut ? " / " : ""}{i.aclOut ? `${i.aclOut} out` : ""}</span> : null}</td>
                 <td>
                   {i.ip ? <code>{i.ip}/{i.prefix}</code> : i.mode === "trunk" ? <code>trunk {i.allowedVlans?.length ? i.allowedVlans.join(",") : "all"}</code> : i.mode === "access" ? <code>access VLAN {i.vlan}</code> : "—"}
                 </td>
                 <td><code className="dim">{i.mac}</code></td>
                 <td>
                   <span className={`status ${i.adminUp ? (i.operUp ? "up" : "warn") : "down"}`}>
-                    {i.adminUp ? (i.operUp ? "up" : "down (нет линка)") : "admin down"}
+                    {i.adminUp ? (i.operUp ? "up" : "down") : "admin down"}
                   </span>
                 </td>
                 <td>{i.mode === "routed" ? "routed" : i.mode}</td>
@@ -254,6 +334,62 @@ function TablesTab() {
         </section>
       )}
 
+      {tables.dhcpLeases && tables.dhcpLeases.length > 0 && (
+        <section className="tbl-section">
+          <h4>DHCP-аренды</h4>
+          <table className="tbl">
+            <thead><tr><th>IP</th><th>MAC / Клиент</th><th>Осталось</th></tr></thead>
+            <tbody>
+              {tables.dhcpLeases.map((l, i) => (
+                <tr key={i}>
+                  <td><code>{l.ip}</code></td>
+                  <td><code>{l.mac || "—"}</code>{l.hostname ? ` ${l.hostname}` : ""}</td>
+                  <td>{l.expiresMin} мин</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {tables.natTranslations && tables.natTranslations.length > 0 && (
+        <section className="tbl-section">
+          <h4>NAT-трансляции</h4>
+          <table className="tbl">
+            <thead><tr><th>Протокол</th><th>Inside local</th><th>Inside global</th><th>Назначение</th><th>TTL</th></tr></thead>
+            <tbody>
+              {tables.natTranslations.map((t, i) => (
+                <tr key={i}>
+                  <td><code>{t.proto}</code>{t.static ? <span className="dim"> (static)</span> : null}</td>
+                  <td><code>{t.inside}</code></td>
+                  <td><code>{t.outside}</code></td>
+                  <td><code>{t.dst}</code></td>
+                  <td className="dim">{t.expiresSec} с</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {tables.acls && tables.acls.length > 0 && (
+        <section className="tbl-section">
+          <h4>Списки ACL</h4>
+          <table className="tbl">
+            <thead><tr><th>№</th><th>Применён</th><th>Правила</th></tr></thead>
+            <tbody>
+              {tables.acls.map((a) => (
+                <tr key={a.num}>
+                  <td><code>{a.num}</code></td>
+                  <td className="dim">{a.applied}</td>
+                  <td>{a.rules.map((r, i) => <div key={i}><code>{r}</code></div>)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
       {tables.vlans.length > 0 && (
         <section className="tbl-section">
           <h4>VLAN</h4>
@@ -286,7 +422,7 @@ function LogTab() {
   );
 }
 
-/* ---------- Миссии ---------- */
+/* ---------- Миссии + экзамен ---------- */
 
 function MissionsTab() {
   const lab = useSim((s) => s.lab);
@@ -295,20 +431,65 @@ function MissionsTab() {
   const runMissions = useSim((s) => s.runMissions);
   const hintsShown = useSim((s) => s.hintsShown);
   const showHint = useSim((s) => s.showHint);
+  const exam = useSim((s) => s.exam);
+  const startExam = useSim((s) => s.startExam);
+  const stopExam = useSim((s) => s.stopExam);
+  const [, force] = useState(0);
+
+  // тик обратного отсчёта
+  useEffect(() => {
+    if (!exam?.active) return;
+    const iv = setInterval(() => {
+      force((x) => x + 1);
+      const st = useSim.getState();
+      if (st.exam?.active) {
+        const left = st.exam.minutes * 60_000 - (Date.now() - st.exam.startedAt);
+        if (left <= 0) st.stopExam(true);
+      }
+    }, 1000);
+    return () => clearInterval(iv);
+  }, [exam?.active]);
 
   if (!lab?.missions?.length) {
     return <div className="empty">В этой лаборатории нет миссий. Миссии задаются в JSON лаборатории (раздел «missions»).</div>;
   }
 
+  const examLeftMs = exam?.active ? Math.max(0, exam.minutes * 60_000 - (Date.now() - exam.startedAt)) : 0;
+  const examLeft = `${String(Math.floor(examLeftMs / 60000)).padStart(2, "0")}:${String(Math.floor((examLeftMs % 60000) / 1000)).padStart(2, "0")}`;
+  const lockHelp = exam?.active === true;
+
   return (
     <div className="missions-panel">
+      <div className="exam-controls">
+        {!exam?.active ? (
+          <button className="btn small warning" onClick={startExam} title="Таймер, подсказки и решения скрыты до конца">
+            Начать экзамен ({lab.meta.examMinutes || 10} мин)
+          </button>
+        ) : (
+          <button className="btn small ghost" onClick={() => stopExam(false)}>Прервать экзамен</button>
+        )}
+        <button className="btn small primary" disabled={running} onClick={runMissions}>
+          {running ? "Проверка…" : "Проверить миссии"}
+        </button>
+      </div>
+      {exam?.active && (
+        <div className="exam-bar">
+          <span className="exam-timer">{examLeft}</span>
+          <span className="exam-note">режим экзамена · подсказки и решения скрыты</span>
+        </div>
+      )}
+      {exam && !exam.active && exam.finished && (
+        <div className="exam-bar" style={{ borderStyle: "dashed" }}>
+          <span className="exam-note">экзамен завершён · проверка выполнена, режим обучения доступен</span>
+        </div>
+      )}
       {lab.missions.map((m, mi) => {
         const res = results?.find((r) => r.id === m.id);
         const shownHints = hintsShown[m.id] || 0;
         return (
           <div key={m.id} className={`mission ${res ? (res.allPass ? "done" : "fail") : ""}`}>
             <div className="mission-head">
-              <span className="mission-num">{mi + 1}</span>
+              <span className="mission-num">{String(mi + 1).padStart(2, "0")}</span>
               <b>{m.title}</b>
               {res && <span className={`mission-badge ${res.allPass ? "ok" : "no"}`}>{res.allPass ? "пройдена" : "не пройдена"}</span>}
             </div>
@@ -318,7 +499,7 @@ function MissionsTab() {
                 const cr = res?.checks[i];
                 return (
                   <li key={i} className={cr ? (cr.pass ? "pass" : "nopass") : ""}>
-                    <span className="check-icon">{cr ? (cr.pass ? "✓" : "✗") : "•"}</span>
+                    <span className="check-icon">{cr ? (cr.pass ? "[OK]" : "[—]") : "[ ]"}</span>
                     <span>
                       {c.desc}
                       {cr && !cr.pass && <span className="check-detail"> — {cr.detail}</span>}
@@ -328,22 +509,19 @@ function MissionsTab() {
               })}
             </ul>
             <div className="mission-actions">
-              <button className="btn small primary" disabled={running} onClick={runMissions}>
-                {running ? "Проверка…" : "Проверить"}
-              </button>
-              {shownHints < m.hints.length && (
+              {shownHints < m.hints.length && !lockHelp && (
                 <button className="btn small ghost" onClick={() => showHint(m.id)}>
                   Подсказка ({shownHints}/{m.hints.length})
                 </button>
               )}
             </div>
-            {shownHints > 0 && (
+            {shownHints > 0 && !lockHelp && (
               <ul className="mission-hints">
                 {m.hints.slice(0, shownHints).map((h, i) => <li key={i}>{h}</li>)}
               </ul>
             )}
-            {res?.allPass && m.solution && (
-              <div className="mission-solution">Решение: <code>{m.solution}</code></div>
+            {res?.allPass && m.solution && !lockHelp && (
+              <div className="mission-solution">Эталон: <code>{m.solution}</code></div>
             )}
           </div>
         );

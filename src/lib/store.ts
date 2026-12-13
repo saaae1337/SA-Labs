@@ -15,6 +15,13 @@ export interface MissionResult {
 
 export type Toast = { id: number; text: string; kind: "info" | "error" | "success" | "warning" };
 
+export interface ExamState {
+  active: boolean;
+  startedAt: number;      // real ms
+  minutes: number;
+  finished: boolean;
+}
+
 interface SimState {
   booted: boolean;
   nodes: TopoNodeView[];
@@ -48,6 +55,9 @@ interface SimState {
   linkFrom: string | null;
   toasts: Toast[];
 
+  paletteOpen: boolean;
+  exam: ExamState | null;
+
   // actions
   boot(labId?: string): Promise<void>;
   loadLab(id: string): Promise<void>;
@@ -74,6 +84,11 @@ interface SimState {
   setRightTab(tab: "inspector" | "missions"): void;
   runMissions(): void;
   showHint(missionId: string): void;
+
+  setPalette(open: boolean): void;
+  startExam(): void;
+  stopExam(finish?: boolean): void;
+  injectFaults(count?: number): void;
 
   toast(text: string, kind?: Toast["kind"]): void;
   estClock(): number;
@@ -167,7 +182,13 @@ export const useSim = create<SimState>((set, get) => {
         set({ missionResults: m.missions, missionsRunning: false });
         if (m.missions.length && m.missions.every((x) => x.allPass)) {
           get().toast("Все миссии выполнены!", "success");
+          if (get().exam?.active && !get().exam?.finished) get().stopExam(true);
         }
+        break;
+      }
+      case "faultsResult": {
+        if (m.applied.length) get().toast(`Внесено неисправностей: ${m.applied.length} — найдите и устраните`, "warning");
+        else get().toast("Подходящих узлов для неисправностей нет", "info");
         break;
       }
       case "exportResult": {
@@ -217,6 +238,9 @@ export const useSim = create<SimState>((set, get) => {
     linkMode: false,
     linkFrom: null,
     toasts: [],
+
+    paletteOpen: false,
+    exam: null,
 
     async boot(labId) {
       if (sim) return;
@@ -386,6 +410,34 @@ export const useSim = create<SimState>((set, get) => {
 
     setRightTab(tab) {
       set({ rightTab: tab });
+    },
+
+    setPalette(open) {
+      set({ paletteOpen: open });
+    },
+
+    startExam() {
+      const lab = get().lab;
+      if (!lab) return;
+      const minutes = lab.meta.examMinutes || 10;
+      set({ exam: { active: true, startedAt: Date.now(), minutes, finished: false }, hintsShown: {}, missionResults: null });
+      get().toast(`Экзамен начат: ${minutes} мин, подсказки скрыты`, "warning");
+    },
+
+    stopExam(finish = false) {
+      const exam = get().exam;
+      if (!exam) return;
+      set({ exam: { ...exam, active: false, finished: true } });
+      if (finish) {
+        get().toast("Время вышло — автопроверка миссий", "info");
+        get().runMissions();
+      } else {
+        get().toast("Экзамен завершён вручную", "info");
+      }
+    },
+
+    injectFaults(count = 1) {
+      sim?.post({ t: "faults", count, reqId: nextReq() });
     },
 
     runMissions() {

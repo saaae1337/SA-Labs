@@ -1,9 +1,13 @@
-/* SA Labs — роутер (Cisco IOS): ARP, IPv4, ICMP, статическая маршрутизация */
+/* SA Labs — роутер (Cisco IOS): ARP, IPv4, ICMP, статическая маршрутизация,
+   VLAN-транзит, DHCP-пулы (ip dhcp pool), NAT/PAT, ACL, traceroute. */
 import {
-  Frame, IcmpPacket, NodeCfg, inSubnet, ip2n, maskFromPrefix, networkOf,
+  Frame, IcmpPacket, NodeCfg, inSubnet, ip2n, maskFromPrefix, networkOf, wildcardMatch,
+  PORT_DHCP_CLIENT, PORT_DHCP_SERVER, NAT_TIMEOUT_ICMP_MS, NAT_TIMEOUT_TCP_MS, NAT_TIMEOUT_UDP_MS,
+  DhcpMsg, AclRule,
 } from "../core";
 import { IosPingDevice, Port } from "./base";
 import { handleIosLine, iosComplete, iosHelp } from "../cli/ios";
+import { DhcpClient, DhcpLease, poolForNetwork, leaseFromPool, existingLease, serverReply, poolPrefix, poolNetwork, ipInPoolNet, poolInRange, LeaseEntry } from "./dhcp";
 
 export interface RouteEntry {
   net: string;
@@ -15,16 +19,46 @@ export interface RouteEntry {
   type: "C" | "L" | "S";
 }
 
+export interface AclEntry { num: number; rules: AclRule[] }
+
+export interface NatEntry {
+  proto: "icmp" | "udp" | "tcp";
+  insideIp: string;
+  insidePort: number;          // для icmp — id, для tcp/udp — srcPort
+  outsideIp: string;
+  outsidePort: number;
+  dstIp: string;
+  dstPort: number;
+  static?: boolean;
+  expires: number;
+}
+
 interface Ipv4In {
-  srcIp: string; dstIp: string; ttl: number; icmp: IcmpPacket; inPort: string; size: number;
+  srcIp: string; dstIp: string; ttl: number; icmp?: IcmpPacket; udp?: any; tcp?: any;
+  inPort: string; size: number;
 }
 
 export class Router extends IosPingDevice {
   routes: RouteEntry[] = [];
+  acls = new Map<number, AclRule[]>();
+  natStatic: { local: string; global: string }[] = [];
+  natOverload: { acl: number; outsideIf: string } | null = null;
+  natTable = new Map<string, NatEntry>();
+  natPortSeq = 1024;
+  dhcpLeases = new Map<string, LeaseEntry>();
+  dhcpClients = new Map<string, DhcpClient>(); // iface → client
+  trace: {
+    dst: string; ttl: number; maxTtl: number; sentAt: number; out: (s: string) => void; finished: boolean;
+  } | null = null;
 
   applyLabConfig(cfg: NodeCfg): void {
     this.routes = [];
     this.arp.clear();
+    this.natTable.clear();
+    this.trace = null;
+    for (const [, c] of this.dhcpClients) c.stop(true);
+    this.dhcpClients.clear();
+    this.dhcpLeases.clear();
     for (let i = 0; i < 4; i++) {
       const name = `Gi0/${i}`;
       if (!this.ports.has(name)) {
@@ -38,8 +72,14 @@ export class Router extends IosPingDevice {
       const p = this.ports.get(ic.name);
       if (!p) continue;
       if (ic.mac) p.mac = ic.mac;
-      (p as any).ip = ic.ip || undefined;
-      (p as any).prefix = ic.prefix || (ic.ip ? 24 : undefined);
+      if (ic.dhcp) {
+        // адрес появится по DHCP после старта
+        (p as any).ip = undefined;
+        (p as any).prefix = undefined;
+      } else {
+        (p as any).ip = ic.ip || undefined;
+        (p as any).prefix = ic.prefix || (ic.ip ? 24 : undefined);
+      }
       p.description = ic.description;
       p.adminUp = ic.up !== false;
     }
@@ -49,8 +89,25 @@ export class Router extends IosPingDevice {
         nextHop: r.nextHop, ad: r.distance ?? 1, metric: 0, type: "S",
       });
     }
+    this.acls.clear();
+    for (const [num, rules] of Object.entries(cfg.acls || {})) {
+      this.acls.set(parseInt(num, 10), rules.map((r) => ({ ...r })));
+    }
+    this.natStatic = (cfg.natStatic || []).map((x) => ({ ...x }));
+    this.natOverload = cfg.natOverload ? { ...cfg.natOverload } : null;
     this.recomputeConnected();
     this.cli.mode = "user";
+    // DHCP-клиенты на интерфейсах
+    for (const ic of cfg.interfaces) {
+      if (ic.dhcp && this.ports.has(ic.name)) {
+        const client = new DhcpClient(this.makeDhcpOwner(ic.name));
+        this.dhcpClients.set(ic.name, client);
+        const p = this.ports.get(ic.name)!;
+        this.ctx.scheduleLocal(400, this.id, () => {
+          if (p.adminUp && p.operUp && !client.bound) client.start(ic.name);
+        }, `dhcp-boot:${this.id}:${ic.name}`);
+      }
+    }
   }
 
   linkMsg(p: Port, up: boolean): string | null {
@@ -97,7 +154,111 @@ export class Router extends IosPingDevice {
     return undefined;
   }
 
+  /* ---------------- DHCP ---------------- */
+
+  private makeDhcpOwner(ifName: string) {
+    return {
+      id: this.id,
+      hostname: this.cfg.hostname,
+      ctx: this.ctx,
+      chaddr: () => this.ports.get(ifName)?.mac || "",
+      sendUdpBroadcast: (udp: any) => {
+        const p = this.ports.get(ifName);
+        if (!p || !p.adminUp || !p.operUp) return;
+        const frame: Frame = {
+          srcMac: p.mac, dstMac: "FFFF.FFFF.FFFF", ethType: "ipv4", bytes: 14 + 20 + 8 + 120,
+          ip: { srcIp: (p as any).ip || "0.0.0.0", dstIp: "255.255.255.255", ttl: 64, proto: "udp", udp },
+        };
+        this.ctx.sendFrame(this.id, ifName, frame);
+      },
+      applyLease: (lease: DhcpLease, iface: string) => {
+        const p = this.ports.get(iface);
+        if (!p) return;
+        (p as any).ip = lease.ip;
+        (p as any).prefix = lease.prefix;
+        const ic = this.cfg.interfaces.find((x) => x.name === iface);
+        if (ic) { ic.ip = lease.ip; ic.prefix = lease.prefix; ic.dhcp = true; }
+        this.ctx.log("success", `${this.cfg.hostname}: интерфейс ${iface} получил ${lease.ip}/${lease.prefix} по DHCP`, this.id);
+        this.recomputeConnected();
+        this.ctx.onTopologyChange();
+      },
+      leaseLost: () => {
+        const ic = this.cfg.interfaces.find((x) => x.dhcp);
+        const p = ic ? this.ports.get(ic.name) : undefined;
+        if (ic && p) {
+          (p as any).ip = undefined; (p as any).prefix = undefined;
+          ic.ip = undefined; ic.prefix = undefined;
+          this.recomputeConnected();
+          this.ctx.log("warning", `${this.cfg.hostname}: DHCP-аренда на ${ic.name} истекла`, this.id);
+          this.ctx.onTopologyChange();
+        }
+      },
+      clientLog: (t: string) => this.ctx.consoleOut(this.id, t, true),
+    };
+  }
+
+  private dhcpServerHandle(msg: DhcpMsg, frame: Frame, inPort: Port): void {
+    const pools = this.cfg.dhcpPools || [];
+    if (!pools.length) return;
+    const myIp = (inPort as any).ip, pref = (inPort as any).prefix;
+    const ifaceNet = myIp && pref ? networkOf(myIp, pref) : null;
+    const pool = poolForNetwork(pools, ifaceNet);
+    if (!pool) return;
+    const now = this.ctx.now();
+    for (const [mac, l] of [...this.dhcpLeases.entries()]) if (l.expires <= now) this.dhcpLeases.delete(mac);
+    const clientMac = msg.clientMac || frame.srcMac;
+    const taken = new Set<string>();
+    for (const [mac, l] of this.dhcpLeases.entries()) if (mac !== clientMac) taken.add(l.ip);
+    taken.add(myIp || "");
+    if (pool.defaultRouter) taken.add(pool.defaultRouter);
+    const reply = (dhcp: DhcpMsg) => {
+      const f: Frame = {
+        srcMac: inPort.mac, dstMac: clientMac,
+        ethType: "ipv4", bytes: 14 + 20 + 8 + 130,
+        ip: { srcIp: myIp || "0.0.0.0", dstIp: "255.255.255.255", ttl: 64, proto: "udp", udp: { srcPort: PORT_DHCP_SERVER, dstPort: PORT_DHCP_CLIENT, dhcp } },
+      };
+      this.ctx.scheduleLocal(1, this.id, () => { if (inPort.operUp) this.ctx.sendFrame(this.id, inPort.name, f); });
+    };
+    if (msg.op === "discover") {
+      const prev = existingLease([...this.dhcpLeases.entries()].map(([mac, l]) => ({ ...l, mac })), clientMac);
+      const ip = prev ? prev.ip : (leaseFromPool(pool, taken) || "");
+      if (!ip) { reply({ op: "nak", xid: msg.xid, clientMac }); return; }
+      this.dhcpLeases.set(clientMac, { ip, mac: clientMac, hostname: msg.hostname, expires: now + (pool.leaseMin ?? 60) * 60_000 });
+      reply(serverReply(pool, ip, myIp || "0.0.0.0", "offer", msg.xid, clientMac, msg.hostname));
+      this.ctx.log("info", `dhcpd[${pool.id}]: OFFER ${ip} → ${clientMac}`, this.id);
+      return;
+    }
+    if (msg.op === "request") {
+      const prev = existingLease([...this.dhcpLeases.entries()].map(([mac, l]) => ({ ...l, mac })), clientMac);
+      const want = msg.requestedIp || prev?.ip || "";
+      if (!want || !ipInPoolNet(pool, want) || !poolInRange(pool, want) ||
+        (taken.has(want) && prev?.ip !== want)) {
+        reply({ op: "nak", xid: msg.xid, clientMac });
+        return;
+      }
+      this.dhcpLeases.set(clientMac, { ip: want, mac: clientMac, hostname: msg.hostname, expires: now + (pool.leaseMin ?? 60) * 60_000 });
+      reply(serverReply(pool, want, myIp || "0.0.0.0", "ack", msg.xid, clientMac, msg.hostname));
+      this.ctx.log("success", `dhcpd[${pool.id}]: ACK ${want} → ${clientMac}`, this.id);
+    }
+  }
+
   /* ---------------- ICMP ---------------- */
+
+  /** proxy-ARP для статических NAT-адресов: роутер отвечает за опубликованные хосты */
+  protected handleArp(frame: Frame, inPort: Port): void {
+    super.handleArp(frame, inPort);
+    const a = frame.arp!;
+    if (a.op === "request" && a.targetIp) {
+      const st = this.natStatic.find((s) => s.global === a.targetIp);
+      if (st && inPort.operUp) {
+        const rep: Frame = {
+          srcMac: inPort.mac, dstMac: a.senderMac, ethType: "arp", bytes: 42,
+          arp: { op: "reply", senderIp: a.targetIp, senderMac: inPort.mac, targetIp: a.senderIp, targetMac: a.senderMac },
+        };
+        this.ctx.scheduleLocal(0.3, this.id, () => { if (inPort.operUp) this.ctx.sendFrame(this.id, inPort.name, rep); });
+      }
+    }
+  }
 
   private sendIcmp(fromPortName: string, dstIp: string, icmp: IcmpPacket, ttl = 255): void {
     const fromPort = this.ports.get(fromPortName);
@@ -122,6 +283,161 @@ export class Router extends IosPingDevice {
     this.arpSend(egress.name, nextHop, frame, srcIp);
   }
 
+  /* ---------------- ACL ---------------- */
+
+  aclForIface(p: Port, dir: "in" | "out"): { num: number; rules: AclRule[] } | null {
+    const ic = this.cfg.interfaces.find((x) => x.name === p.name);
+    const num = dir === "in" ? ic?.aclIn : ic?.aclOut;
+    if (!num) return null;
+    const rules = this.acls.get(num);
+    if (!rules) return null;
+    return { num, rules };
+  }
+
+  aclCheck(rules: AclRule[], pkt: { proto: string; srcIp: string; dstIp: string; dstPort?: number; srcPort?: number; ackFlag?: boolean }): AclRule | null {
+    for (const r of rules) {
+      if (r.proto !== "ip" && r.proto !== pkt.proto) continue;
+      if (!wildcardMatch(pkt.srcIp, r.src, r.srcWc)) continue;
+      if (!wildcardMatch(pkt.dstIp, r.dst, r.dstWc)) continue;
+      if (r.eqPort != null && (r.proto === "tcp" || r.proto === "udp")) {
+        if (pkt.dstPort !== r.eqPort) continue;
+      }
+      if (r.ack && r.proto === "tcp" && !pkt.ackFlag) continue;
+      return r;
+    }
+    return null; // неявный deny any
+  }
+
+  private pktMeta(frame: Frame): { proto: string; srcIp: string; dstIp: string; dstPort?: number; srcPort?: number; ackFlag?: boolean } {
+    const ip = frame.ip!;
+    if (ip.proto === "tcp") return { proto: "tcp", srcIp: ip.srcIp, dstIp: ip.dstIp, dstPort: ip.tcp!.dstPort, srcPort: ip.tcp!.srcPort, ackFlag: ip.tcp!.flags.includes("ack") };
+    if (ip.proto === "udp") return { proto: "udp", srcIp: ip.srcIp, dstIp: ip.dstIp, dstPort: ip.udp!.dstPort, srcPort: ip.udp!.srcPort };
+    return { proto: "icmp", srcIp: ip.srcIp, dstIp: ip.dstIp };
+  }
+
+  /* ---------------- NAT ---------------- */
+
+  natKey(e: Pick<NatEntry, "proto" | "outsideIp" | "outsidePort" | "dstIp" | "dstPort">): string {
+    return `${e.proto}:${e.outsideIp}:${e.outsidePort}:${e.dstIp}:${e.dstPort}`;
+  }
+
+  private natInsideRole(p: Port): "inside" | "outside" | null {
+    const ic = this.cfg.interfaces.find((x) => x.name === p.name);
+    return ic?.nat || null;
+  }
+
+  private aclPermits(num: number, meta: { srcIp: string; dstIp: string; proto: string; dstPort?: number }): boolean {
+    const rules = this.acls.get(num);
+    if (!rules) return false;
+    const hit = this.aclCheck(rules, { ...meta, proto: meta.proto });
+    return !!hit && hit.action === "permit";
+  }
+
+  /** перевод пакета при движении inside → outside */
+  private natTranslateOut(frame: Frame, inPort: Port, outPort: Port): Frame | null {
+    const ip = frame.ip!;
+    const meta = this.pktMeta(frame);
+    // статические правила
+    const st = this.natStatic.find((s) => s.local === ip.srcIp);
+    if (st) {
+      this.touchNat({
+        proto: ip.proto as any, insideIp: ip.srcIp, insidePort: meta.srcPort ?? 0,
+        outsideIp: st.global, outsidePort: meta.srcPort ?? 0,
+        dstIp: ip.dstIp, dstPort: meta.dstPort ?? 0, static: true, expires: 0,
+      });
+      return this.rewriteSrc(frame, st.global, meta.srcPort ?? 0);
+    }
+    // PAT
+    if (this.natOverload && this.natOverload.outsideIf === outPort.name) {
+      const outIp = (outPort as any).ip;
+      if (!outIp) return null;
+      const permitted = this.aclPermits(this.natOverload.acl, { srcIp: ip.srcIp, dstIp: ip.dstIp, proto: meta.proto, dstPort: meta.dstPort });
+      if (!permitted) return null;
+      const inner = meta.srcPort ?? ip.icmp?.id ?? 0;
+      const e = this.findNatByInside(ip.proto, ip.srcIp, inner, ip.dstIp, meta.dstPort ?? 0);
+      const port = e ? e.outsidePort : this.allocPort();
+      this.touchNat({
+        proto: ip.proto as any, insideIp: ip.srcIp, insidePort: inner,
+        outsideIp: outIp, outsidePort: port, dstIp: ip.dstIp, dstPort: meta.dstPort ?? 0, expires: 0,
+      });
+      return this.rewriteSrc(frame, outIp, port);
+    }
+    return null;
+  }
+
+  /** обратный перевод outside → inside */
+  private natTranslateIn(frame: Frame, outPort: Port): Frame | null {
+    const ip = frame.ip!;
+    const meta = this.pktMeta(frame);
+    // статика: dst == глобальный адрес
+    const st = this.natStatic.find((s) => s.global === ip.dstIp);
+    if (st) {
+      this.touchNat({
+        proto: ip.proto as any, insideIp: st.local, insidePort: meta.dstPort ?? 0,
+        outsideIp: st.global, outsidePort: meta.dstPort ?? 0,
+        dstIp: ip.srcIp, dstPort: meta.srcPort ?? 0, static: true, expires: 0,
+      });
+      return this.rewriteDst(frame, st.local);
+    }
+    // PAT: поиск записи по (proto, outsidePort, источник)
+    if (this.natOverload && this.natOverload.outsideIf === outPort.name) {
+      const key = ip.proto === "icmp"
+        ? [...this.natTable.entries()].find(([_, e]) => e.proto === "icmp" && e.outsideIp === (outPort as any).ip && e.dstIp === ip.srcIp && e.outsidePort === (ip.icmp?.id ?? -1))
+        : [...this.natTable.entries()].find(([_, e]) => e.proto === ip.proto && e.outsideIp === (outPort as any).ip && e.outsidePort === (meta.dstPort ?? -1) && e.dstIp === ip.srcIp);
+      if (key) {
+        const e = key[1];
+        this.touchNat(e);
+        const f2 = this.rewriteDst(frame, e.insideIp);
+        if (ip.proto === "icmp" && f2.ip?.icmp) {
+          f2.ip.icmp = { ...f2.ip.icmp, id: e.insidePort };
+        } else if (f2.ip?.udp) {
+          f2.ip.udp = { ...f2.ip.udp, dstPort: e.insidePort };
+        } else if (f2.ip?.tcp) {
+          f2.ip.tcp = { ...f2.ip.tcp, dstPort: e.insidePort };
+        }
+        return f2;
+      }
+    }
+    return null;
+  }
+
+  private rewriteSrc(frame: Frame, newIp: string, newPort: number): Frame {
+    const ip = frame.ip!;
+    const f: Frame = { ...frame, ip: { ...ip, srcIp: newIp } };
+    if (ip.proto === "icmp" && f.ip!.icmp) f.ip!.icmp = { ...f.ip!.icmp, id: newPort };
+    if (ip.proto === "udp" && f.ip!.udp) f.ip!.udp = { ...f.ip!.udp, srcPort: newPort };
+    if (ip.proto === "tcp" && f.ip!.tcp) f.ip!.tcp = { ...f.ip!.tcp, srcPort: newPort };
+    return f;
+  }
+
+  private rewriteDst(frame: Frame, newIp: string): Frame {
+    const ip = frame.ip!;
+    return { ...frame, ip: { ...ip, dstIp: newIp } };
+  }
+
+  private allocPort(): number {
+    const port = this.natPortSeq++;
+    if (this.natPortSeq > 65000) this.natPortSeq = 1024;
+    return port;
+  }
+
+  private findNatByInside(proto: string, insideIp: string, insidePort: number, dstIp: string, dstPort: number): NatEntry | undefined {
+    for (const e of this.natTable.values()) {
+      if (e.proto === proto && e.insideIp === insideIp && e.insidePort === insidePort && e.dstIp === dstIp && e.dstPort === dstPort) return e;
+    }
+    return undefined;
+  }
+
+  private touchNat(e: NatEntry): void {
+    const timeout = e.proto === "icmp" ? NAT_TIMEOUT_ICMP_MS : e.proto === "udp" ? NAT_TIMEOUT_UDP_MS : NAT_TIMEOUT_TCP_MS;
+    e.expires = this.ctx.now() + timeout;
+    this.natTable.set(this.natKey(e), e);
+    this.ctx.scheduleLocal(timeout, this.id, () => {
+      const cur = this.natTable.get(this.natKey(e));
+      if (cur && cur.expires <= this.ctx.now()) this.natTable.delete(this.natKey(e));
+    }, `nat:${this.natKey(e)}`);
+  }
+
   /* ---------------- кадры ---------------- */
 
   handleFrame(frame: Frame, inPortName: string): void {
@@ -129,51 +445,92 @@ export class Router extends IosPingDevice {
     p.counters.rx += 1;
     if (frame.ethType === "arp") { this.handleArp(frame, p); return; }
     if (frame.ethType !== "ipv4" || !frame.ip) return;
+    let ip = frame.ip;
 
-    const pkt: Ipv4In = {
-      srcIp: frame.ip.srcIp, dstIp: frame.ip.dstIp, ttl: frame.ip.ttl,
-      icmp: frame.ip.icmp, inPort: inPortName, size: frame.ip.icmp.size,
-    };
-
-    const myIp = (p as any).ip;
-    if (pkt.dstIp === myIp) {
-      if (pkt.icmp.type === "echo") {
-        this.ctx.scheduleLocal(0.6, this.id, () => {
-          if (p.operUp) this.sendIcmp(p.name, pkt.srcIp, { type: "echo-reply", id: pkt.icmp.id, seq: pkt.icmp.seq, size: pkt.icmp.size });
-        });
-      } else if (pkt.icmp.type === "echo-reply") {
-        this.onPingReply(pkt.icmp.seq, pkt.ttl, pkt.srcIp);
-      } else if (pkt.icmp.type === "unreachable") {
-        this.onPingUnreachable(pkt.icmp.seq);
+    // DHCP-клиент роутера (WAN)
+    if (ip.udp && ip.udp.dstPort === PORT_DHCP_CLIENT && ip.udp.dhcp) {
+      for (const [ifName, client] of this.dhcpClients.entries()) {
+        const cp = this.ports.get(ifName);
+        if (cp && frame.ip!.dstIp === "255.255.255.255") client.onDhcp(ip.udp.dhcp, this.ctx.now());
       }
       return;
     }
 
-    if (pkt.dstIp === "255.255.255.255") return;
+    const myIp = (p as any).ip;
+
+    // широковещательные DHCP-запросы в пулы
+    if (ip.dstIp === "255.255.255.255") {
+      if (ip.udp?.dstPort === PORT_DHCP_SERVER && ip.udp.dhcp && (this.cfg.dhcpPools?.length)) {
+        this.dhcpServerHandle(ip.udp.dhcp, frame, p);
+      }
+      return;
+    }
+
+    // NAT: обратная трансляция на outside-интерфейсе ДО проверки локальной доставки
+    // (переведённые пакеты приходят на адрес самого роутера)
+    let work = frame;
+    let translated = false;
+    if (this.natInsideRole(p) === "outside") {
+      const t = this.natTranslateIn(frame, p);
+      if (t) { work = t; ip = t.ip!; translated = true; }
+    }
+
+    if (!translated && ip.dstIp === myIp) {
+      if (ip.icmp?.type === "echo") {
+        this.ctx.scheduleLocal(0.6, this.id, () => {
+          if (p.operUp) this.sendIcmp(p.name, ip.srcIp, { type: "echo-reply", id: ip.icmp!.id, seq: ip.icmp!.seq, size: ip.icmp!.size });
+        });
+      } else if (ip.icmp?.type === "echo-reply") {
+        if (this.trace && !this.trace.finished) this.onTraceReply(ip.srcIp);
+        this.onPingReply(ip.icmp.seq, ip.ttl, ip.srcIp);
+      } else if (ip.icmp?.type === "unreachable") {
+        this.onPingUnreachable(ip.icmp.seq);
+      } else if (ip.icmp?.type === "time-exceeded") {
+        this.onTraceTimeExceeded(ip.srcIp);
+      }
+      return;
+    }
 
     // транзитная маршрутизация
-    if (pkt.ttl <= 1) {
+    if (ip.ttl <= 1) {
       this.ctx.capture({
         srcNode: (frame as any)._srcNode || "?", srcPort: "?",
         dstNode: this.id, dstPort: inPortName,
         outcome: "dropped", dropReason: "TTL exceeded",
-        proto: "ICMP", summary: `TTL истёк на ${this.cfg.hostname} (${pkt.srcIp} → ${pkt.dstIp})`,
+        proto: protoNameOf(frame), summary: `TTL истёк на ${this.cfg.hostname} (${ip.srcIp} → ${ip.dstIp})`,
         length: frame.bytes, frame,
       });
-      this.sendIcmp(inPortName, pkt.srcIp, { type: "time-exceeded", code: "net", id: pkt.icmp.id, seq: pkt.icmp.seq, size: pkt.icmp.size });
+      this.sendIcmp(inPortName, ip.srcIp, { type: "time-exceeded", code: "net", id: ip.icmp?.id ?? 0, seq: ip.icmp?.seq ?? 0, size: ip.icmp?.size ?? 0 });
       return;
     }
 
-    const route = this.lookup(pkt.dstIp);
+    // входящий ACL (транзитные пакеты; для переведённых — по адресу после трансляции)
+    const meta = this.pktMeta(work);
+    const aclIn = this.aclForIface(p, "in");
+    if (aclIn && !translated) {
+      const hit = this.aclCheck(aclIn.rules, meta);
+      if (!hit || hit.action === "deny") {
+        this.ctx.capture({
+          srcNode: (frame as any)._srcNode || "?", srcPort: "?",
+          dstNode: this.id, dstPort: inPortName,
+          outcome: "dropped", dropReason: `ACL ${aclIn.num} deny`,
+          proto: protoNameOf(frame), summary: `${this.cfg.hostname}: пакет ${ip.srcIp} → ${ip.dstIp} запрещён ACL ${aclIn.num} (${hit ? hit.action : "implicit deny"}) на ${p.name} in`,
+          length: frame.bytes, frame,
+        });
+        return;
+      }
+    }
+
+    const route = this.lookup(ip.dstIp);
     if (!route) {
       this.ctx.capture({
         srcNode: (frame as any)._srcNode || "?", srcPort: "?",
         dstNode: this.id, dstPort: inPortName,
         outcome: "dropped", dropReason: "no route",
-        proto: "ICMP", summary: `${this.cfg.hostname}: нет маршрута к ${pkt.dstIp} — отправлен ICMP unreachable`,
+        proto: protoNameOf(frame), summary: `${this.cfg.hostname}: нет маршрута к ${ip.dstIp} — отправлен ICMP unreachable`,
         length: frame.bytes, frame,
       });
-      this.sendIcmp(inPortName, pkt.srcIp, { type: "unreachable", code: "net", id: pkt.icmp.id, seq: pkt.icmp.seq, size: pkt.icmp.size });
+      this.sendIcmp(inPortName, ip.srcIp, { type: "unreachable", code: "net", id: ip.icmp?.id ?? 0, seq: ip.icmp?.seq ?? 0, size: ip.icmp?.size ?? 0 });
       return;
     }
 
@@ -181,7 +538,7 @@ export class Router extends IosPingDevice {
     let nextHop: string | undefined;
     if (route.type === "C" || route.type === "L") {
       egress = this.ports.get(route.iface!);
-      nextHop = pkt.dstIp;
+      nextHop = ip.dstIp;
     } else if (route.nextHop) {
       egress = this.ifaceForNextHop(route.nextHop);
       nextHop = route.nextHop;
@@ -191,18 +548,53 @@ export class Router extends IosPingDevice {
         srcNode: (frame as any)._srcNode || "?", srcPort: "?",
         dstNode: this.id, dstPort: inPortName,
         outcome: "dropped", dropReason: "egress down",
-        proto: "ICMP", summary: `${this.cfg.hostname}: исходящий интерфейс недоступен для ${route.net}/${route.prefix}`,
+        proto: protoNameOf(frame), summary: `${this.cfg.hostname}: исходящий интерфейс недоступен для ${route.net}/${route.prefix}`,
         length: frame.bytes, frame,
       });
-      this.sendIcmp(inPortName, pkt.srcIp, { type: "unreachable", code: "host", id: pkt.icmp.id, seq: pkt.icmp.seq, size: pkt.icmp.size });
+      this.sendIcmp(inPortName, ip.srcIp, { type: "unreachable", code: "host", id: ip.icmp?.id ?? 0, seq: ip.icmp?.seq ?? 0, size: ip.icmp?.size ?? 0 });
       return;
     }
 
-    const fwd: Frame = {
+    // NAT: прямая трансляция при движении inside → outside
+    let fwd: Frame = {
       srcMac: egress.mac, dstMac: "FFFF.FFFF.FFFF", ethType: "ipv4",
       bytes: frame.bytes,
-      ip: { srcIp: pkt.srcIp, dstIp: pkt.dstIp, ttl: pkt.ttl - 1, proto: "icmp", icmp: pkt.icmp },
+      ip: { ...ip, ttl: ip.ttl - 1 },
     };
+    const inRole = this.natInsideRole(p);
+    const outRole = this.natInsideRole(egress);
+    if (inRole === "inside" && outRole === "outside") {
+      const t = this.natTranslateOut(frame, p, egress);
+      if (!t) {
+        this.ctx.capture({
+          srcNode: (frame as any)._srcNode || "?", srcPort: "?",
+          dstNode: this.id, dstPort: inPortName,
+          outcome: "dropped", dropReason: "NAT no translation",
+          proto: protoNameOf(frame), summary: `${this.cfg.hostname}: нет трансляции NAT для ${ip.srcIp} (${this.natOverload ? `ACL ${this.natOverload.acl} не пропустил` : "нет правила"})`,
+          length: frame.bytes, frame,
+        });
+        return;
+      }
+      fwd = { ...t, ip: { ...t.ip!, ttl: ip.ttl - 1 } };
+    }
+
+    // исходящий ACL
+    const aclOut = this.aclForIface(egress, "out");
+    if (aclOut) {
+      const meta2 = this.pktMeta(fwd);
+      const hit = this.aclCheck(aclOut.rules, meta2);
+      if (!hit || hit.action === "deny") {
+        this.ctx.capture({
+          srcNode: (frame as any)._srcNode || "?", srcPort: "?",
+          dstNode: this.id, dstPort: egress.name,
+          outcome: "dropped", dropReason: `ACL ${aclOut.num} deny`,
+          proto: protoNameOf(frame), summary: `${this.cfg.hostname}: пакет ${fwd.ip!.srcIp} → ${fwd.ip!.dstIp} запрещён ACL ${aclOut.num} (${hit ? hit.action : "implicit deny"}) на ${egress.name} out`,
+          length: fwd.bytes, frame,
+        });
+        return;
+      }
+    }
+
     this.arpSend(egress.name, nextHop, fwd, (egress as any).ip);
   }
 
@@ -232,6 +624,73 @@ export class Router extends IosPingDevice {
     return true;
   }
 
+  /* ---------------- traceroute ---------------- */
+
+  traceStart(dst: string, out: (s: string) => void): void {
+    this.trace = { dst, ttl: 1, maxTtl: 8, sentAt: 0, out, finished: false };
+    out(`Type escape sequence to abort.`);
+    out(`Tracing the route to ${dst}`);
+    this.traceProbe();
+  }
+
+  private traceProbe(): void {
+    const t = this.trace;
+    if (!t || t.finished) return;
+    if (t.ttl > t.maxTtl) {
+      t.finished = true;
+      this.trace = null;
+      this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+      return;
+    }
+    const r = this.lookup(t.dst);
+    let p: Port | undefined;
+    let nextHop: string | undefined;
+    if (r && (r.type === "C" || r.type === "L")) { p = this.ports.get(r.iface!); nextHop = t.dst; }
+    else { p = r?.nextHop ? this.ifaceForNextHop(r.nextHop) : undefined; nextHop = r?.nextHop; }
+    if (!p || !nextHop || !(p as any).ip) {
+      t.out(`  ${t.ttl}  * * *`);
+      t.ttl += 1;
+      this.ctx.scheduleLocal(50, this.id, () => this.traceProbe());
+      return;
+    }
+    const sentAt = this.ctx.now();
+    t.sentAt = sentAt;
+    const frame: Frame = {
+      srcMac: p.mac, dstMac: "FFFF.FFFF.FFFF", ethType: "ipv4",
+      bytes: 90,
+      ip: { srcIp: (p as any).ip, dstIp: t.dst, ttl: t.ttl, proto: "icmp", icmp: { type: "echo", id: 9, seq: t.ttl, size: 32 } },
+    };
+    this.arpSend(p.name, nextHop, frame, (p as any).ip);
+    this.ctx.scheduleLocal(2000, this.id, () => {
+      const t2 = this.trace;
+      if (!t2 || t2.finished || t2.ttl !== t.ttl) return;
+      t2.out(`  ${t2.ttl}  * * *`);
+      t2.ttl += 1;
+      this.traceProbe();
+    }, `trace:${this.id}:${t.ttl}`);
+  }
+
+  private onTraceTimeExceeded(srcIp: string): void {
+    const t = this.trace;
+    if (!t || t.finished) return;
+    const rtt = Math.max(1, Math.round(this.ctx.now() - t.sentAt));
+    t.out(`  ${t.ttl}  ${srcIp}  ${rtt} msec ${rtt} msec ${rtt} msec`);
+    this.ctx.removeLocal(`trace:${this.id}:${t.ttl}`);
+    t.ttl += 1;
+    this.traceProbe();
+  }
+
+  private onTraceReply(srcIp: string): void {
+    const t = this.trace;
+    if (!t || t.finished) return;
+    const rtt = Math.max(1, Math.round(this.ctx.now() - t.sentAt));
+    t.out(`  ${t.ttl}  ${srcIp}  ${rtt} msec ${rtt} msec ${rtt} msec`);
+    this.ctx.removeLocal(`trace:${this.id}:${t.ttl}`);
+    t.finished = true;
+    this.trace = null;
+    this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+  }
+
   /* ---------------- CLI ---------------- */
 
   cliPrompt(): string {
@@ -240,6 +699,7 @@ export class Router extends IosPingDevice {
       case "priv": return `${h}#`;
       case "conf": return `${h}(config)#`;
       case "if": return `${h}(config-if)#`;
+      case "dhcp": return `${h}(config-dhcp)#`;
       default: return `${h}>`;
     }
   }
@@ -253,6 +713,54 @@ export class Router extends IosPingDevice {
   cliHelp(line: string): string[] {
     return iosHelp(this, line);
   }
+
+  /* ---- синхронизация состояния NAT/ACL из cfg (после правок через CLI) ---- */
+
+  syncNatAcl(): void {
+    this.acls.clear();
+    for (const [num, rules] of Object.entries(this.cfg.acls || {})) {
+      this.acls.set(parseInt(num, 10), rules.map((r: any) => ({ ...r })));
+    }
+    this.natStatic = (this.cfg.natStatic || []).map((x: any) => ({ ...x }));
+    this.natOverload = this.cfg.natOverload ? { ...this.cfg.natOverload } : null;
+    this.natTable.clear();
+  }
+
+  startDhcpClient(ifName: string): void {
+    if (!this.ports.has(ifName)) return;
+    this.stopDhcpClient(ifName);
+    const client = new DhcpClient(this.makeDhcpOwner(ifName));
+    this.dhcpClients.set(ifName, client);
+    client.start(ifName);
+  }
+
+  stopDhcpClient(ifName: string): void {
+    const c = this.dhcpClients.get(ifName);
+    if (c) { c.stop(true); this.dhcpClients.delete(ifName); }
+    const ic = this.cfg.interfaces.find((x) => x.name === ifName);
+    const p = this.ports.get(ifName);
+    if (ic && p) {
+      (p as any).ip = undefined;
+      (p as any).prefix = undefined;
+      ic.ip = undefined;
+      ic.prefix = undefined;
+      this.recomputeConnected();
+      this.ctx.onTopologyChange();
+    }
+  }
+}
+
+function protoNameOf(f: Frame): string {
+  if (f.ip?.proto === "udp") return f.ip.udp?.dhcp ? "DHCP" : f.ip.udp?.dns ? "DNS" : "UDP";
+  if (f.ip?.proto === "tcp") return f.ip.tcp?.http ? "HTTP" : "TCP";
+  if (f.ip?.icmp) {
+    const t = f.ip.icmp.type;
+    if (t === "echo") return "ICMP Echo";
+    if (t === "echo-reply") return "ICMP Reply";
+    if (t === "unreachable") return "ICMP Unreachable";
+    if (t === "time-exceeded") return "ICMP TimeExceeded";
+  }
+  return "IPv4";
 }
 
 function prefixOfMask(mask: string): number {
@@ -264,3 +772,6 @@ function prefixOfMask(mask: string): number {
   while (v & 0x80000000) { c++; v = (v << 1) >>> 0; }
   return c;
 }
+
+void poolPrefix;
+void poolNetwork;

@@ -18,7 +18,8 @@ export type UiToWorker =
   | { t: "step"; ms: number }
   | { t: "nodeTables"; nodeId: string; reqId: number }
   | { t: "missions"; reqId: number }
-  | { t: "export"; reqId: number };
+  | { t: "export"; reqId: number }
+  | { t: "faults"; count: number; reqId: number };
 
 export interface NodeTables {
   nodeId: string;
@@ -27,6 +28,8 @@ export interface NodeTables {
   interfaces: {
     name: string; mac: string; ip?: string; prefix?: number; adminUp: boolean; operUp: boolean;
     mode?: string; vlan?: number; allowedVlans?: number[]; description?: string;
+    nat?: "inside" | "outside";
+    aclIn?: number; aclOut?: number;
     counters: { rx: number; tx: number; errors: number; drops: number };
     stpRole?: string; stpState?: string; portfast?: boolean; connected?: string;
   }[];
@@ -35,6 +38,10 @@ export interface NodeTables {
   routes: { net: string; prefix: number; type: string; nextHop?: string; iface?: string; ad: number; metric: number }[];
   vlans: { id: number; name: string }[];
   cliHistory: string[];
+  services?: { unit: string; running: boolean; desc: string }[];
+  dhcpLeases?: { ip: string; mac: string; hostname?: string; expiresMin: number }[];
+  natTranslations?: { proto: string; inside: string; outside: string; dst: string; expiresSec: number; static?: boolean }[];
+  acls?: { num: number; applied: string; rules: string[] }[];
 }
 
 export type WorkerToUi =
@@ -52,4 +59,5 @@ export type WorkerToUi =
   | { t: "tables"; reqId: number; tables: NodeTables | null }
   | { t: "missionsResult"; reqId: number; missions: { id: string; title: string; allPass: boolean; checks: { desc: string; pass: boolean; detail: string }[] }[] }
   | { t: "exportResult"; reqId: number; doc: LabDoc | null }
+  | { t: "faultsResult"; reqId: number; applied: string[] }
   | { t: "log"; severity: LogRecord["severity"]; text: string; node?: string };

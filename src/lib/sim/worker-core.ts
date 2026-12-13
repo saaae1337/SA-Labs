@@ -55,31 +55,36 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
     const dev = engine.nodes.get(nodeId);
     if (!dev) return null;
     const now = engine.clock;
-    return {
+    const interfaces = dev.portList().map((p) => {
+      const peerDev = p.peer ? engine!.nodes.get(p.peer.node) : undefined;
+      const peerPort = p.peer ? peerDev?.port(p.peer.port) : undefined;
+      const ic = (dev.cfg.interfaces || []).find((x: any) => x.name === p.name);
+      return {
+        name: p.name,
+        mac: p.mac,
+        ip: (p as any).ip,
+        prefix: (p as any).prefix,
+        adminUp: p.adminUp,
+        operUp: p.operUp,
+        mode: p.mode,
+        vlan: p.vlan,
+        allowedVlans: p.trunkAllowed instanceof Set ? [...p.trunkAllowed].sort((a, b) => a - b) : p.trunkAllowed === "all" ? [] : undefined,
+        description: p.description,
+        nat: ic?.nat,
+        aclIn: ic?.aclIn,
+        aclOut: ic?.aclOut,
+        counters: { ...p.counters },
+        stpRole: p.stpRole,
+        stpState: p.stpState,
+        portfast: p.stpPortfast,
+        connected: p.peer && peerPort ? `${peerDev!.cfg.hostname}:${peerPort.name}` : undefined,
+      };
+    });
+    const tables: NodeTables = {
       nodeId,
       hostname: dev.cfg.hostname,
       type: dev.type,
-      interfaces: dev.portList().map((p) => {
-        const peerDev = p.peer ? engine!.nodes.get(p.peer.node) : undefined;
-        const peerPort = p.peer ? peerDev?.port(p.peer.port) : undefined;
-        return {
-          name: p.name,
-          mac: p.mac,
-          ip: (p as any).ip,
-          prefix: (p as any).prefix,
-          adminUp: p.adminUp,
-          operUp: p.operUp,
-          mode: p.mode,
-          vlan: p.vlan,
-          allowedVlans: p.trunkAllowed instanceof Set ? [...p.trunkAllowed].sort((a, b) => a - b) : p.trunkAllowed === "all" ? [] : undefined,
-          description: p.description,
-          counters: { ...p.counters },
-          stpRole: p.stpRole,
-          stpState: p.stpState,
-          portfast: p.stpPortfast,
-          connected: p.peer && peerPort ? `${peerDev!.cfg.hostname}:${peerPort.name}` : undefined,
-        };
-      }),
+      interfaces,
       arp: [...dev.arp.entries()].sort((x, y) => x[0].localeCompare(y[0], undefined, { numeric: true })).map(([ip, e]) => ({
         ip, mac: e.mac, port: e.port,
         age: Math.max(0, Math.round((now - (e.expires - 240_000)) / 1000)),
@@ -87,7 +92,7 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       mac: dev.type === "switch-l2"
         ? [...(dev as any).macTable.entries()].map(([k, e]: [string, any]) => ({
             vlan: k.split(":")[0], mac: k.split(":")[1], port: e.port,
-          })).sort((x, y) => x.vlan.localeCompare(y.vlan, undefined, { numeric: true }) || x.mac.localeCompare(y.mac))
+          })).sort((x: any, y: any) => x.vlan.localeCompare(y.vlan, undefined, { numeric: true }) || x.mac.localeCompare(y.mac))
         : [],
       routes: dev.type === "router"
         ? (dev as any).routes.map((r: any) => ({
@@ -97,6 +102,58 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       vlans: dev.type === "switch-l2" ? (dev.cfg.vlans || []) : [],
       cliHistory: dev.cli.history.slice(-50),
     };
+
+    // службы сервера
+    if (dev.type === "server") {
+      const svc = (dev as any).svcRunning as Set<string>;
+      tables.services = ["sshd", "nginx", "named", "dhcpd"].map((u) => ({
+        unit: u, running: svc.has(u), desc: ({ sshd: "SSH-сервер", nginx: "веб-сервер HTTP", named: "DNS-сервер bind9", dhcpd: "DHCP-сервер" } as any)[u],
+      }));
+      const leases = (dev as any).dhcpLeases as Map<string, { ip: string; hostname?: string; expires: number }>;
+      if (leases) {
+        tables.dhcpLeases = [...leases.values()].filter((l) => l.expires > now).map((l) => ({
+          ip: l.ip, mac: "", hostname: l.hostname, expiresMin: Math.max(0, Math.round((l.expires - now) / 60000)),
+        }));
+      }
+    }
+
+    // DHCP-аренды роутера
+    if (dev.type === "router") {
+      const leases = (dev as any).dhcpLeases as Map<string, { ip: string; mac: string; hostname?: string; expires: number }>;
+      if (leases) {
+        tables.dhcpLeases = [...leases.values()].filter((l) => l.expires > now).map((l) => ({
+          ip: l.ip, mac: l.mac, hostname: l.hostname, expiresMin: Math.max(0, Math.round((l.expires - now) / 60000)),
+        }));
+      }
+      const natTable = (dev as any).natTable as Map<string, any> | undefined;
+      if (natTable) {
+        tables.natTranslations = [...natTable.values()].filter((e) => e.expires > now).map((e) => ({
+          proto: e.proto,
+          inside: `${e.insideIp}:${e.insidePort}`,
+          outside: `${e.outsideIp}:${e.outsidePort}`,
+          dst: `${e.dstIp}:${e.dstPort}`,
+          expiresSec: Math.max(0, Math.round((e.expires - now) / 1000)),
+          static: e.static,
+        }));
+      }
+      const acls = (dev as any).acls as Map<number, any[]> | undefined;
+      if (acls && acls.size) {
+        tables.acls = [...acls.entries()].map(([num, rules]) => {
+          const applied: string[] = [];
+          for (const ic of dev.cfg.interfaces || []) {
+            if (ic.aclIn === num) applied.push(`${ic.name} in`);
+            if (ic.aclOut === num) applied.push(`${ic.name} out`);
+          }
+          return {
+            num,
+            applied: applied.join(", ") || "не применён",
+            rules: rules.map((r) => `${r.action} ${r.proto} ${r.src}/${r.srcWc} → ${r.dst}/${r.dstWc}${r.eqPort != null ? ` eq ${r.eqPort}` : ""}`),
+          };
+        }).sort((a, b) => a.num - b.num);
+      }
+    }
+
+    return tables;
   }
 
   const handle = (msg: UiToWorker): void => {
@@ -211,6 +268,11 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       case "export":
         post({ t: "exportResult", reqId: msg.reqId, doc: engine.exportDoc() });
         break;
+      case "faults": {
+        const r = engine.injectFaults(msg.count || 1);
+        post({ t: "faultsResult", reqId: msg.reqId, applied: r.applied });
+        break;
+      }
     }
     flush();
   };

@@ -1,16 +1,16 @@
-/* SA Labs — левая панель: палитра устройств, лаборатории, свойства выбранного узла */
+/* SA Labs — левая панель: палитра устройств, генератор неисправностей, лаборатории */
 "use client";
 import React, { useRef, useState } from "react";
 import { useSim, sendRaw } from "@/lib/store";
-import { deviceIcon, IconTerminal, IconDelete, IconCable } from "./icons";
+import { deviceIcon, IconTerminal, IconDelete, IconCable, IconBolt } from "./icons";
 import { NodeType, LabDoc } from "@/lib/sim/core";
 import { saveLab, uid } from "@/lib/db";
 
 const PALETTE: { type: NodeType; title: string; hint: string }[] = [
-  { type: "pc", title: "ПК (Linux)", hint: "ip, ping — клиент" },
-  { type: "server", title: "Сервер (Linux)", hint: "как ПК, роль сервиса" },
-  { type: "switch-l2", title: "Коммутатор L2", hint: "Cisco IOS: VLAN, STP" },
-  { type: "router", title: "Роутер", hint: "Cisco IOS: маршрутизация" },
+  { type: "pc", title: "ПК (Linux)", hint: "ip · ping · dig · curl" },
+  { type: "server", title: "Сервер (Linux)", hint: "sshd · nginx · bind9 · dhcpd" },
+  { type: "switch-l2", title: "Коммутатор L2", hint: "IOS: VLAN · STP" },
+  { type: "router", title: "Роутер", hint: "IOS: NAT · ACL · DHCP" },
 ];
 
 export default function Sidebar() {
@@ -26,6 +26,7 @@ export default function Sidebar() {
   const labSourceId = useSim((s) => s.labSourceId);
   const loadLab = useSim((s) => s.loadLab);
   const newBlankLab = useSim((s) => s.newBlankLab);
+  const injectFaults = useSim((s) => s.injectFaults);
   const toast = useSim((s) => s.toast);
   const [showLabs, setShowLabs] = useState(true);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -87,6 +88,18 @@ export default function Sidebar() {
         </div>
       </div>
 
+      <div className="sb-section">
+        <h3>Диагностика</h3>
+        <button className="btn small warning" style={{ width: "100%" }} onClick={() => injectFaults(1)} title="Внести случайную неисправность в сеть">
+          <IconBolt /> Сломать сеть
+        </button>
+        <div className="sb-row" style={{ marginTop: 8 }}>
+          <span className="microlabel" style={{ lineHeight: 1.5 }}>
+            Генератор вносит случайную поломку: шлюз, интерфейс, VLAN, маршрут, служба или ACL. Найдите её с помощью ping / traceroute / инспектора.
+          </span>
+        </div>
+      </div>
+
       {selected && (
         <div className="sb-section">
           <h3>Устройство: {selected.hostname}</h3>
@@ -94,6 +107,13 @@ export default function Sidebar() {
             <div className="kv"><span>Тип</span><code>{selected.type === "router" ? "Роутер (IOS)" : selected.type === "switch-l2" ? "Коммутатор L2 (IOS)" : selected.type === "server" ? "Сервер Linux" : "ПК Linux"}</code></div>
             <div className="kv"><span>Порты</span><code>{selected.ports.length}</code></div>
             <div className="kv"><span>Конфиг</span><code>{selected.configDirty ? "изменён (не сохранён)" : "как startup"}</code></div>
+            {selected.services && (
+              <div className="svc-chips">
+                {["sshd", "nginx", "named", "dhcpd"].map((u) => (
+                  <span key={u} className={`svc-chip ${selected.services!.includes(u) ? "on" : ""}`}>{u}</span>
+                ))}
+              </div>
+            )}
           </div>
           <div className="sb-row">
             <button className="btn small primary" onClick={() => openTerminal(selected.id)}><IconTerminal /> Терминал</button>
@@ -103,7 +123,7 @@ export default function Sidebar() {
       )}
 
       <div className="sb-section">
-        <h3>Устройства ({nodes.length})</h3>
+        <h3>Устройства <b>{nodes.length}</b></h3>
         <div className="dev-list">
           {nodes.map((n) => (
             <button
@@ -118,13 +138,13 @@ export default function Sidebar() {
               <small>{n.type === "router" ? "роутер" : n.type === "switch-l2" ? "коммутатор" : n.type === "server" ? "сервер" : "ПК"}</small>
             </button>
           ))}
-          {!nodes.length && <div className="empty">Перетащите устройства из палитры</div>}
+          {!nodes.length && <div className="empty">Добавьте устройства из палитры</div>}
         </div>
       </div>
 
       <div className="sb-section">
         <h3 onClick={() => setShowLabs((x) => !x)} style={{ cursor: "pointer" }}>
-          Лаборатории {showLabs ? "▾" : "▸"}
+          Лаборатории <b>{labsList.length}</b> {showLabs ? "▾" : "▸"}
         </h3>
         {showLabs && (
           <>

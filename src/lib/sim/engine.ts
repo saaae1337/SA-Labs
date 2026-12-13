@@ -3,7 +3,7 @@
    VLAN 802.1Q, STP, детерминированность через seed. */
 import {
   AnimPkt, CaptureRecord, EventHeap, Frame, LabDoc, LabLink, LogRecord,
-  macBroadcast, macStp, Mission, MissionCheck, Rng, TopoLinkView, TopoNodeView, deepClone,
+  macBroadcast, macStp, MissionCheck, Rng, TopoLinkView, TopoNodeView, deepClone, inSubnet,
 } from "./core";
 import { DeviceCtx, Port, SimDevice } from "./devices/base";
 import { Host } from "./devices/host";
@@ -140,7 +140,56 @@ export class Engine {
       log: (sev, text, node) => this.log(sev, text, node),
       consoleOut: (nodeId, text, nl = true) => { if (!this.checkMode) this.outBuf.push({ nodeId, text, nl }); },
       onTopologyChange: () => { this.recomputeStp(); this.topoDirty = true; },
+      deviceExec: (nodeId, line) => {
+        const t = this.nodes.get(nodeId);
+        if (!t) return null;
+        try { return t.cliExec(line); } catch { return null; }
+      },
+      devicePrompt: (nodeId) => this.nodes.get(nodeId)?.cliPrompt() ?? null,
+      deviceMode: (nodeId) => this.nodes.get(nodeId)?.cli.mode ?? null,
+      deviceHostname: (nodeId) => this.nodes.get(nodeId)?.cfg.hostname ?? null,
+      deviceIsServer: (nodeId) => this.nodes.get(nodeId)?.type === "server",
+      deviceServiceRunning: (nodeId, unit) => {
+        const t = this.nodes.get(nodeId);
+        if (!t || t.type !== "server") return null;
+        return (t as any).svcRunning?.has(unit) ?? false;
+      },
+      deviceProbe: (fromNode, dstIp) => this.probeL3(fromNode, dstIp),
     };
+  }
+
+  /** статическая проверка достижимости L3 (для ssh/telnet): устройство существует,
+      маршрут у источника есть, у цели есть активный линк */
+  private probeL3(fromNode: string, dstIp: string): { ok: boolean; reason?: "no-route" | "no-device" | "down"; deviceId?: string } {
+    // найти цель по IP
+    let target: SimDevice | undefined;
+    let targetUp = false;
+    for (const dev of this.nodes.values()) {
+      const hasIp = dev.portList().some((p) => (p as any).ip === dstIp);
+      if (!hasIp) continue;
+      target = dev;
+      targetUp = dev.portList().some((p) => p.adminUp && p.operUp);
+      break;
+    }
+    if (!target) return { ok: false, reason: "no-device" };
+    if (!targetUp) return { ok: false, reason: "down" };
+    // маршрут у источника
+    const from = this.nodes.get(fromNode);
+    if (!from) return { ok: false, reason: "no-route" };
+    if (from instanceof Host) {
+      const p = from.mainPort;
+      const ip = p ? (p as any).ip : undefined;
+      const pref = p ? (p as any).prefix : undefined;
+      if (!ip || !pref) return { ok: false, reason: "no-route" };
+      const gw = inSubnet(dstIp, ip, pref) ? dstIp : (p as any).gateway;
+      if (!gw) return { ok: false, reason: "no-route" };
+    } else if (from instanceof Router) {
+      const r = from.lookup(dstIp);
+      if (!r) return { ok: false, reason: "no-route" };
+    } else {
+      return { ok: false, reason: "no-route" };
+    }
+    return { ok: true, deviceId: target.id };
   }
 
   outBuf: EngineOut["out"] = [];
@@ -497,12 +546,16 @@ export class Engine {
   topoView(): { nodes: TopoNodeView[]; links: TopoLinkView[] } {
     const nodes: TopoNodeView[] = [];
     for (const [id, dev] of this.nodes.entries()) {
+      const isHost = dev instanceof Host;
+      const svc = dev.type === "server" ? (dev as Host).svcRunning : undefined;
       nodes.push({
         id, type: dev.type, label: dev.label, hostname: dev.cfg.hostname,
         os: dev.type === "router" ? "cisco-ios-15" : dev.type === "switch-l2" ? "cisco-ios-15" : "linux",
         position: (dev as any)._position || { x: 100, y: 100 },
         ports: dev.portList().map((p) => dev.portView(p.name)),
         configDirty: JSON.stringify(dev.cfg) !== JSON.stringify(dev.startupCfg),
+        services: svc ? ["sshd", "nginx", "named", "dhcpd"].filter((u) => svc.has(u)) : undefined,
+        hasLease: isHost ? (dev as Host).hasDhcpLease : undefined,
       });
     }
     const links: TopoLinkView[] = [];
@@ -541,8 +594,69 @@ export class Engine {
         const dev = this.nodes.get(c.from);
         if (!dev) return { pass: false, detail: `Устройство ${c.from} не найдено` };
         const res = this.simPing(c.from, c.to, 2);
-        const pass = res.received === res.sent && res.sent > 0;
-        return { pass, detail: `ping ${c.to} с ${dev.hostname}: ${res.received}/${res.sent} ответов` };
+        const received = res.received;
+        const pass = c.expect === "fail" ? received === 0 : res.sent > 0 && received === res.sent;
+        const base = `ping ${c.to} с ${dev.hostname}: ${received}/${res.sent} ответов`;
+        return { pass, detail: c.expect === "fail" ? `${base} (ожидалась недоступность)` : base };
+      }
+      case "dhcp-lease": {
+        const dev = this.nodes.get(c.node!);
+        if (!dev || !(dev instanceof Host)) return { pass: false, detail: "Устройство не найдено или не хост" };
+        const p = dev.mainPort;
+        const ip = p ? (p as any).ip : undefined;
+        const pass = !!ip && dev.hasDhcpLease;
+        const sub = pass && c.subnet ? (inSubnet(ip!, c.subnet, c.prefix ?? 24) ? "" : ` (вне сети ${c.subnet}/${c.prefix ?? 24})`) : "";
+        return { pass: pass && !sub, detail: `${dev.hostname}: ${ip ? `адрес ${ip}/${(p as any).prefix}${dev.hasDhcpLease ? " по DHCP" : " (статический)"}` : "адреса нет"}${sub}` };
+      }
+      case "dns-resolves": {
+        const dev = this.nodes.get(c.node!);
+        if (!dev || !(dev instanceof Host)) return { pass: false, detail: "Устройство не найдено или не хост" };
+        const res = this.simDns(dev, c.name);
+        if (!res.answer) return { pass: false, detail: `${dev.hostname}: ${c.name} не resolves (${res.err || "нет ответа"})` };
+        const pass = !c.expect || res.answer === c.expect;
+        return { pass, detail: `${dev.hostname}: ${c.name} → ${res.answer}${c.expect && res.answer !== c.expect ? ` (ожидался ${c.expect})` : ""}` };
+      }
+      case "http-ok": {
+        const dev = this.nodes.get(c.from!);
+        if (!dev || !(dev instanceof Host)) return { pass: false, detail: "Устройство не найдено или не хост" };
+        const res = this.simHttp(dev, c.host, c.path || "/");
+        return { pass: res.status === 200, detail: `${dev.hostname}: curl ${c.host}${c.path || "/"} → ${res.status ? `HTTP ${res.status}` : res.err || "нет ответа"}` };
+      }
+      case "service-state": {
+        const dev = this.nodes.get(c.node!);
+        if (!dev || dev.type !== "server") return { pass: false, detail: "Сервер не найден" };
+        const running = (dev as any).svcRunning?.has(c.service) ?? false;
+        const pass = c.state === "running" ? running : !running;
+        return { pass, detail: `${dev.hostname}: ${c.service} ${running ? "running" : "stopped"} (ожидалось ${c.state})` };
+      }
+      case "acl-present": {
+        const dev = this.nodes.get(c.node!);
+        if (!dev || dev.type !== "router") return { pass: false, detail: "Роутер не найден" };
+        const r = dev as Router;
+        const rules = r.acls.get(c.num);
+        if (!rules?.length) return { pass: false, detail: `${dev.hostname}: ACL ${c.num} не существует` };
+        let pass = true;
+        let why = `ACL ${c.num} существует (${rules.length} правил)`;
+        if (c.iface) {
+          const ic = dev.cfg.interfaces.find((x: any) => x.name === c.iface);
+          const applied = c.dir === "out" ? ic?.aclOut : ic?.aclIn;
+          if (applied !== c.num) { pass = false; why = `ACL ${c.num} не применён к ${c.iface} ${c.dir || "in"} (сейчас: ${applied ?? "—"})`; }
+        }
+        if (pass && c.action) {
+          pass = rules.some((x) => x.action === c.action);
+          if (!pass) why = `в ACL ${c.num} нет правила ${c.action}`;
+        }
+        return { pass, detail: `${dev.hostname}: ${why}` };
+      }
+      case "nat-translation": {
+        const dev = this.nodes.get(c.node!);
+        if (!dev || dev.type !== "router") return { pass: false, detail: "Роутер не найден" };
+        const r = dev as Router;
+        if (c.insideIp) {
+          const hit = [...r.natTable.values()].find((e) => e.insideIp === c.insideIp) || r.natStatic.find((s) => s.local === c.insideIp);
+          return { pass: !!hit, detail: hit ? `${dev.hostname}: трансляция для ${c.insideIp} есть` : `${dev.hostname}: трансляций NAT для ${c.insideIp} нет` };
+        }
+        return { pass: r.natTable.size > 0 || r.natStatic.length > 0, detail: `${dev.hostname}: активных трансляций ${r.natTable.size}, статических ${r.natStatic.length}` };
       }
       default: break;
       case "iface-up": {
@@ -594,6 +708,64 @@ export class Engine {
     return { pass: false, detail: "Неизвестный тип проверки" };
   }
 
+  /** синхронный DNS-запрос через fast-forward (для автопроверки) */
+  simDns(dev: Host, name: string): { answer?: string; err?: string } {
+    this.checkMode = true;
+    let done = false;
+    let result: { answer?: string; err?: string } = {};
+    try {
+      dev.resolveDns(name, (ip, err) => {
+        result = ip ? { answer: ip } : { err };
+        done = true;
+      });
+      this.fastForward(8000, () => done);
+    } finally {
+      this.checkMode = false;
+    }
+    return result;
+  }
+
+  /** синхронный HTTP-запрос через fast-forward (для автопроверки) */
+  simHttp(dev: Host, host: string, path: string): { status?: number; err?: string } {
+    this.checkMode = true;
+    let done = false;
+    let result: { status?: number; err?: string } = {};
+    try {
+      dev.resolveDns(host, (ip, err) => {
+        if (!ip) { result = { err: err || "dns" }; done = true; return; }
+        const nh = (dev as any).nextHopFor?.(ip);
+        if (!nh?.ok) { result = { err: "no route" }; done = true; return; }
+        // тонкий HTTP-клиент: используем tcp-поля устройства
+        const tcp = {
+          dstIp: ip, dstPort: 80, host, path,
+          srcPort: 49000 + (Math.floor(this.clock) % 1000),
+          state: "syn-sent" as const,
+          startedAt: this.clock,
+          printed: false,
+          out: () => {},
+          onDone: undefined,
+        } as any;
+        const saveTcp = (dev as any).tcp;
+        (dev as any).tcp = tcp;
+        const saveBuf = this.outBuf;
+        this.outBuf = [];
+        (dev as any).sendTcp({ srcPort: tcp.srcPort, dstPort: 80, flags: ["syn"], seq: 1000, ackNum: 0 }, ip);
+        // перехват ответа: полагаемся на tcp.printed + сохранённый http
+        this.fastForward(10000, () => tcp.printed || !!(dev as any).tcp === false);
+        const wasPrinted = tcp.printed;
+        const gotRst = (dev as any).tcp === null;
+        this.outBuf = saveBuf;
+        (dev as any).tcp = saveTcp;
+        result = wasPrinted ? { status: 200 } : gotRst ? { err: "connection refused" } : { err: "timeout" };
+        done = true;
+      });
+      this.fastForward(12000, () => done);
+    } finally {
+      this.checkMode = false;
+    }
+    return result;
+  }
+
   /** синхронный ping через fast-forward (для автопроверки) */
   simPing(fromId: string, dst: string, count: number): { sent: number; received: number } {
     const dev = this.nodes.get(fromId);
@@ -631,6 +803,148 @@ export class Engine {
     return out;
   }
 
+  /* ---------------- генератор неисправностей ---------------- */
+
+  /** каталог поломок: применяется к текущей топологии, детерминированно по seed */
+  injectFaults(count = 1): { applied: string[] } {
+    const applied: string[] = [];
+    const catalog: (() => boolean)[] = [
+      // неверный шлюз у хоста
+      () => {
+        for (const dev of this.nodes.values()) {
+          if (!(dev instanceof Host)) continue;
+          const p = dev.mainPort;
+          const gw = p ? (p as any).gateway : undefined;
+          const ip = p ? (p as any).ip : undefined;
+          if (p && gw && ip) {
+            const wrong = ip.split(".").slice(0, 3).join(".") + ".254";
+            if (wrong !== gw) {
+              (p as any).gateway = wrong;
+              upsertIfaceCfgOf(dev, p.name, { gateway: wrong });
+              applied.push(`шлюз ${dev.hostname} → ${wrong} (несуществующий адрес)`);
+              return true;
+            }
+          }
+        }
+        return false;
+      },
+      // административное выключение интерфейса роутера
+      () => {
+        for (const dev of this.nodes.values()) {
+          if (!(dev instanceof Router)) continue;
+          for (const p of dev.portList()) {
+            if (p.adminUp && p.operUp && (p as any).ip) {
+              dev.setAdminUp(p.name, false);
+              upsertIfaceCfgOf(dev, p.name, { up: false });
+              applied.push(`интерфейс ${dev.hostname}:${p.name} выключен (shutdown)`);
+              return true;
+            }
+          }
+        }
+        return false;
+      },
+      // удалён статический маршрут
+      () => {
+        for (const dev of this.nodes.values()) {
+          if (!(dev instanceof Router)) continue;
+          const st = (dev.routes || []).find((r) => r.type === "S");
+          if (st) {
+            dev.routes = dev.routes.filter((r) => r !== st);
+            dev.cfg.routes = (dev.cfg.routes || []).filter((r: any) => !(r.dest === st.net));
+            applied.push(`на ${dev.hostname} удалён маршрут к ${st.net}/${st.prefix}`);
+            return true;
+          }
+        }
+        return false;
+      },
+      // остановлена служба на сервере
+      () => {
+        for (const dev of this.nodes.values()) {
+          if (dev.type !== "server") continue;
+          const svc = (dev as Host).svcRunning;
+          const units = [...svc];
+          if (units.length) {
+            const u = units[Math.floor(this.rng.next() * units.length)];
+            svc.delete(u);
+            const s = (dev.cfg.services || {}) as any;
+            if (s[u]) s[u].running = false;
+            applied.push(`на ${dev.hostname} остановлена служба ${u}`);
+            return true;
+          }
+        }
+        return false;
+      },
+      // неверный access VLAN на порту коммутатора
+      () => {
+        for (const dev of this.nodes.values()) {
+          if (!(dev instanceof SwitchL2)) continue;
+          for (const p of dev.portList()) {
+            if (p.mode === "access" && p.vlan === 1 && p.operUp) {
+              const vlans = dev.cfg.vlans || [];
+              const other = vlans.find((v) => v.id !== 1);
+              if (other) {
+                p.vlan = other.id;
+                upsertIfaceCfgOf(dev, p.name, { vlan: other.id });
+                applied.push(`порт ${dev.hostname}:${p.name} перенесён в VLAN ${other.id} (${other.name})`);
+                return true;
+              }
+            }
+          }
+        }
+        return false;
+      },
+      // ACL запрещает весь трафик на интерфейсе роутера
+      () => {
+        for (const dev of this.nodes.values()) {
+          if (!(dev instanceof Router)) continue;
+          for (const p of dev.portList()) {
+            if (p.adminUp && p.operUp && (p as any).ip && !dev.aclForIface(p, "in")) {
+              dev.cfg.acls = dev.cfg.acls || {};
+              dev.cfg.acls["199"] = [{ action: "deny", proto: "ip", src: "0.0.0.0", srcWc: "255.255.255.255", dst: "0.0.0.0", dstWc: "255.255.255.255" }];
+              const ic = dev.cfg.interfaces.find((x: any) => x.name === p.name);
+              if (!ic) continue;
+              ic.aclIn = 199;
+              dev.syncNatAcl();
+              applied.push(`на ${dev.hostname}:${p.name} применён запрещающий ACL 199`);
+              return true;
+            }
+          }
+        }
+        return false;
+      },
+      // DHCP-пул роутера очищен от default-router
+      () => {
+        for (const dev of this.nodes.values()) {
+          if (!(dev instanceof Router)) continue;
+          const pool = (dev.cfg.dhcpPools || [])[0];
+          if (pool?.defaultRouter) {
+            pool.defaultRouter = undefined;
+            applied.push(`в пуле DHCP ${dev.hostname}:${pool.id} удалён default-router`);
+            return true;
+          }
+        }
+        return false;
+      },
+    ];
+    for (let i = 0; i < count; i++) {
+      const tries = catalog.length;
+      let done = false;
+      for (let t = 0; t < tries && !done; t++) {
+        const fn = catalog[Math.floor(this.rng.next() * catalog.length)];
+        done = fn();
+      }
+      if (!done) break;
+    }
+    if (applied.length) {
+      this.log("warning", `В сеть внесено неисправностей: ${applied.length}. Диагностируйте и устраните их.`);
+      for (const a of applied) this.log("info", `Неисправность: ${a}`);
+      this.topoDirty = true;
+    } else {
+      this.log("info", "Подходящих узлов для внесения неисправностей не найдено");
+    }
+    return { applied };
+  }
+
   /* ---------------- экспорт текущего состояния ---------------- */
 
   exportDoc(): LabDoc {
@@ -656,21 +970,46 @@ export class Engine {
 
 /* ---------------- helpers ---------------- */
 
+function upsertIfaceCfgOf(dev: SimDevice, name: string, patch: any): void {
+  dev.cfg.interfaces = dev.cfg.interfaces || [];
+  let ic = dev.cfg.interfaces.find((x: any) => x.name === name);
+  if (!ic) { ic = { name }; dev.cfg.interfaces.push(ic); }
+  Object.assign(ic, patch);
+  for (const k of Object.keys(ic)) if ((ic as any)[k] === undefined) delete (ic as any)[k];
+}
+
 function protoOf(f: Frame): string {
   if (f.ethType === "arp") return "ARP";
   if (f.ethType === "stp") return "STP";
-  const icmp = f.ip?.icmp;
+  const ip = f.ip!;
+  if (ip.proto === "udp") {
+    if (ip.udp?.dhcp) {
+      const op = ip.udp.dhcp.op;
+      return `DHCP ${op.charAt(0).toUpperCase()}${op.slice(1)}`;
+    }
+    if (ip.udp?.dns) return ip.udp.dns.op === "query" ? "DNS Query" : "DNS Response";
+    return "UDP";
+  }
+  if (ip.proto === "tcp") return ip.tcp?.http ? "HTTP" : "TCP";
+  const icmp = ip.icmp;
   if (icmp?.type === "echo") return "ICMP Echo";
   if (icmp?.type === "echo-reply") return "ICMP Reply";
   if (icmp?.type === "unreachable") return "ICMP Unreachable";
   if (icmp?.type === "time-exceeded") return "ICMP TimeExceeded";
-  return f.ip ? "IPv4" : "Ethernet";
+  return "IPv4";
 }
 
 function animKind(f: Frame): string | null {
   if (f.ethType === "arp") return "arp";
   if (f.ethType === "stp") return null;
-  const t = f.ip?.icmp?.type;
+  const ip = f.ip!;
+  if (ip.proto === "udp") {
+    if (ip.udp?.dhcp) return "dhcp";
+    if (ip.udp?.dns) return "dns";
+    return null;
+  }
+  if (ip.proto === "tcp") return ip.tcp?.http ? "http" : "tcp";
+  const t = ip.icmp?.type;
   if (t === "echo") return "icmp-echo";
   if (t === "echo-reply") return "icmp-reply";
   if (t === "unreachable" || t === "time-exceeded") return "icmp-err";
@@ -686,12 +1025,32 @@ function summaryOf(f: Frame): string {
   }
   if (f.ethType === "stp") return `STP BPDU`;
   const ip = f.ip!;
-  const t = ip.icmp.type;
   const vlan = f.vlan ? `, VLAN ${f.vlan}` : "";
+  if (ip.proto === "udp") {
+    if (ip.udp?.dhcp) {
+      const d = ip.udp.dhcp;
+      const op = d.op.toUpperCase();
+      if (d.op === "discover" || d.op === "request") return `${op} от ${d.clientMac || ip.srcIp}${d.requestedIp ? `, хочет ${d.requestedIp}` : ""}${vlan}`;
+      return `${op} ${d.yiaddr || ""} от сервера ${d.serverId || ""}${vlan}`;
+    }
+    if (ip.udp?.dns) {
+      const d = ip.udp.dns;
+      return d.op === "query" ? `DNS: ${d.name}? A → ${ip.dstIp}${vlan}` : `DNS: ${d.name} = ${d.answer || "NXDOMAIN"}${vlan}`;
+    }
+    return `UDP ${ip.srcIp}:${ip.udp?.srcPort} → ${ip.dstIp}:${ip.udp?.dstPort}${vlan}`;
+  }
+  if (ip.proto === "tcp") {
+    const t = ip.tcp!;
+    const fl = t.flags.join("+").toUpperCase();
+    if (t.http?.kind === "request") return `HTTP GET ${t.http.host}${t.http.path} (${ip.srcIp} → ${ip.dstIp})${vlan}`;
+    if (t.http?.kind === "response") return `HTTP ${t.http.status} ${t.http.reason || ""} (${ip.srcIp} → ${ip.dstIp})${vlan}`;
+    return `TCP ${fl} ${ip.srcIp}:${t.srcPort} → ${ip.dstIp}:${t.dstPort}${vlan}`;
+  }
+  const t = ip.icmp?.type;
   if (t === "echo") return `Echo request ${ip.srcIp} → ${ip.dstIp}${vlan}`;
   if (t === "echo-reply") return `Echo reply ${ip.srcIp} → ${ip.dstIp}${vlan}`;
-  if (t === "unreachable") return `Destination ${ip.icmp.code === "host" ? "host" : "net"} unreachable (${ip.srcIp} → ${ip.dstIp})`;
-  if (t === "time-exceeded") return `Time to live exceeded (${ip.srcIp} → ${ip.dstIp})`;
+  if (t === "unreachable") return `Destination ${ip.icmp!.code === "host" ? "host" : "net"} unreachable (${ip.srcIp} → ${ip.dstIp})${vlan}`;
+  if (t === "time-exceeded") return `Time to live exceeded (${ip.srcIp} → ${ip.dstIp})${vlan}`;
   return `IPv4 ${ip.srcIp} → ${ip.dstIp}${vlan}`;
 }
 

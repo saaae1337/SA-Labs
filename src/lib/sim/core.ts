@@ -12,11 +12,15 @@ export interface IfaceCfg {
   gateway?: string;   // только для хостов
   mac?: string;
   up?: boolean;       // adminUp (по умолчанию true)
+  dhcp?: boolean;     // адрес по DHCP (клиент)
   mode?: "access" | "trunk";           // только коммутатор
   vlan?: number;                        // access vlan (по умолчанию 1)
   allowedVlans?: number[];              // trunk
   portfast?: boolean;
   description?: string;
+  nat?: "inside" | "outside";           // роутер: роль интерфейса в NAT
+  aclIn?: number;                       // роутер: входящий ACL
+  aclOut?: number;                      // роутер: исходящий ACL
 }
 
 export interface RouteCfg {
@@ -26,11 +30,55 @@ export interface RouteCfg {
   distance?: number;   // AD, по умолчанию 1
 }
 
+/* NAT на роутере */
+export interface NatStaticCfg { local: string; global: string }
+export interface NatOverloadCfg { acl: number; outsideIf: string; insideIf?: string }
+
+/* ACL: правило расширенного/стандартного списка */
+export interface AclRule {
+  action: "permit" | "deny";
+  proto: "ip" | "icmp" | "tcp" | "udp";
+  src: string; srcWc: string;      // "any" → 0.0.0.0/255.255.255.255
+  dst: string; dstWc: string;
+  eqPort?: number;                 // "eq N" — порт назначения
+  ack?: boolean;                   // "ack" — флаг ACK (для возвратного трафика)
+}
+
+export interface DhcpPoolCfg {
+  id: string;
+  network: string;                 // "192.168.10.0"
+  mask: string;                    // "255.255.255.0"
+  defaultRouter?: string;
+  dnsServer?: string;
+  start?: string;                  // начало диапазона выдачи
+  end?: string;
+  leaseMin?: number;               // виртуальных минут
+}
+
+export interface ServiceCfg {
+  sshd?: { running: boolean };
+  nginx?: { running: boolean; index: string };
+  named?: { running: boolean; records: Record<string, string> };
+  dhcpd?: {
+    running: boolean;
+    interface: string;             // какой интерфейс слушает (подсеть определяется по IP интерфейса)
+    start: string; end: string; prefix: number;
+    gateway: string; dns?: string; leaseMin?: number;
+  };
+}
+
 export interface NodeCfg {
   hostname: string;
   interfaces: IfaceCfg[];
   vlans?: { id: number; name: string }[];  // коммутатор
   routes?: RouteCfg[];                      // роутер
+  dnsServers?: string[];                    // хост: /etc/resolv.conf
+  hosts?: Record<string, string>;           // /etc/hosts: имя → IP
+  acls?: Record<string, AclRule[]>;         // роутер: "100" → правила
+  natStatic?: NatStaticCfg[];               // роутер
+  natOverload?: NatOverloadCfg;             // роутер
+  dhcpPools?: DhcpPoolCfg[];                // роутер
+  services?: ServiceCfg;                    // сервер
 }
 
 export interface LabNode {
@@ -50,16 +98,19 @@ export interface LabLink {
   length?: number; // метров
 }
 
-export interface MissionCheck {
-  type: "ping" | "iface-up" | "ip-in-subnet" | "route-exists" | "vlan-access" | "vlan-trunk-allows";
-  from?: string; to?: string;             // ping
-  node?: string; iface?: string;          // остальное
-  subnet?: string; prefix?: number;       // ip-in-subnet
-  dest?: string; mask?: string; nextHop?: string; // route-exists
-  vlan?: number; vlans?: number[];        // vlan*
-  expect?: "pass";
-  desc: string;
-}
+export type MissionCheck =
+  | { type: "ping"; from: string; to: string; expect?: "pass" | "fail"; desc: string }
+  | { type: "iface-up"; node: string; iface?: string; desc: string }
+  | { type: "ip-in-subnet"; node: string; subnet: string; prefix: number; desc: string }
+  | { type: "route-exists"; node: string; dest: string; mask?: string; nextHop?: string; desc: string }
+  | { type: "vlan-access"; node: string; iface: string; vlan: number; desc: string }
+  | { type: "vlan-trunk-allows"; node: string; iface: string; vlans: number[]; desc: string }
+  | { type: "dhcp-lease"; node: string; desc: string; prefix?: number; subnet?: string }
+  | { type: "dns-resolves"; node: string; name: string; expect?: string; desc: string }
+  | { type: "http-ok"; from: string; host: string; path?: string; desc: string }
+  | { type: "service-state"; node: string; service: "sshd" | "nginx" | "named" | "dhcpd"; state: "running" | "stopped"; desc: string }
+  | { type: "acl-present"; node: string; num: number; iface?: string; dir?: "in" | "out"; action?: "permit" | "deny"; desc: string }
+  | { type: "nat-translation"; node: string; insideIp?: string; desc: string };
 
 export interface Mission {
   id: string;
@@ -81,6 +132,7 @@ export interface LabDoc {
     difficulty?: string;
     created?: string;
     tags?: string[];
+    examMinutes?: number;
   };
   simulation: { seed: number; timeScale?: number };
   nodes: LabNode[];
@@ -91,6 +143,7 @@ export interface LabDoc {
 /* ---------- Пакеты ---------- */
 
 export type EthType = "arp" | "ipv4" | "stp";
+export type IpProto = "icmp" | "udp" | "tcp";
 
 export interface ArpPacket {
   op: "request" | "reply";
@@ -110,12 +163,69 @@ export interface IcmpPacket {
   size: number;
 }
 
+/* UDP: DNS и DHCP */
+export interface DnsMsg {
+  id: number;
+  op: "query" | "response";
+  name: string;
+  qtype?: "A";
+  rcode?: 0 | 3;              // NOERROR / NXDOMAIN
+  answer?: string;
+  ttlSec?: number;
+  server?: string;            // кто ответил (для вывода dig)
+}
+
+export interface DhcpMsg {
+  op: "discover" | "offer" | "request" | "ack" | "nak";
+  xid: number;
+  yiaddr?: string;            // предлагаемый адрес
+  serverId?: string;          // адрес DHCP-сервера
+  leaseMin?: number;
+  prefix?: number;
+  gateway?: string;
+  dns?: string;
+  requestedIp?: string;       // в request от клиента
+  clientMac?: string;         // chaddr
+  hostname?: string;
+}
+
+export interface UdpPacket {
+  srcPort: number;
+  dstPort: number;
+  dns?: DnsMsg;
+  dhcp?: DhcpMsg;
+}
+
+/* TCP: HTTP */
+export interface HttpMsg {
+  kind: "request" | "response";
+  method?: "GET";
+  path?: string;
+  host?: string;
+  userAgent?: string;
+  status?: number;
+  reason?: string;
+  body?: string;
+  server?: string;
+}
+
+export interface TcpPacket {
+  srcPort: number;
+  dstPort: number;
+  flags: ("syn" | "ack" | "fin" | "rst")[];
+  seq: number;
+  ackNum: number;
+  http?: HttpMsg;
+}
+
 export interface Ipv4Packet {
   srcIp: string;
   dstIp: string;
   ttl: number;
-  proto: "icmp";
-  icmp: IcmpPacket;
+  proto: IpProto;
+  icmp?: IcmpPacket;
+  udp?: UdpPacket;
+  tcp?: TcpPacket;
 }
 
 export interface Frame {
@@ -127,6 +237,15 @@ export interface Frame {
   arp?: ArpPacket;
   ip?: Ipv4Packet;
 }
+
+/* ---------- Порты приложений ---------- */
+
+export const PORT_DHCP_SERVER = 67;
+export const PORT_DHCP_CLIENT = 68;
+export const PORT_DNS = 53;
+export const PORT_HTTP = 80;
+export const PORT_SSH = 22;
+export const PORT_TELNET = 23;
 
 /* ---------- PRNG (mulberry32) ---------- */
 
@@ -140,6 +259,7 @@ export class Rng {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
   range(min: number, max: number): number { return min + this.next() * (max - min); }
+  int(min: number, max: number): number { return Math.floor(this.range(min, max + 1)); }
 }
 
 /* ---------- Min-heap очередь событий ---------- */
@@ -232,6 +352,10 @@ export const inSubnet = (ip: string, netIp: string, prefix: number): boolean =>
 
 export const wildcardOf = (mask: string): string => n2ip((~ip2n(mask)) >>> 0);
 
+/** совпадает ли ip с net по wildcard-маске ACL */
+export const wildcardMatch = (ip: string, net: string, wc: string): boolean =>
+  ((ip2n(ip) ^ ip2n(net)) & ~ip2n(wc)) >>> 0 === 0;
+
 export const isValidIp = (s: string): boolean => {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
   if (!m) return false;
@@ -246,6 +370,29 @@ export const isValidMask = (s: string): boolean => {
   return ((inv + 1) & inv) === 0; // непрерывная маска
 };
 
+export const isValidWildcard = (s: string): boolean => isValidMask(s);
+
+/** адрес +1 (для диапазонов DHCP) */
+export function ipNext(ip: string, step = 1): string {
+  return n2ip((ip2n(ip) + step) >>> 0);
+}
+
+export function ipInRange(ip: string, start: string, end: string): boolean {
+  const v = ip2n(ip);
+  return v >= ip2n(start) && v <= ip2n(end);
+}
+
+/** первый свободный адрес диапазона с учётом занятых */
+export function pickLease(start: string, end: string, taken: Set<string>): string | null {
+  let cur = start;
+  for (let i = 0; i < 1024; i++) {
+    if (ip2n(cur) > ip2n(end)) return null;
+    if (!taken.has(cur)) return cur;
+    cur = ipNext(cur);
+  }
+  return null;
+}
+
 export function randomMac(rng: Rng): string {
   const h = () =>
     Math.floor(rng.next() * 256).toString(16).padStart(2, "0").toUpperCase();
@@ -259,6 +406,8 @@ export const macStp = "0180.C200.0000";
 export const isMulticastMac = (m: string) => (parseInt(m.slice(0, 2), 16) & 1) === 1;
 
 export function fmtMac(m: string): string { return m.toUpperCase(); }
+
+export const isValidHostname = (s: string): boolean => /^[a-zA-Z0-9][a-zA-Z0-9\-.]{0,62}$/.test(s);
 
 /* ---------- Хелперы форматирования ---------- */
 
@@ -307,6 +456,8 @@ export interface TopoNodeView {
   position: { x: number; y: number };
   ports: PortView[];
   configDirty: boolean; // running ≠ startup
+  services?: string[];
+  hasLease?: boolean;
 }
 
 export interface TopoLinkView {
@@ -330,7 +481,7 @@ export interface CaptureRecord {
   dstPort: string;
   outcome: "sent" | "dropped" | "processed";
   dropReason?: string;
-  proto: string;           // ARP / ICMP / STP / ICMPv6...
+  proto: string;           // ARP / ICMP / STP / DHCP / DNS / TCP / HTTP
   summary: string;         // краткое описание
   length: number;
   frame: Frame;            // полный разбор в UI
@@ -365,3 +516,9 @@ export const STP = {
 };
 export const LINK_PROPAGATION_PER_M = 0.000005;   // мс на метр (≈200 000 км/с)
 export const NODE_PROC_DELAY = 0.6;               // базовая задержка обработки, мс
+export const DHCP_DEFAULT_LEASE_MIN = 60;         // виртуальных минут
+export const DNS_TIMEOUT_MS = 2000;
+export const TCP_TIMEOUT_MS = 3000;
+export const NAT_TIMEOUT_ICMP_MS = 30_000;
+export const NAT_TIMEOUT_UDP_MS = 30_000;
+export const NAT_TIMEOUT_TCP_MS = 120_000;

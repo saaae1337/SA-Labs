@@ -1,5 +1,6 @@
-/* SA Labs — редактор топологии: SVG-канвас, drag-and-drop, соединения,
-   зум/панорамирование, анимация пакетов, рентген-статусы портов. */
+/* SA Labs — редактор топологии v2: SVG-канвас в стиле чертежа.
+   Точка-решётка, прямоугольные пластины устройств с угловыми засечками,
+   порты-квадраты, янтарные пакеты, зум/панорамирование, drag-and-drop. */
 "use client";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSim, sendRaw } from "@/lib/store";
@@ -17,6 +18,17 @@ function linkEndpoints(nodes: TopoNodeView[], link: TopoLinkView): { x1: number;
   return { x1: a.position.x + NODE_W / 2, y1: a.position.y + NODE_H / 2 - 8, x2: b.position.x + NODE_W / 2, y2: b.position.y + NODE_H / 2 - 8 };
 }
 
+const PKT_COLORS: Record<string, string> = {
+  arp: "#FFB224",
+  dhcp: "#8FB6C0",
+  dns: "#C88A4E",
+  http: "#67C97C",
+  tcp: "#8FB6C0",
+  "icmp-echo": "#FFB224",
+  "icmp-reply": "#67C97C",
+  "icmp-err": "#E5584E",
+};
+
 export default function TopologyCanvas() {
   const nodes = useSim((s) => s.nodes);
   const links = useSim((s) => s.links);
@@ -25,8 +37,6 @@ export default function TopologyCanvas() {
   const selectedLinkId = useSim((s) => s.selectedLinkId);
   const linkMode = useSim((s) => s.linkMode);
   const linkFrom = useSim((s) => s.linkFrom);
-  const speed = useSim((s) => s.speed);
-  const paused = useSim((s) => s.paused);
   const canvasClickNode = useSim((s) => s.canvasClickNode);
   const selectNode = useSim((s) => s.selectNode);
   const selectLink = useSim((s) => s.selectLink);
@@ -40,22 +50,15 @@ export default function TopologyCanvas() {
   const dragRef = useRef<{ id: string; dx: number; dy: number } | null>(null);
   const panRef = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
 
-  // синхронизация позиций из воркера
   useEffect(() => {
     setPositions((prev) => {
       const next: Record<string, { x: number; y: number }> = { ...prev };
-      for (const n of nodes) {
-        if (!next[n.id]) next[n.id] = { ...n.position };
-      }
-      // удалить исчезнувшие
-      for (const id of Object.keys(next)) {
-        if (!nodes.find((n) => n.id === id)) delete next[id];
-      }
+      for (const n of nodes) if (!next[n.id]) next[n.id] = { ...n.position };
+      for (const id of Object.keys(next)) if (!nodes.find((n) => n.id === id)) delete next[id];
       return next;
     });
   }, [nodes]);
 
-  // rAF для анимации пакетов
   useEffect(() => {
     let raf = 0;
     let last = 0;
@@ -141,7 +144,7 @@ export default function TopologyCanvas() {
   };
 
   const nowV = estClock();
-  void tick; // обновление rAF
+  void tick;
 
   return (
     <div className="canvas-wrap" onWheel={onWheel}>
@@ -149,7 +152,6 @@ export default function TopologyCanvas() {
         ref={svgRef}
         className="topo-svg"
         onPointerDown={(e) => {
-          // пан по фону
           if ((e.target as Element).tagName === "svg" || (e.target as Element).classList.contains("grid-rect")) {
             panRef.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
             selectNode(null);
@@ -159,35 +161,33 @@ export default function TopologyCanvas() {
         onPointerUp={onPointerUp}
       >
         <defs>
-          <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
-            <path d="M28 0H0V28" fill="none" stroke="#1b2540" strokeWidth="1" />
+          <pattern id="dotgrid" width="26" height="26" patternUnits="userSpaceOnUse">
+            <circle cx="1.2" cy="1.2" r="1.2" fill="#23271F" />
           </pattern>
-          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-            <path d="M0 0L10 5L0 10z" fill="#475569" />
-          </marker>
         </defs>
-        <rect className="grid-rect" width="100%" height="100%" fill="url(#grid)" />
+        <rect className="grid-rect" width="100%" height="100%" fill="url(#dotgrid)" />
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
           {/* связи */}
           {links.map((l) => {
             const ep = linkEndpoints(nodes, l);
             if (!ep) return null;
             const sel = selectedLinkId === l.id;
+            const stroke = sel ? "#FFB224" : l.up ? "#3E443A" : "#6E2B26";
             return (
               <g key={l.id}>
                 <line
                   x1={ep.x1} y1={ep.y1} x2={ep.x2} y2={ep.y2}
-                  stroke={sel ? "#f59e0b" : l.up ? "#334768" : "#7f1d1d"}
-                  strokeWidth={sel ? 4 : 3}
-                  strokeLinecap="round"
+                  stroke={stroke}
+                  strokeWidth={sel ? 3 : 2}
+                  strokeLinecap="square"
                   className="link-line"
                   style={{ cursor: "pointer" }}
                   onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
                 />
-                <line x1={ep.x1} y1={ep.y1} x2={ep.x2} y2={ep.y2} stroke="transparent" strokeWidth={14}
+                <line className="link-hit" x1={ep.x1} y1={ep.y1} x2={ep.x2} y2={ep.y2} strokeWidth={14}
                   style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); selectLink(l.id); }} />
-                <circle cx={ep.x1} cy={ep.y1} r={4.5} fill={l.aOper ? "#10b981" : "#ef4444"} />
-                <circle cx={ep.x2} cy={ep.y2} r={4.5} fill={l.bOper ? "#10b981" : "#ef4444"} />
+                <rect className={`link-port ${l.aOper ? "up" : "down"}`} x={ep.x1 - 3.5} y={ep.y1 - 3.5} width={7} height={7} />
+                <rect className={`link-port ${l.bOper ? "up" : "down"}`} x={ep.x2 - 3.5} y={ep.y2 - 3.5} width={7} height={7} />
                 <text x={(ep.x1 + ep.x2) / 2} y={(ep.y1 + ep.y2) / 2 - 7} textAnchor="middle" className="link-label">
                   {l.length} м
                 </text>
@@ -207,8 +207,8 @@ export default function TopologyCanvas() {
             const p = a.dir === 1
               ? { x: ep.x1 + (ep.x2 - ep.x1) * t, y: ep.y1 + (ep.y2 - ep.y1) * t }
               : { x: ep.x2 + (ep.x1 - ep.x2) * t, y: ep.y2 + (ep.y1 - ep.y2) * t };
-            const color = a.kind === "arp" ? "#f59e0b" : a.kind === "icmp-reply" ? "#10b981" : a.kind === "icmp-err" ? "#ef4444" : "#38bdf8";
-            return <circle key={a.id} cx={p.x} cy={p.y} r={5} fill={color} opacity={raw > 1 ? 0 : 0.95} className="pkt" />;
+            const color = PKT_COLORS[a.kind] || "#FFB224";
+            return <rect key={a.id} className="pkt" x={p.x - 3.5} y={p.y - 3.5} width={7} height={7} fill={color} opacity={raw > 1 ? 0 : 0.95} />;
           })}
 
           {/* устройства */}
@@ -217,6 +217,7 @@ export default function TopologyCanvas() {
             const sel = selectedNodeId === n.id;
             const linkCandidate = linkMode && linkFrom === n.id;
             const allUp = n.ports.every((pt) => !pt.connected || pt.operUp);
+            const statusColor = allUp ? "#67C97C" : "#E8A13C";
             return (
               <g
                 key={n.id}
@@ -226,15 +227,27 @@ export default function TopologyCanvas() {
                 onClick={(e) => { e.stopPropagation(); canvasClickNode(n.id); }}
                 style={{ cursor: linkMode ? "crosshair" : "pointer" }}
               >
-                <rect width={NODE_W} height={NODE_H} rx={12} className="node-box" />
-                {sel && <rect width={NODE_W} height={NODE_H} rx={12} className="node-sel" />}
-                <g transform={`translate(${(NODE_W - 44) / 2}, 6)`} style={{ pointerEvents: "none" }}>
+                <rect width={NODE_W} height={NODE_H} className="node-plate" />
+                {/* угловые засечки */}
+                {[
+                  "M0 7V0H7", `M${NODE_W - 7} 0H${NODE_W}V7`,
+                  `M${NODE_W} ${NODE_H - 7}V${NODE_H}H${NODE_W - 7}`, `M7 ${NODE_H}H0V${NODE_H - 7}`,
+                ].map((d, i) => (
+                  <path key={i} d={d} className="node-corner" />
+                ))}
+                {sel && <rect width={NODE_W} height={NODE_H} fill="none" stroke="#FFB224" strokeWidth="1.4" />}
+                <g transform={`translate(${(NODE_W - 44) / 2}, 5)`} style={{ pointerEvents: "none" }}>
                   {deviceIcon(n.type, 44)}
                 </g>
-                <text x={NODE_W / 2} y={66} textAnchor="middle" className="node-label">{n.label || n.hostname}</text>
-                <text x={NODE_W / 2} y={81} textAnchor="middle" className="node-host">{n.hostname}</text>
-                <circle cx={12} cy={12} r={5} fill={allUp ? "#10b981" : "#f59e0b"} className="node-status" />
-                {n.configDirty && <text x={NODE_W - 10} y={16} textAnchor="middle" className="node-dirty">*</text>}
+                <text x={NODE_W / 2} y={64} textAnchor="middle" className="node-label">{n.label || n.hostname}</text>
+                <text x={NODE_W / 2} y={77} textAnchor="middle" className="node-host">{n.hostname}{n.hasLease ? " · dhcp" : ""}</text>
+                {n.services && n.services.length > 0 && (
+                  <text x={NODE_W / 2} y={87} textAnchor="middle" className="node-svcs">
+                    {n.services.join(" ")}
+                  </text>
+                )}
+                <rect x={8} y={8} width={6} height={6} fill={statusColor} />
+                {n.configDirty && <text x={NODE_W - 12} y={16} textAnchor="middle" className="node-dirty">*</text>}
               </g>
             );
           })}
@@ -244,7 +257,7 @@ export default function TopologyCanvas() {
       <div className="canvas-hud">
         <button className="hud-btn" onClick={fit} title="Вписать в экран">⤢</button>
         <span className="hud-clock" title="Виртуальное время симуляции">
-          {linkMode ? "Режим кабеля: выберите второе устройство" : `Время: ${fmtClock(nowV)}`}
+          {linkMode ? "РЕЖИМ КАБЕЛЯ" : `T+${fmtClock(nowV)}`}
         </span>
         {selectedNodeId || selectedLinkId ? (
           <button className="hud-btn danger" onClick={removeSelected} title="Delete — удалить выбранное">✕</button>
@@ -256,9 +269,13 @@ export default function TopologyCanvas() {
       </div>
       {linkMode && (
         <div className="canvas-banner">
-          Режим прокладки кабеля: кликните первое и второе устройство · Esc — отмена
+          Прокладка кабеля: кликните первое и второе устройство · Esc — отмена
         </div>
       )}
+      <div className="canvas-hint">
+        колесо — масштаб · перетаскивание фона — панорама<br />
+        двойной клик по устройству — терминал
+      </div>
     </div>
   );
 }

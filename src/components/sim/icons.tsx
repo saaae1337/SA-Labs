@@ -1,18 +1,16 @@
-/* SA Labs — SVG-иконки устройств (дизайн-система: тёмный сетевой вайб, cyan/violet) */
+/* SA Labs — SVG-иконки устройств v2: чертёжный стиль, жёсткие линии,
+   без градиентов и свечения. Палитра консоли: графит + янтарь. */
+
+const STROKE = "#B9B4A4";
 
 export function IconPC({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="6" y="8" width="36" height="24" rx="3" fill="#152238" stroke="#3b82f6" strokeWidth="2" />
-      <rect x="10" y="12" width="28" height="16" rx="1.5" fill="#0ea5e9" opacity="0.25" />
-      <path d="M10 12h28v16H10z" fill="url(#pcg)" opacity="0.35" />
-      <rect x="19" y="35" width="10" height="3" rx="1" fill="#3b82f6" />
-      <rect x="14" y="38" width="20" height="3" rx="1.5" fill="#1d4ed8" />
-      <defs>
-        <linearGradient id="pcg" x1="10" y1="12" x2="38" y2="28">
-          <stop stopColor="#06b6d4" /><stop offset="1" stopColor="#8b5cf6" />
-        </linearGradient>
-      </defs>
+      <rect x="7" y="9" width="34" height="22" fill="#12140F" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="10.5" y="12.5" width="27" height="15" fill="none" stroke="#FFB224" strokeWidth="1" opacity="0.85" />
+      <path d="M10.5 21.5h27M14 12.5v9M20 12.5v9" stroke="#FFB224" strokeWidth="0.9" opacity="0.4" />
+      <path d="M22 31v4M26 31v4" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="16" y="35" width="16" height="4" fill="#12140F" stroke={STROKE} strokeWidth="1.4" />
     </svg>
   );
 }
@@ -20,13 +18,14 @@ export function IconPC({ size = 44 }: { size?: number }) {
 export function IconServer({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="8" y="6" width="32" height="36" rx="3" fill="#152238" stroke="#8b5cf6" strokeWidth="2" />
-      <rect x="12" y="10" width="24" height="7" rx="1.5" fill="#8b5cf6" opacity="0.35" />
-      <rect x="12" y="20" width="24" height="7" rx="1.5" fill="#8b5cf6" opacity="0.25" />
-      <rect x="12" y="30" width="24" height="7" rx="1.5" fill="#8b5cf6" opacity="0.18" />
-      <circle cx="16" cy="13.5" r="1.6" fill="#34d399" />
-      <circle cx="16" cy="23.5" r="1.6" fill="#34d399" />
-      <circle cx="16" cy="33.5" r="1.6" fill="#f59e0b" />
+      <rect x="9" y="7" width="30" height="34" fill="#12140F" stroke={STROKE} strokeWidth="1.6" />
+      {[11.5, 19.5, 27.5].map((y, i) => (
+        <g key={i}>
+          <rect x="12.5" y={y} width="23" height="5.4" fill="none" stroke={STROKE} strokeWidth="1.1" opacity={0.9 - i * 0.18} />
+          <circle cx="15.6" cy={y + 2.7} r="1.1" fill={i === 2 ? "#FFB224" : "#67C97C"} />
+        </g>
+      ))}
+      <path d="M18 38h12M18 40.5h7" stroke={STROKE} strokeWidth="1.2" opacity="0.6" />
     </svg>
   );
 }
@@ -34,11 +33,13 @@ export function IconServer({ size = 44 }: { size?: number }) {
 export function IconSwitch({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="5" y="14" width="38" height="20" rx="3" fill="#152238" stroke="#06b6d4" strokeWidth="2" />
-      {[0, 1, 2, 3, 4, 5].map((i) => (
-        <rect key={i} x={9 + i * 5.4} y={i % 2 ? 24 : 18} width="3.6" height="6" rx="0.8" fill={i % 2 ? "#0e7490" : "#06b6d4"} />
+      <rect x="5" y="15" width="38" height="18" fill="#12140F" stroke={STROKE} strokeWidth="1.6" />
+      {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+        <rect key={i} x={8.6 + i * 4.1} y={i % 2 ? 25 : 18} width="2.6" height="5" fill={i % 3 === 0 ? "#FFB224" : STROKE} opacity={i % 3 === 0 ? 0.95 : 0.55} />
       ))}
-      <path d="M14 10l4-4M30 8l4 4" stroke="#67e8f9" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M5 38h38M38 15v-5M10 15v-5" stroke={STROKE} strokeWidth="1.2" opacity="0.5" />
+      <circle cx="10" cy="8" r="1.6" fill="#FFB224" />
+      <circle cx="38" cy="8" r="1.6" fill="none" stroke={STROKE} strokeWidth="1.1" />
     </svg>
   );
 }
@@ -46,38 +47,74 @@ export function IconSwitch({ size = 44 }: { size?: number }) {
 export function IconRouter({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <ellipse cx="24" cy="18" rx="18" ry="8" fill="#152238" stroke="#3b82f6" strokeWidth="2" />
-      <path d="M12 18h6M30 18h6M24 12v-3M24 24v3" stroke="#60a5fa" strokeWidth="2" strokeLinecap="round" />
-      <path d="M9 30c5 3 25 3 30 0" stroke="#3b82f6" strokeWidth="2" fill="none" />
-      <path d="M6 36c6 3.4 30 3.4 36 0" stroke="#1d4ed8" strokeWidth="2" fill="none" opacity="0.7" />
-      <circle cx="24" cy="18" r="3" fill="#06b6d4" />
+      <rect x="8" y="14" width="32" height="20" fill="#12140F" stroke={STROKE} strokeWidth="1.6" />
+      <circle cx="24" cy="24" r="6.5" fill="none" stroke="#FFB224" strokeWidth="1.3" />
+      <path d="M24 20.5v7M20.5 24h7" stroke="#FFB224" strokeWidth="1.3" />
+      <path d="M11 18.5h5M11 29.5h5M32 18.5h5M32 29.5h5" stroke={STROKE} strokeWidth="1.3" opacity="0.6" />
+      <path d="M16 41c2.6 0 2.6-2 5.3-2s2.7 2 5.4 2 2.6-2 5.3-2" stroke={STROKE} strokeWidth="1.3" opacity="0.7" />
+      <path d="M8 8.5h6M8 11.5h4" stroke="#FFB224" strokeWidth="1.1" opacity="0.75" />
     </svg>
   );
 }
 
-export function IconCable({ size = 22 }: { size?: number }) {
+/* ---- функциональные иконки ---- */
+
+export function IconCable({ size = 15 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <path d="M3 17c4 0 5-10 9-10s5 10 9 10" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" />
-      <circle cx="3" cy="17" r="2" fill="#f59e0b" />
-      <circle cx="21" cy="17" r="2" fill="#f59e0b" />
+      <path d="M3 17c4 0 5-10 9-10s5 10 9 10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" />
+      <rect x="1.6" y="15.6" width="3" height="3" fill="currentColor" />
+      <rect x="19.6" y="15.6" width="3" height="3" fill="currentColor" />
     </svg>
   );
 }
 
-export function IconDelete({ size = 16 }: { size?: number }) {
+export function IconDelete({ size = 14 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
     </svg>
   );
 }
 
-export function IconTerminal({ size = 16 }: { size?: number }) {
+export function IconTerminal({ size = 14 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" strokeWidth="2" />
-      <path d="M7 9l3 3-3 3M12 15h5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="3" y="4" width="18" height="16" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M7 9l3 3-3 3M12.5 15H17" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+export function IconCommand({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <path d="M9 9V6.5A2.5 2.5 0 1 0 6.5 9H9zm0 0v6m0-6h6m-6 6v2.5A2.5 2.5 0 1 1 6.5 15H9zm6-6V6.5A2.5 2.5 0 1 1 17.5 9H15zm0 0v6m0 0h2.5a2.5 2.5 0 1 1-2.5 2.5V15z" stroke="currentColor" strokeWidth="1.7" />
+    </svg>
+  );
+}
+
+export function IconBolt({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <path d="M13 3L5 13h6l-1 8 8-11h-6l1-7z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function IconShield({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function IconSearch({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M15.5 15.5L21 21" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" />
     </svg>
   );
 }
