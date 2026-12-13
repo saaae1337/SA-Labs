@@ -181,20 +181,22 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       };
     }
 
-    // Proxmox: гости и хранилища
+    // Proxmox: гости, снимки, бэкапы и хранилища
     if (dev.type === "proxmox") {
       const guests = (dev.cfg.guests || []) as GuestCfg[];
-      const used = 12 + guests.reduce((s, g) => s + g.diskGiB, 0);
+      const used = 12 + guests.reduce((s, g) => s + g.diskGiB, 0) + ((dev as any).backups || []).reduce((s: number, b: any) => s + b.sizeGiB, 0);
       tables.proxmox = {
         version: "pve-manager/8.2.4",
         guests: guests.map((g) => ({
           vmid: g.vmid, kind: g.kind, name: g.name, state: g.state, osKind: g.osKind, distro: g.distro,
           cores: g.cores, ramMiB: g.ramMiB, diskGiB: g.diskGiB, bridge: g.bridge, vlan: g.vlan,
+          snapshots: g.snapshots,
         })),
         storage: [
           { name: "local", type: "dir", totalGiB: dev.spec.diskGiB, usedGiB: Math.min(used, dev.spec.diskGiB) },
           { name: "local-lvm", type: "lvmthin", totalGiB: dev.spec.diskGiB, usedGiB: Math.min(used, dev.spec.diskGiB) },
         ],
+        backups: (dev as any).backups || [],
       };
     }
 
@@ -323,6 +325,20 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       case "guestState":
         engine.setGuestState(msg.parentId, msg.vmid, msg.state);
         break;
+      case "guestSnapshot": {
+        const ok = engine.guestSnapshot(msg.parentId, msg.vmid, msg.name);
+        if (!ok) {
+          const dev = engine.nodes.get(msg.parentId);
+          if (dev) engine.pushOut(msg.parentId, `qm: снимок «${msg.name}» уже существует или гость не найден`);
+        }
+        break;
+      }
+      case "guestRollback": {
+        const r = engine.guestRollback(msg.parentId, msg.vmid, msg.name);
+        if (!r.ok && r.reason) engine.pushOut(msg.parentId, `qm: ${r.reason}`);
+        post({ t: "linkResult", reqId: msg.reqId, ok: r.ok, reason: r.reason });
+        break;
+      }
       case "nodeTables":
         post({ t: "tables", reqId: msg.reqId, tables: collectTables(msg.nodeId) });
         break;

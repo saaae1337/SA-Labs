@@ -130,6 +130,7 @@ export class Proxmox extends SwitchL3 {
     if (c === "qm") return this.cmdQm(argv);
     if (c === "pct") return this.cmdPct(argv);
     if (c === "pvesm") return this.cmdPvesm(argv);
+    if (c === "vzdump") return this.cmdVzdump(argv);
     if (c === "pvecm") return ["Cluster information", "-------------------", "Name: (не настроен)", "Nodes: 1 (локальный узел без кластера)"];
     if (c === "systemctl") return this.cmdSystemctl(argv);
     if (c === "hostname") { if (argv[1]) { this.cfg.hostname = argv[1]; return [""]; } return [this.cfg.hostname]; }
@@ -166,10 +167,13 @@ export class Proxmox extends SwitchL3 {
     return [
       "Управление гипервизором Proxmox VE:",
       "  pveversion                   — версия PVE",
-      "  qm list|config|start|stop|shutdown|destroy|create|console <vmid>",
-      "  pct list|config|start|stop|destroy|create|enter <vmid>",
+      "  qm list|config|status|start|stop|shutdown|destroy|create|console|snapshot|snapshots|rollback <vmid>",
+      "  pct list|config|start|stop|destroy|create|enter|snapshot|snapshots|rollback <vmid>",
       "     create: qm create 100 --name web --cores 2 --memory 2048",
       "             --net0 virtio,bridge=vmbr0,tag=1 --os debian|windows",
+      "     snapshot: qm snapshot 100 pre-upgrade (CT — только в выключенном состоянии)",
+      "     rollback: qm rollback 100 pre-upgrade (гость должен быть остановлен)",
+      "  vzdump <vmid>                — резервная копия гостя в local",
       "  pvesm status                 — хранилища",
       "  pvecm status                 — состояние кластера",
       "  systemctl status|list-units  — службы pve (pveproxy, pvedaemon…)",
@@ -251,6 +255,67 @@ export class Proxmox extends SwitchL3 {
       return out;
     }
 
+    if (sub === "snapshots" || sub === "listsnapshot") {
+      const vmidF = parseInt(argv[2], 10);
+      const rows: string[] = [];
+      for (const g of guests) {
+        if (!isNaN(vmidF) && g.vmid !== vmidF) continue;
+        if (isNaN(vmidF) && !(g.snapshots || []).length) continue;
+        for (const s of g.snapshots || []) {
+          rows.push(`${String(g.vmid).padEnd(6)} ${s.name.padEnd(20)} OK, ${(g.diskGiB / 16).toFixed(1)}GB`);
+        }
+        if (vmidF === g.vmid) rows.push(`${String(g.vmid).padEnd(6)} ${"current".padEnd(20)} YES          You are here!`);
+      }
+      if (!rows.length) { out.push("(снимков нет — qm snapshot <vmid> <имя>)"); return out; }
+      out.push("VMID  NAME                 STATUS       DESCRIPTION");
+      out.push(...rows);
+      return out;
+    }
+
+    if (sub === "snapshot") {
+      const vmid2 = parseInt(argv[2], 10);
+      const name = argv[3];
+      if (!name) { out.push(`Usage: ${tool} snapshot <vmid> <имя-снимка>`); return out; }
+      const g = guests.find((x) => x.vmid === vmid2);
+      if (!g) { out.push(`${tool}: VM ${argv[2] || ""} не найдена`); return out; }
+      if (kind === "ct" && g.state === "running") { out.push(`${tool}: для снимка CT ${vmid2} остановите контейнер (ВМ снимаются на ходу)`); return out; }
+      const ok = this.ctx.guestSnapshot(this.id, vmid2, name.replace(/[^a-zA-Z0-9_-]/g, "_"));
+      if (!ok) { out.push(`${tool}: снимок «${name}» уже существует`); return out; }
+      out.push(`${tool}: снимок «${name.replace(/[^a-zA-Z0-9_-]/g, "_")}» создан${g.state === "running" ? " (на запущенной ВМ, без RAM)" : ""}`);
+      out.push(`Откат: ${tool} rollback ${vmid2} ${name.replace(/[^a-zA-Z0-9_-]/g, "_")} (гость должен быть остановлен)`);
+      return out;
+    }
+
+    if (sub === "rollback") {
+      const vmid2 = parseInt(argv[2], 10);
+      const name = argv[3];
+      if (!name) { out.push(`Usage: ${tool} rollback <vmid> <имя-снимка>`); return out; }
+      const r = this.ctx.guestRollback(this.id, vmid2, name);
+      if (!r.ok) { out.push(`${tool}: ${r.reason}`); return out; }
+      out.push(`${tool}: ${kind === "vm" ? "ВМ" : "CT"} ${vmid2} откачена к снимку «${name}»`);
+      return out;
+    }
+
+    if (sub === "status") {
+      const vmid2 = parseInt(argv[2], 10);
+      const g = guests.find((x) => x.vmid === vmid2);
+      if (!g) { out.push(`${tool}: VM ${argv[2] || ""} не найдена`); return out; }
+      if (argv.includes("--verbose") || argv.includes("-v")) {
+        if (g.state !== "running") { out.push(`status: ${g.state}`); out.push("qmp status: halted"); return out; }
+        const seedLoad = ((vmid2 % 7) + 1) / 10;
+        out.push(`status: running`);
+        out.push(`qmp status: running`);
+        out.push(`cpu: ${seedLoad.toFixed(3)}  (${Math.round(seedLoad * 100)}%)`);
+        out.push(`mem: ${Math.round(g.ramMiB * (0.3 + seedLoad * 0.4))}/${g.ramMiB} MB`);
+        out.push(`maxmem: ${g.ramMiB} MB`);
+        out.push(`uptime: ${Math.floor(Math.max(60, (this.ctx.now() % 360000) / 1000))}s`);
+        out.push(`netin/netout: ${(vmid2 % 97 + 11)} MB / ${(vmid2 % 53 + 5)} MB`);
+        return out;
+      }
+      out.push(`status: ${g.state}`);
+      return out;
+    }
+
     const vmid = parseInt(argv[2], 10);
     const g = guests.find((x) => x.vmid === vmid);
     if (sub === "config" || sub === "show") {
@@ -293,14 +358,34 @@ export class Proxmox extends SwitchL3 {
       out.push(this.ctx.devicePrompt(gid) || "");
       return out;
     }
-    out.push(`Usage: ${tool} list|create|config|start|stop|destroy${kind === "vm" ? "|console" : "|enter"} <vmid>`);
+    out.push(`Usage: ${tool} list|create|config|status|snapshot|snapshots|rollback|start|stop|destroy${kind === "vm" ? "|console" : "|enter"} <vmid>`);
     return out;
+  }
+
+  /** vzdump — резервное копирование гостя в local */
+  private cmdVzdump(argv: string[]): string[] {
+    const vmid = parseInt(argv[1], 10);
+    if (!(vmid >= 100)) { return ["Usage: vzdump <vmid> — бэкап гостя в хранилище local"]; }
+    const g = (this.cfg.guests || []).find((x) => x.vmid === vmid);
+    if (!g) return ["vzdump: VM не найдена"]; 
+    const size = Math.max(1, Math.round(g.diskGiB * 0.45 * 10) / 10);
+    const stamp = new Date(1700000000000 + Math.floor(this.ctx.now() * 1000)).toISOString().slice(0, 19).replace(/[:T-]/g, "_");
+    const file = g.kind === "vm"
+      ? `vzdump-qemu-${vmid}-${stamp}.vma.zst`
+      : `vzdump-lxc-${vmid}-${stamp}.tar.zst`;
+    const backups = (this as any).backups = ((this as any).backups || []) as { vmid: number; file: string; sizeGiB: number; at: number }[];
+    backups.push({ vmid, file, sizeGiB: size, at: this.ctx.now() });
+    return [
+      `INFO: starting new backup job: vzdump ${vmid} --storage local --mode snapshot`,
+      `INFO: Starting Backup of VM ${vmid} (${g.name})`,
+      `INFO: creating vzdump archive '${file}'`,
+      `INFO: Backup finished successfully (${size} GiB)`];
   }
 
   private cmdPvesm(argv: string[]): string[] {
     const sub = argv[1];
     if (sub && sub !== "status") { return ["Usage: pvesm status"]; }
-    const usedLocal = 12 + (this.cfg.guests || []).reduce((s, g) => s + g.diskGiB, 0);
+    const usedLocal = 12 + (this.cfg.guests || []).reduce((s, g) => s + g.diskGiB, 0) + ((this as any).backups || []).reduce((s: number, b: any) => s + b.sizeGiB, 0);
     return [
       "Name             Type     Content           UIpath    Total     Used       Avail  %",
       `local            dir      vztmpl,iso,backup local     ${this.spec.diskGiB}G      ${usedLocal}G        ${this.spec.diskGiB - usedLocal}G  ${Math.round((usedLocal / this.spec.diskGiB) * 100)}%`,
@@ -399,7 +484,7 @@ export class Proxmox extends SwitchL3 {
   }
 
   cliComplete(line: string): { completed?: string; lines?: string[] } {
-    const CMDS = ["pveversion", "qm", "pct", "pvesm", "pvecm", "systemctl", "ip", "ping", "ss", "cat", "hostname", "uname", "console", "clear", "help", "poweroff", "reboot", "exit"];
+    const CMDS = ["pveversion", "qm", "pct", "pvesm", "pvecm", "vzdump", "systemctl", "ip", "ping", "ss", "cat", "hostname", "uname", "console", "clear", "help", "poweroff", "reboot", "exit"];
     const tokens = line.split(/\s+/);
     const last = (tokens[tokens.length - 1] ?? "").toLowerCase();
     if (tokens.length <= 1) {
@@ -410,7 +495,7 @@ export class Proxmox extends SwitchL3 {
     }
     const t0 = tokens[0].toLowerCase();
     if ((t0 === "qm" || t0 === "pct") && tokens.length === 2) {
-      const acts = t0 === "qm" ? ["list", "create", "config", "start", "stop", "shutdown", "destroy", "console"] : ["list", "create", "config", "start", "stop", "destroy", "enter"];
+      const acts = t0 === "qm" ? ["list", "create", "config", "status", "snapshot", "snapshots", "rollback", "start", "stop", "shutdown", "destroy", "console"] : ["list", "create", "config", "snapshot", "snapshots", "rollback", "start", "stop", "destroy", "enter"];
       const cands = acts.filter((a) => a.startsWith(last));
       if (cands.length === 1) return { completed: `${t0} ${cands[0]} `, lines: [] };
       if (cands.length > 1) return { lines: cands };

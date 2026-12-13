@@ -22,6 +22,8 @@ export type UiToWorker =
   | { t: "addGuest"; parentId: string; guest: import("./sim/core").GuestCfg }
   | { t: "removeGuest"; parentId: string; vmid: number }
   | { t: "guestState"; parentId: string; vmid: number; state: "stopped" | "running" }
+  | { t: "guestSnapshot"; parentId: string; vmid: number; name: string }
+  | { t: "guestRollback"; parentId: string; vmid: number; name: string; reqId: number }
   | { t: "nodeTables"; nodeId: string; reqId: number }
   | { t: "missions"; reqId: number }
   | { t: "export"; reqId: number }
@@ -63,8 +65,9 @@ export interface NodeTables {
   };
   proxmox?: {
     version: string;
-    guests: { vmid: number; kind: "vm" | "ct"; name: string; state: string; osKind: string; distro: string; cores: number; ramMiB: number; diskGiB: number; bridge: string; vlan: number }[];
+    guests: { vmid: number; kind: "vm" | "ct"; name: string; state: string; osKind: string; distro: string; cores: number; ramMiB: number; diskGiB: number; bridge: string; vlan: number; snapshots?: { name: string; at: number }[] }[];
     storage: { name: string; type: string; totalGiB: number; usedGiB: number }[];
+    backups?: { vmid: number; file: string; sizeGiB: number; at: number }[];
   };
 }
 

@@ -135,6 +135,7 @@ export default function ContextMenu() {
               <button className="ctx-item" onClick={() => { close(); addNode("switch-l3"); }}>Коммутатор L3</button>
               <button className="ctx-item" onClick={() => { close(); addNode("router"); }}>Роутер</button>
               <button className="ctx-item" onClick={() => { close(); addNode("firewall"); }}>Файрвол</button>
+              <button className="ctx-item" onClick={() => { close(); addNode("pdu"); }}>PDU стойки (питание)</button>
             </>
           ) : item("Добавить устройство ▸", () => setSubAdd(true))}
           {item("Проложить кабель", () => { startLink(); })}

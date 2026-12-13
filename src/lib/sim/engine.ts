@@ -13,6 +13,7 @@ import { SwitchL2 } from "./devices/switch";
 import { SwitchL3 } from "./devices/switch3";
 import { Firewall } from "./devices/firewall";
 import { Proxmox } from "./devices/proxmox";
+import { Pdu } from "./devices/pdu";
 import { cableById, checkCableConnect, lengthFromCanvas, specOf, ethPortsOf } from "./hardware";
 
 interface SimLink extends LabLink {
@@ -117,6 +118,7 @@ export class Engine {
       type === "proxmox" ? new Proxmox(id, type as any, label, cfg) :
       type === "switch-l3" ? new SwitchL3(id, type as any, label, cfg) :
       type === "switch-l2" ? new SwitchL2(id, type as any, label, cfg) :
+      type === "pdu" ? new Pdu(id, type as any, label, cfg) :
       new Host(id, type as any, label, cfg);
     dev.ctx = this.ctxFor(dev);
     dev.applyLabConfig(dev.cfg);
@@ -187,13 +189,15 @@ export class Engine {
       guestCreate: (parentId, g) => this.addGuest(parentId, g),
       guestRemove: (parentId, vmid) => this.removeGuest(parentId, vmid),
       guestState: (parentId, vmid, state) => this.setGuestState(parentId, vmid, state),
+      guestSnapshot: (parentId, vmid, name) => this.guestSnapshot(parentId, vmid, name),
+      guestRollback: (parentId, vmid, name) => this.guestRollback(parentId, vmid, name),
     };
   }
 
-  /** peer console-порта: консольный кабель USB-A ↔ Console RJ45 */
+  /** peer console-порта: консольный кабель USB-A или USB-C ↔ Console RJ45 */
   consolePeerOf(nodeId: string): string | null {
     for (const l of this.links.values()) {
-      if (l.cable !== "console") continue;
+      if (l.cable !== "console" && l.cable !== "console-c") continue;
       const ends = [l.a, l.b];
       const mine = ends.find((e) => e.node === nodeId);
       if (!mine) continue;
@@ -201,9 +205,9 @@ export class Engine {
       const myPort = this.nodes.get(mine.node)?.port(mine.port);
       const otherPort = this.nodes.get(other.node)?.port(other.port);
       if (!myPort || !otherPort) continue;
-      // ответ — устройство с console-портом (проверка что мой конец — usba)
-      if (myPort.connector === "usba" && otherPort.connector === "console") return other.node;
-      if (myPort.connector === "console" && otherPort.connector === "usba") return other.node;
+      // ответ — устройство с console-портом (проверка что мой конец — USB)
+      if ((myPort.connector === "usba" || myPort.connector === "usbc") && otherPort.connector === "console") return other.node;
+      if (myPort.connector === "console" && (otherPort.connector === "usba" || otherPort.connector === "usbc")) return other.node;
     }
     return null;
   }
@@ -274,6 +278,12 @@ export class Engine {
 
   removeLocal(key: string): void { this.heap.removeKey(key); }
 
+  /** вывод строки в терминал узла (для асинхронных сообщений движка — qm/pct и т.п.) */
+  pushOut(nodeId: string, text: string): void {
+    if (this.checkMode) return;
+    this.outBuf.push({ nodeId, text, nl: true });
+  }
+
   /* ---------------- продвижение времени ---------------- */
 
   advance(dtMs: number): void {
@@ -287,8 +297,9 @@ export class Engine {
       try { (ev as any).fn(); } catch (e) { this.log("error", `Ошибка симуляции: ${(e as Error).message}`); }
     }
     this.clock = Math.max(this.clock, target);
-    // периодические задачи STP
+    // периодические задачи STP + питание (гейтинг PDU)
     this.stpHelloTick();
+    this.applyPowerGating();
   }
 
   fastForward(maxMs: number, stop?: () => boolean): boolean {
@@ -297,12 +308,13 @@ export class Engine {
     while (guard-- > 0) {
       if (stop && stop()) return true;
       const ev = this.heap.peek();
-      if (!ev || ev.t > deadline) { this.clock = Math.min(deadline, ev ? ev.t : deadline); return !!(stop && stop()); }
+      if (!ev || ev.t > deadline) { this.clock = Math.min(deadline, ev ? ev.t : deadline); this.applyPowerGating(); return !!(stop && stop()); }
       this.heap.pop();
       this.clock = ev.t;
       try { (ev as any).fn(); } catch (e) { this.log("error", `Ошибка симуляции: ${(e as Error).message}`); }
       this.stpHelloTick();
     }
+    this.applyPowerGating();
     return false;
   }
 
@@ -677,11 +689,18 @@ export class Engine {
     const dist = Math.hypot(posB.x - posA.x, posB.y - posA.y);
     const length = lengthM ?? lengthFromCanvas(dist);
     // проверка разъёмов и длины сегмента
-    const chk = checkCableConnect(cableId, { connector: pa.connector, maxMbps: pa.maxMbps }, { connector: pb.connector, maxMbps: pb.maxMbps }, length);
+    let chk = checkCableConnect(cableId, { connector: pa.connector, maxMbps: pa.maxMbps }, { connector: pb.connector, maxMbps: pb.maxMbps }, length);
+    if (!chk.ok) {
+      // шнур можно втыкать любым концом (console, console-c, usb-eth-c, power): пробуем обратную ориентацию
+      const flipped = checkCableConnect(cableId, { connector: pb.connector, maxMbps: pb.maxMbps }, { connector: pa.connector, maxMbps: pa.maxMbps }, length);
+      if (flipped.ok) chk = flipped;
+    }
     if (!chk.ok) return { ok: false, reason: chk.reason };
     const id = `l-${this.animSeq++}-${Math.floor(this.rng.next() * 1e6)}`;
-    const link = this.buildLink({ id, from: `${fromNode}:${fromPort}`, to: `${toNode}:${toPort}`, type: cableId.includes("utp") ? "copper" : cableId === "console" ? "copper" : "fiber", length, cable: cableId, speedMbps: chk.speedMbps });
+    const link = this.buildLink({ id, from: `${fromNode}:${fromPort}`, to: `${toNode}:${toPort}`, type: /^(utp|console|usb-eth|power)/.test(cableId) ? "copper" : "fiber", length, cable: cableId, speedMbps: chk.speedMbps });
     if (!link) return { ok: false, reason: "Ошибка создания соединения" };
+    // гейтинг питания: шнур в обесточенный PDU — устройство сразу выключается
+    this.applyPowerGating();
     // обнаружение петли L2
     const loop = this.hasL2Loop();
     if (loop) this.log("warning", "Обнаружена петля канального уровня — избыточный порт будет заблокирован протоколом STP");
@@ -824,6 +843,50 @@ export class Engine {
     return true;
   }
 
+  /** гейтинг питания: устройства, подключённые шнуром к обесточенному PDU, теряют питание.
+      Ноутбук и телефон — от батареи, PDU им не нужен. */
+  applyPowerGating(): void {
+    for (const l of this.links.values()) {
+      if (l.cable !== "power") continue;
+      const a = this.nodes.get(l.a.node), b = this.nodes.get(l.b.node);
+      if (!a || !b) continue;
+      const pduSide = a.type === "pdu" ? a : b.type === "pdu" ? b : null;
+      const devSide = pduSide === a ? b : pduSide === b ? a : null;
+      if (!pduSide || !devSide || devSide.type === "pdu") continue;
+      if (!pduSide.powered && devSide.powered) {
+        devSide.setPower(false);
+        this.log("warning", `PDU ${pduSide.cfg.hostname}: розетка обесточена — ${devSide.cfg.hostname} теряет питание`, devSide.id);
+      }
+    }
+  }
+
+  /** снимок ВМ/CT (qm snapshot) */
+  guestSnapshot(parentId: string, vmid: number, name: string): boolean {
+    const parent = this.nodes.get(parentId);
+    if (!parent) return false;
+    const guests = (parent.cfg.guests || []) as GuestCfg[];
+    const g = guests.find((x) => x.vmid === vmid);
+    if (!g) return false;
+    const snaps = g.snapshots = g.snapshots || [];
+    if (snaps.some((s) => s.name === name)) return false;
+    snaps.push({ name, at: this.clock });
+    this.log("success", `${parent.cfg.hostname}: снимок «${name}» создан для ${g.kind === "vm" ? "ВМ" : "CT"} ${vmid}`, parentId);
+    return true;
+  }
+
+  /** откат ВМ/CT к снимку (qm rollback) — гость должен быть остановлен */
+  guestRollback(parentId: string, vmid: number, name: string): { ok: boolean; reason?: string } {
+    const parent = this.nodes.get(parentId);
+    if (!parent) return { ok: false, reason: "узел не найден" };
+    const guests = (parent.cfg.guests || []) as GuestCfg[];
+    const g = guests.find((x) => x.vmid === vmid);
+    if (!g) return { ok: false, reason: "гость не найден" };
+    if (!g.snapshots?.some((s) => s.name === name)) return { ok: false, reason: "снимок не найден" };
+    if (g.state === "running") return { ok: false, reason: "остановите гостя перед rollback (qm requires stopped)" };
+    this.log("success", `${parent.cfg.hostname}: ${g.kind === "vm" ? "ВМ" : "CT"} ${vmid} откачена к снимку «${name}»`, parentId);
+    return { ok: true };
+  }
+
   /** синхронизация runtime-конфигов гостей в cfg родителя (для экспорта) */
   private syncGuests(parentId: string): void {
     const parent = this.nodes.get(parentId);
@@ -880,9 +943,13 @@ export class Engine {
       if (l.hidden) continue;
       const da = this.nodes.get(l.a.node)!, db = this.nodes.get(l.b.node)!;
       const pa = da.port(l.a.port)!, pb = db.port(l.b.port)!;
+      // питание/консоль: линк жив, пока оба устройства под напряжением (operUp есть только у eth)
+      const endsAlive = pa.portKind === "eth" || pb.portKind === "eth"
+        ? pa.adminUp && pb.adminUp && pa.operUp && pb.operUp
+        : da.powered && db.powered;
       links.push({
         id: l.id, fromNode: l.a.node, fromPort: l.a.port, toNode: l.b.node, toPort: l.b.port,
-        up: l.up && pa.adminUp && pb.adminUp && pa.operUp && pb.operUp,
+        up: l.up && endsAlive,
         aOper: pa.operUp, bOper: pb.operUp,
         type: l.type || "copper", length: l.length ?? 5,
         cable: l.cable, speedMbps: l.speedMbps,
@@ -1571,6 +1638,12 @@ export function defaultCfg(type: string, hostname: string): any {
       interfaces: [{ name: "eno1", up: true }],
       mgmt: {},
       guests: [],
+    };
+  }
+  if (type === "pdu") {
+    return {
+      hostname: host,
+      interfaces: [],
     };
   }
   // хосты: порты из спецификации аппаратуры

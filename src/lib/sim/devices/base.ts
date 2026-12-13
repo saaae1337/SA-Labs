@@ -15,7 +15,7 @@ export interface Port {
   trunkAllowed?: Set<number> | "all";
   description?: string;
   connector: Connector;          // аппаратный разъём
-  portKind: "eth" | "mgmt";     // eth — данные, mgmt — console/usb
+  portKind: "eth" | "mgmt" | "power";     // eth — данные, mgmt — console/usb, power — IEC
   maxMbps: number;               // максимально поддерживаемая скорость
   zone?: string;                 // WAN/LAN/DMZ
   /** STP */
@@ -72,6 +72,9 @@ export interface DeviceCtx {
   guestCreate(parentId: string, g: GuestCfg): boolean;
   guestRemove(parentId: string, vmid: number): boolean;
   guestState(parentId: string, vmid: number, state: "stopped" | "running"): boolean;
+  /** снимки ВМ/CT (qm snapshot / rollback) */
+  guestSnapshot(parentId: string, vmid: number, name: string): boolean;
+  guestRollback(parentId: string, vmid: number, name: string): { ok: boolean; reason?: string };
 }
 
 function ipNum(ip: string): number {

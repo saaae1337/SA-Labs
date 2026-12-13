@@ -5,7 +5,8 @@
 
 export type NodeType =
   | "pc" | "server" | "laptop" | "phone"
-  | "switch-l2" | "switch-l3" | "router" | "firewall" | "proxmox";
+  | "switch-l2" | "switch-l3" | "router" | "firewall" | "proxmox"
+  | "pdu";
 
 /* ---------- Операционные системы хостов ---------- */
 
@@ -59,6 +60,7 @@ export interface GuestCfg {
   state: "stopped" | "running";
   services?: string[];         // запускаемые службы гостя (nginx и т.п.)
   ipCfg?: { ip?: string; prefix?: number; gateway?: string; dns?: string[] };  // сеть гостя
+  snapshots?: { name: string; at: number }[];  // снимки ВМ (qm snapshot)
 }
 
 export const guestNodeId = (parentId: string, vmid: number): string => `${parentId}-v${vmid}`;
@@ -565,8 +567,8 @@ export interface PortView {
   adminUp: boolean;
   operUp: boolean;
   connected: boolean;
-  connector?: string;    // rj45/sfp/console/usba/virtual
-  portKind?: "eth" | "mgmt";
+  connector?: string;    // rj45/sfp/qsfp/console/usba/usbc/c13/c14/virtual
+  portKind?: "eth" | "mgmt" | "power";
   speedMbps?: number;
   zone?: string;         // WAN/LAN/DMZ файрвола
   ip?: string;

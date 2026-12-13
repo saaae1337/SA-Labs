@@ -34,10 +34,11 @@ export default function Docs() {
         <a href="#format"><span className="toc-no">16</span>Формат лаборатории</a>
         <a href="#hotkeys"><span className="toc-no">17</span>Горячие клавиши</a>
         <a href="#cables"><span className="toc-no">19</span>Кабели, разъёмы и порты</a>
-        <a href="#os"><span className="toc-no">20</span>Операционные системы устройств</a>
-        <a href="#pve"><span className="toc-no">21</span>Proxmox VE: гипервизор, ВМ и контейнеры</a>
-        <a href="#ui40"><span className="toc-no">22</span>Панель управления и контекстное меню</a>
-        <a href="#how"><span className="toc-no">23</span>Как это работает (DES)</a>
+        <a href="#power"><span className="toc-no">20</span>Питание стойки: PDU</a>
+        <a href="#os"><span className="toc-no">21</span>Операционные системы устройств</a>
+        <a href="#pve"><span className="toc-no">22</span>Proxmox VE: гипервизор, ВМ и контейнеры</a>
+        <a href="#ui40"><span className="toc-no">23</span>Панель управления и контекстное меню</a>
+        <a href="#how"><span className="toc-no">24</span>Как это работает (DES)</a>
       </div>
 
       <h2 id="start"><span className="no">1</span>Быстрый старт</h2>
@@ -57,8 +58,9 @@ export default function Docs() {
           <tr><td>ПК (Linux)</td><td>iproute2-стиль</td><td>ip, ping, dhclient, dig, curl, traceroute, ssh, resolv, cat</td></tr>
           <tr><td>Сервер (Linux)</td><td>iproute2 + systemctl</td><td>всё как у ПК + службы: sshd, nginx, bind9 (named), dhcpd</td></tr>
           <tr><td>Коммутатор L2 (Cisco IOS)</td><td>IOS</td><td>VLAN 802.1Q, access/trunk, STP, MAC-таблица, portfast</td></tr>
-          <tr><td>Коммутатор L3 (Cisco IOS)</td><td>IOS</td><td>всё из L2 + SVI (interface vlan N), ip routing, маршрутизация между VLAN, OSPF на SVI</td></tr>
+          <tr><td>Коммутатор L3 (Cisco IOS)</td><td>IOS</td><td>всё из L2 + SVI (interface vlan N), ip routing, маршрутизация между VLAN, OSPF на SVI, 2×40G QSFP+</td></tr>
           <tr><td>Роутер (Cisco IOS)</td><td>IOS</td><td>интерфейсы, статика, OSPFv2, DHCP-пулы, NAT/PAT, ACL, traceroute</td></tr>
+          <tr><td>PDU стойки</td><td>pdu (show outlets)</td><td>8 розеток C13 + вход C14: гейтинг питания устройств шнуром IEC C13→C14</td></tr>
         </tbody>
       </table>
 
@@ -313,15 +315,18 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</div>
           <tr><td><span className="kbd">↑ ↓</span></td><td>история команд</td></tr>
           <tr><td><span className="kbd">Ctrl+C</span></td><td>прервать ping в терминале</td></tr>
           <tr><td><span className="kbd">T</span></td><td>терминал выбранного устройства</td></tr>
+          <tr><td><span className="kbd">F</span></td><td>вписать всю топологию в экран</td></tr>
         </tbody>
       </table>
 
       <h2 id="cables"><span className="no">19</span>Кабели, разъёмы и порты</h2>
       <p>
         У каждого устройства — физические порты с конкретным разъёмом. Кабель подходит только в совместимый разъём:
-        RJ45 в RJ45, SFP+ в SFP+, консольный RJ45→USB-A — из USB-UART порта ПК в console-порт Cisco. Кабель с другим
-        разъёмом «не воткнётся» — движок отклонит соединение с объяснением. Длина сегмента считается по расстоянию
-        на канвасе (≈1 м на 12 px) и проверяется по пределу среды передачи.
+        RJ45 в RJ45, SFP+ в SFP+, QSFP+ только в QSFP+, консольный — из USB-A/USB-C в console-порт Cisco. Кабель с другим
+        разъёмом «не воткнётся»: в окне выбора порта несовместимые разъёмы подсвечены серым с перечёркиванием, а движок
+        всё равно отклонит соединение с объяснением. Шнур питания и консольный можно втыкать любым концом. Длина сегмента
+        считается по расстоянию на канвасе (≈1 м на 12 px) и проверяется по пределу среды передачи. На пластине устройства —
+        LED-полоска портов: зелёный — link up, янтарный — кабель воткнут без линка, серый — свободен.
       </p>
       <table>
         <thead><tr><th>Кабель</th><th>Разъёмы</th><th>Скорость</th><th>Максимум</th><th>Назначение</th></tr></thead>
@@ -330,16 +335,34 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</div>
           <tr><td>UTP Cat5e</td><td>RJ45 ⇄ RJ45</td><td>1 Гбит/с</td><td>100 м</td><td>базовая офисная витая пара</td></tr>
           <tr><td>UTP Cat6 / Cat6a</td><td>RJ45 ⇄ RJ45</td><td>1 / 10 Гбит/с</td><td>100 м</td><td>серверные и агрегирующие линии</td></tr>
           <tr><td>S/FTP Cat7</td><td>RJ45 ⇄ RJ45</td><td>10 Гбит/с</td><td>100 м</td><td>экранированная пара, защита от наводок</td></tr>
+          <tr><td>S/FTP Cat8.1</td><td>RJ45 ⇄ RJ45</td><td>25 Гбит/с</td><td>30 м</td><td>25/40GBASE-T стойка-сервер; на 1G/10G-портах — как Cat6a</td></tr>
+          <tr><td>UTP Cat5e кроссовер</td><td>RJ45 ⇄ RJ45</td><td>1 Гбит/с</td><td>100 м</td><td>перекрёстная обжимка TX↔RX для PC-PC; Auto-MDIX распрямляет</td></tr>
           <tr><td>Одномод SMF (LC)</td><td>SFP+ ⇄ SFP+</td><td>10 Гбит/с</td><td>10 км</td><td>10GBASE-LR: межздание и campus</td></tr>
-          <tr><td>Многомод MMF OM3 (LC)</td><td>SFP+ ⇄ SFP+</td><td>10 Гбит/с</td><td>550 м</td><td>10GBASE-SR: внутри здания</td></tr>
+          <tr><td>Одномод SMF ER (LC)</td><td>SFP+ ⇄ SFP+</td><td>10 Гбит/с</td><td>40 км</td><td>10GBASE-ER: городские площадки</td></tr>
+          <tr><td>Многомод MMF OM3 (LC)</td><td>SFP+ ⇄ SFP+</td><td>10 Гбит/с</td><td>300 м</td><td>10GBASE-SR: внутри здания</td></tr>
+          <tr><td>Многомод MMF OM4 (LC)</td><td>SFP+ ⇄ SFP+</td><td>10 Гбит/с</td><td>400 м</td><td>10GBASE-SR на OM4: межэтажные магистрали</td></tr>
           <tr><td>DAC twinax (SFP+)</td><td>SFP+ ⇄ SFP+</td><td>10 Гбит/с</td><td>3 м</td><td>дешёвый внутри-стоечный линк</td></tr>
           <tr><td>AOC (SFP+)</td><td>SFP+ ⇄ SFP+</td><td>10 Гбит/с</td><td>100 м</td><td>активная оптическая сборка</td></tr>
+          <tr><td>DAC SFP28 25G</td><td>SFP/SFP28 ⇄ SFP/SFP28</td><td>25 Гбит/с</td><td>3 м</td><td>слот SFP28 принимает и SFP+ — скорость по слабейшему</td></tr>
+          <tr><td>DAC QSFP+ 40G</td><td>QSFP+ ⇄ QSFP+</td><td>40 Гбит/с</td><td>5 м</td><td>40GBASE-CR4; в SFP+ физически не входит</td></tr>
           <tr><td>Консольный RJ45→USB-A</td><td>USB-A ⇄ Console</td><td>—</td><td>5 м</td><td>управление Cisco через терминал ПК (команда <code>console</code>)</td></tr>
+          <tr><td>Консольный RJ45→USB-C</td><td>USB-C ⇄ Console</td><td>—</td><td>3 м</td><td>тот же rollover для современных ноутбуков</td></tr>
+          <tr><td>USB-C → RJ45 адаптер</td><td>USB-C ⇄ RJ45</td><td>1 Гбит/с</td><td>2 м</td><td>сетевая карта в USB-C: телефон/ультрабук получает проводную сеть</td></tr>
+          <tr><td>Шнур питания IEC C13→C14</td><td>C13 ⇄ C14</td><td>—</td><td>15 м</td><td>220В от розетки PDU к входу БП; розетка off — устройство обесточено</td></tr>
         </tbody>
       </table>
-      <div className="note"><b>Согласование.</b> Скорость линка = минимум из возможностей двух портов и кабеля (Cat5 в 1G-портах даст 100 Мбит/с). Проверить линк: <code>show interfaces status</code> на коммутаторе, <code>ethtool eth0</code> на Linux, <code>show cdp neighbors</code> — кто подключён к соседним портам.</div>
+      <div className="note"><b>Согласование.</b> Скорость линка = минимум из возможностей двух портов и кабеля (Cat5 в 1G-портах даст 100 Мбит/с; DAC-40G в SFP+ не встанет). Проверить линк: <code>show interfaces status</code> на коммутаторе, <code>ethtool eth0</code> и <code>lspci</code> на Linux, <code>show cdp neighbors</code> — кто подключён к соседним портам.</div>
 
-      <h2 id="os"><span className="no">20</span>Операционные системы устройств</h2>
+      <h2 id="power"><span className="no">20</span>Питание стойки: PDU</h2>
+      <p>
+        У сетевых устройств есть вход БП IEC C14 (<code>PS1</code>), у PDU — 8 розеток C13 и вход C14. Соедините шнуром
+        питания розетку PDU с входом БП устройства — и розетка начнёт управлять питанием: выключение PDU обесточивает все
+        подключённые устройства (порты падают, службы останавливаются), повторное включение PDU устройства сами не
+        поднимает — включайте вручную, wake-on-AC не эмулируется. Ноутбук и телефон работают от батареи и PDU им не нужны.
+        Состояние розеток: <code>show outlets</code> в терминале PDU.
+      </p>
+
+      <h2 id="os"><span className="no">21</span>Операционные системы устройств</h2>
       <p>
         Новые ПК, ноутбуки, телефоны и серверы появляются «голой железякой»: терминал показывает экран UEFI без
         загрузочного устройства. Установите ОС: двойной клик по устройству → вкладка «Система» → выберите дистрибутив
@@ -357,7 +380,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</div>
         «перезагрузка» = загрузка из startup-config.
       </p>
 
-      <h2 id="pve"><span className="no">21</span>Proxmox VE: гипервизор, ВМ и контейнеры</h2>
+      <h2 id="pve"><span className="no">22</span>Proxmox VE: гипервизор, ВМ и контейнеры</h2>
       <p>
         Установите на сервер Proxmox VE (или возьмите готовый узел из палитры «Сервер с Proxmox VE»). Узел получает
         физические порты eno1/eno2 (1G RJ45) и eno3 (10G SFP+), VLAN-aware бридж <code>vmbr0</code> и mgmt-адрес
@@ -373,6 +396,10 @@ pct create 103 --name cache --rootfs 8 --net0 name=eth0,bridge=vmbr0
 qm start 102 | qm stop 102 | qm shutdown 102 | qm destroy 102
 qm console 102                # консоль ВМ прямо в терминале узла (выход: exit)
 pct enter 103                 # вход в контейнер
+qm snapshot 102 pre-upgrade   # снимок ВМ (CT — только в выключенном состоянии)
+qm snapshots 102              # список снимков
+qm rollback 102 pre-upgrade   # откат (гость должен быть остановлен)
+vzdump 102                    # резервная копия гостя в local
 pvesm status                  # хранилища local / local-lvm
 pvecm status                  # кластер
 ip a / ip route               # сеть узла (mgmt на vmbr0)
@@ -380,20 +407,21 @@ systemctl list-units          # pveproxy (Web UI 8006), pvedaemon…`}</div>
       <div className="note"><b>Сеть гостей.</b> ВМ/CT подключается к <code>vmbr0</code> (tap-порт, access в VLAN тега; тег &gt; 1 — тегированный трафик 802.1Q). Физический eno1 — транк. Трафик гостя виден в инспекторе пакетов: eth0 → tap → vmbr0 → eno1 → кабель. Бридж участвует в STP наравне с коммутаторами.</div>
       <p>
         Панель управления узлом (двойной клик → вкладка «Proxmox») дублирует CLI: сводка хранилищ, список гостей с
-        кнопками Запуск/Стоп/Консоль/Удалить и мастер создания ВМ и контейнеров (vCPU, RAM, диск, VLAN-тег, службы).
+        кнопками Запуск/Стоп/Консоль/Снимок/Бэкап/Удалить, чипы снимков с быстрым откатом, таблица резервных копий
+        и мастер создания ВМ и контейнеров (vCPU, RAM, диск, VLAN-тег, службы).
         Лаборатория «Офис на Proxmox» показывает всё это в сборке: PVE-1, ВМ с nginx, контейнер, офисный ПК.
       </p>
 
-      <h2 id="ui40"><span className="no">22</span>Панель управления и контекстное меню</h2>
+      <h2 id="ui40"><span className="no">23</span>Панель управления и контекстное меню</h2>
       <ul>
         <li><b>Двойной клик по устройству</b> — плавающая панель управления: перетаскивается за шапку и растягивается за угол под ваши нужды. Вкладки: Обзор (аппаратура, действия), Порты (разъёмы, кабели, пиры), Таблицы (ARP/MAC/маршруты/VLAN), Службы (кнопки systemctl), Система (ОС и питание), Proxmox.</li>
         <li><b>Правый клик по устройству</b> — меню: терминал, панель, «кабель отсюда», установка ОС, управление гостями Proxmox, питание, переименование, удаление.</li>
-        <li><b>Правый клик по канвасу</b> — добавить устройство (ПК/ноутбук/телефон/сервер/PVE/коммутаторы/роутер/файрвол), проложить кабель, экспорт.</li>
+        <li><b>Правый клик по канвасу</b> — добавить устройство (ПК/ноутбук/телефон/сервер/PVE/коммутаторы/роутер/файрвол/PDU), проложить кабель, экспорт.</li>
         <li><b>Прокладка кабеля</b> — выберите тип кабеля в баннере (каталог с характеристиками), кликните устройство, выберите конкретный порт из списка (занятые порты помечены), затем второй порт. Несовместимый разъём или превышенная длина отклоняются с причиной.</li>
         <li><b>Пространство</b> — панель устройств сворачивается в рельсу (кнопка «Устройства» в шапке), правая панель скрывается, высота терминалов тянется мышью и сворачивается двойным кликом по разделителю.</li>
       </ul>
 
-      <h2 id="how"><span className="no">23</span>Как это работает (DES)</h2>
+      <h2 id="how"><span className="no">24</span>Как это работает (DES)</h2>
       <p>
         Ядро — дискретно-событийная симуляция: события («пакет прибыл на порт», «истёк таймер STP», «истекла аренда DHCP»)
         лежат в min-heap по виртуальному времени; между событиями время «прыгает». Каждое устройство — конечный автомат

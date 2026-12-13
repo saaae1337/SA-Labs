@@ -110,6 +110,24 @@ export function IconProxmox({ size = 44 }: { size?: number }) {
   );
 }
 
+export function IconPdu({ size = 44 }: { size?: number }) {
+  // PDU стойки: вертикальный блок с розетками C13
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
+      <rect x="14" y="5" width="20" height="38" fill="#12140F" stroke={STROKE} strokeWidth="1.6" />
+      {[10, 17, 24, 31].map((y, i) => (
+        <g key={i}>
+          <rect x="18" y={y} width="12" height="4.6" rx="0.6" fill="none" stroke={i === 0 ? "#FFB224" : STROKE} strokeWidth="1.1" />
+          <circle cx="21" cy={y + 2.3} r="0.8" fill={i === 0 ? "#FFB224" : STROKE} opacity={i === 0 ? 1 : 0.6} />
+          <circle cx="27" cy={y + 2.3} r="0.8" fill={i === 0 ? "#FFB224" : STROKE} opacity={i === 0 ? 1 : 0.6} />
+        </g>
+      ))}
+      <path d="M24 1.5v3.5M17 1.5v2M31 1.5v2" stroke="#FFB224" strokeWidth="1.2" opacity="0.8" />
+      <path d="M14 43h20" stroke={STROKE} strokeWidth="1.4" opacity="0.6" />
+    </svg>
+  );
+}
+
 /* ---- функциональные иконки ---- */
 
 export function IconSwitchL3({ size = 44 }: { size?: number }) {
@@ -214,6 +232,7 @@ export function deviceIcon(type: string, size = 44) {
     case "phone": return <IconPhone size={size} />;
     case "firewall": return <IconFirewall size={size} />;
     case "proxmox": return <IconProxmox size={size} />;
+    case "pdu": return <IconPdu size={size} />;
     default: return <IconPC size={size} />;
   }
 }
@@ -222,7 +241,7 @@ export function deviceIcon(type: string, size = 44) {
 
 export function ConnectorGlyph({ connector, size = 13 }: { connector?: string; size?: number }) {
   const c = connector || "rj45";
-  const col = c === "sfp" ? "#8FB6C0" : c === "console" || c === "usba" ? "#C88A4E" : "#B9B4A4";
+  const col = c === "sfp" ? "#8FB6C0" : c === "qsfp" ? "#E8C24A" : c === "console" || c === "usba" || c === "usbc" ? "#C88A4E" : c === "c13" || c === "c14" ? "#E5584E" : "#B9B4A4";
   if (c === "sfp") {
     return (
       <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
@@ -231,11 +250,44 @@ export function ConnectorGlyph({ connector, size = 13 }: { connector?: string; s
       </svg>
     );
   }
+  if (c === "qsfp") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
+        <rect x="1.6" y="3" width="10.8" height="8" stroke={col} strokeWidth="1.3" />
+        <path d="M3.6 5.4h6.8M3.6 7h6.8M3.6 8.6h6.8" stroke={col} strokeWidth="0.9" opacity="0.85" />
+      </svg>
+    );
+  }
   if (c === "console" || c === "usba") {
     return (
       <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
         <rect x="2.6" y="4" width="8.8" height="6" stroke={col} strokeWidth="1.3" />
         <path d="M4.6 4V2.4h4.8V4" stroke={col} strokeWidth="1.2" />
+      </svg>
+    );
+  }
+  if (c === "usbc") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
+        <rect x="1.8" y="4.4" width="10.4" height="5.2" rx="2.6" stroke={col} strokeWidth="1.3" />
+        <path d="M4.6 7h4.8" stroke={col} strokeWidth="1.1" opacity="0.8" />
+      </svg>
+    );
+  }
+  if (c === "c13") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
+        <rect x="2" y="3" width="10" height="8" stroke={col} strokeWidth="1.3" />
+        <circle cx="4.8" cy="7" r="1.1" fill={col} />
+        <path d="M8.4 5.6v2.8M10.2 5.6v2.8" stroke={col} strokeWidth="1.4" />
+      </svg>
+    );
+  }
+  if (c === "c14") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
+        <rect x="2" y="3" width="10" height="8" stroke={col} strokeWidth="1.3" />
+        <path d="M4 5.6v2.8M5.9 5.6v2.8M10 5.6v2.8" stroke={col} strokeWidth="1.4" />
       </svg>
     );
   }
@@ -256,7 +308,14 @@ export function ConnectorGlyph({ connector, size = 13 }: { connector?: string; s
 
 export function CableGlyph({ cable, size = 13 }: { cable?: string; size?: number }) {
   const id = cable || "utp-cat5e";
-  const col = id.startsWith("smf") ? "#E8C24A" : id.startsWith("mmf") ? "#FF8A5E" : id.startsWith("dac") || id.startsWith("aoc") ? "#8FB6C0" : id === "console" ? "#C88A4E" : "#B9B4A4";
+  const col = id === "smf-lc" || id === "smf-er" ? "#E8C24A"
+    : id.startsWith("mmf") ? "#FF8A5E"
+    : id === "dac-40g" ? "#E8C24A"
+    : id.startsWith("dac") || id.startsWith("aoc") ? "#8FB6C0"
+    : id === "console" || id === "console-c" || id === "usb-eth-c" ? "#C88A4E"
+    : id === "power" ? "#E5584E"
+    : id === "utp-crossover" ? "#FFB224"
+    : "#B9B4A4";
   return (
     <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
       <path d="M1.5 11c3 0 4-8 5.5-8s2.5 8 5.5 8" stroke={col} strokeWidth="1.5" />

@@ -760,5 +760,98 @@ console.log("=== Тест 22: show interfaces status и CDP ===");
   ok(ver.toLowerCase().includes("ios") || ver.includes("Version"), "show version");
 }
 
+console.log("=== Тест 23: PDU стойки и шнуры питания ===");
+{
+  const e = new Engine(deepClone(LAB_HOME));
+  e.addNode("pdu-1", "pdu", "PDU-1", { x: 10, y: 10 });
+  const pdu = e.nodes.get("pdu-1") as any;
+  ok(!!pdu && pdu.port("out1") && pdu.port("in0"), "PDU создан: вход C14 и 8 розеток C13");
+  // шнур: розетка PDU (C13) → вход БП роутера (C14)
+  const r = e.addLink("pdu-1", "out1", "r-1", "PS1", "power", 1);
+  ok(r.ok, "шнур питания C13→C14 подключается", r.reason);
+  e.fastForward(50);
+  ok((e.nodes.get("r-1") as Router).powered, "роутер под питанием работающей розетки");
+  // обратная ориентация: начали воткать со стороны устройства
+  e.addNode("pdu-2", "pdu", "PDU-2", { x: 20, y: 20 });
+  const r2 = e.addLink("sw-1", "PS1", "pdu-2", "out1", "power", 2);
+  ok(r2.ok, "шнур втыкается любым концом (начали с устройства)", r2.reason);
+  // шнур в RJ45 — нельзя
+  const rbad = e.addLink("pdu-1", "out2", "r-1", "Gi0/3", "power", 1);
+  ok(!rbad.ok, "шнур 220В в RJ45 не встанет");
+  // обесточивание PDU глушит подключённые устройства
+  pdu.setPower(false);
+  e.fastForward(50);
+  ok(!(e.nodes.get("r-1") as Router).powered, "обесточенный PDU выключает устройства");
+  ok((e.nodes.get("sw-1") as SwitchL2).powered, "второй PDU ещё под питанием — свитч работает");
+  // обесточиваем и второй PDU
+  (e.nodes.get("pdu-2") as any).setPower(false);
+  e.fastForward(50);
+  ok(!(e.nodes.get("sw-1") as SwitchL2).powered, "второй PDU обесточен — свитч тоже гейтится");
+  pdu.setPower(true);
+  e.fastForward(50);
+  ok(!(e.nodes.get("r-1") as Router).powered, "после включения PDU устройства сами не поднимаются (wake-on-AC нет)");
+  // ноутбук от батареи: шнур не нужен, PDU не влияет
+  e.addNode("lt-1", "laptop", "LT-1", { x: 30, y: 30 });
+  const rc = e.addLink("lt-1", "usb1", "r-1", "Con0/0", "console-c", 1);
+  ok(rc.ok, "консольный USB-C→RJ45 подключается", rc.reason);
+  ok(e.consolePeerOf("lt-1") === "r-1", "consolePeerOf через USB-C находит роутер");
+}
+
+console.log("=== Тест 24: 25G/40G, Cat8 и USB-C→Ethernet ===");
+{
+  const e = new Engine(deepClone(LAB_HOME));
+  e.addNode("sw3-1", "switch-l3", "SW-L3-1", { x: 10, y: 10 });
+  e.addNode("srv-1", "server", "SRV-1", { x: 40, y: 40 });
+  const sw3 = e.nodes.get("sw3-1") as any;
+  ok(!!sw3?.port("Fo0/25"), "у L3-коммутатора есть 40G QSFP+ Fo0/25");
+  // QSFP DAC в SFP+ слот — физически не влезает
+  const rbad = e.addLink("srv-1", "eno4", "sw3-1", "Gi0/9", "dac-40g", 2);
+  ok(!rbad.ok, "DAC QSFP+ в SFP+ слот не встанет", rbad.reason);
+  // корректный 40G линк
+  const r40 = e.addLink("srv-1", "eno4", "sw3-1", "Fo0/25", "dac-40g", 2);
+  ok(r40.ok, "DAC QSFP+ 40G подключается", r40.reason);
+  ok(e.linkInfoOf("srv-1", "eno4")?.speedMbps === 40000, "согласовано 40 Гбит/с", String(e.linkInfoOf("srv-1", "eno4")?.speedMbps));
+  // Cat8 на 1G-портах: работает, но по слабейшему звену
+  const r8 = e.addLink("srv-1", "eno1", "sw3-1", "Gi0/1", "utp-cat8", 5);
+  ok(r8.ok && e.linkInfoOf("srv-1", "eno1")?.speedMbps === 1000, "Cat8 в 1G-порты — согласуется до 1 Гбит/с");
+  // телефон: сеть только через USB-C→RJ45 адаптер
+  e.addNode("ph-1", "phone", "PH-1", { x: 60, y: 60 });
+  const rph = e.addLink("ph-1", "usb0", "sw3-1", "Gi0/2", "usb-eth-c", 1);
+  ok(rph.ok, "телефон получает сеть через USB-C→RJ45 адаптер", rph.reason);
+  ok(e.linkInfoOf("ph-1", "usb0")?.speedMbps === 1000, "адаптер согласовал 1 Гбит/с");
+  // у телефона RJ45-кабель напрямую не встанет
+  e.addNode("ph-2", "phone", "PH-2", { x: 70, y: 70 });
+  const rph2 = e.addLink("ph-2", "usb0", "sw3-1", "Gi0/3", "utp-cat5e", 1);
+  ok(!rph2.ok, "RJ45-кабель в USB-C разъём телефона не встанет", rph2.reason);
+}
+
+console.log("=== Тест 25: снимки и бэкапы Proxmox ===");
+{
+  const e = new Engine(deepClone(LAB_PROXMOX_OFFICE));
+  const pve = e.nodes.get("pve-1") as any;
+  ok(e.guestSnapshot("pve-1", 100, "pre-upgrade"), "qm snapshot создаётся");
+  ok(!e.guestSnapshot("pve-1", 100, "pre-upgrade"), "дубликат снимка отклоняется");
+  // ВМ изначально остановлена — запускаем, чтобы проверить запрет rollback на живом госте
+  e.setGuestState("pve-1", 100, "running");
+  const roll = e.guestRollback("pve-1", 100, "pre-upgrade");
+  ok(!roll.ok && (roll.reason || "").includes("остановите"), "rollback запущенной ВМ запрещён");
+  e.setGuestState("pve-1", 100, "stopped");
+  ok(e.guestRollback("pve-1", 100, "pre-upgrade").ok, "rollback остановленной ВМ");
+  const snapList = pve.cliExec("qm snapshots 100").join("\n");
+  ok(snapList.includes("pre-upgrade") && snapList.includes("current"), "qm snapshots показывает снимок");
+  const snap = pve.cliExec("pct snapshot 101 daily").join("\n");
+  ok(snap.includes("создан"), "pct snapshot через CLI");
+  const vz = pve.cliExec("vzdump 100").join("\n");
+  ok(vz.includes("Backup finished"), "vzdump делает бэкап ВМ");
+  const vzct = pve.cliExec("vzdump 101").join("\n");
+  ok(vzct.includes("tar.zst") && vzct.includes("Backup finished"), "vzdump CT даёт tar.zst");
+  const st = pve.cliExec("qm status 100").join("\n");
+  ok(st.includes("stopped"), "qm status показывает состояние");
+  const sv = pve.cliExec("qm status 100 --verbose").join("\n");
+  ok(sv.includes("qmp status"), "qm status --verbose показывает qmp");
+  const pvesm = pve.cliExec("pvesm status").join("\n");
+  ok(pvesm.includes("local"), "pvesm status с бэкапами");
+}
+
 console.log(`\nИтог: ${passed} OK, ${failed} FAIL`);
 process.exit(failed ? 1 : 0);

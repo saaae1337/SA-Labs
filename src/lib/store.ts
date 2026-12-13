@@ -167,6 +167,9 @@ interface SimState {
   guestCreate(parentId: string, g: GuestCfg): void;
   guestRemove(parentId: string, vmid: number): void;
   guestState(parentId: string, vmid: number, state: "stopped" | "running"): void;
+  guestSnapshot(parentId: string, vmid: number, name: string): void;
+  guestRollback(parentId: string, vmid: number, name: string): void;
+  guestBackup(parentId: string, vmid: number): void;
 
   /* плавающие окна */
   openDeviceWindow(nodeId: string, tab?: string): void;
@@ -533,7 +536,7 @@ export const useSim = create<SimState>((set, get) => {
     addNode(type, osPreset) {
       const st = get();
       const names: Record<NodeType, string> = {
-        pc: "PC", server: "SRV", laptop: "LT", phone: "PH", "switch-l2": "SW", "switch-l3": "SW-L3", router: "R", firewall: "FW", proxmox: "PVE",
+        pc: "PC", server: "SRV", laptop: "LT", phone: "PH", "switch-l2": "SW", "switch-l3": "SW-L3", router: "R", firewall: "FW", proxmox: "PVE", pdu: "PDU",
       };
       const count = st.nodes.filter((n) => n.type === type).length + 1;
       const id = uid(type.split("-")[0]);
@@ -692,6 +695,22 @@ export const useSim = create<SimState>((set, get) => {
       sim?.post({ t: "guestState", parentId, vmid, state });
       set({ labDirty: true });
       if (state === "running") get().toast(`Гость ${vmid} запущен`, "success");
+    },
+
+    guestSnapshot(parentId, vmid, name) {
+      sim?.post({ t: "guestSnapshot", parentId, vmid, name: name.replace(/[^a-zA-Z0-9_-]/g, "_") || "snap" });
+      set({ labDirty: true });
+      get().toast(`Снимок «${name}» создан`, "success");
+    },
+
+    guestRollback(parentId, vmid, name) {
+      const reqId = nextReq();
+      sim?.post({ t: "guestRollback", parentId, vmid, name, reqId });
+      set({ labDirty: true });
+    },
+
+    guestBackup(parentId, vmid) {
+      sendCli(parentId, `vzdump ${vmid}`);
     },
 
     openDeviceWindow(nodeId, tab = "overview") {

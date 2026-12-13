@@ -934,6 +934,7 @@ export class Host extends SimDevice {
     if (c === "dhcpd" && this.isServer) return this.cmdDhcpd(argv);
     if (c === "nginx" && this.isServer) return this.cmdNginx(argv);
     if (c === "ethtool") return this.cmdEthtool(argv);
+    if (c === "lspci") return this.cmdLspci(argv);
     if (c === "ss") return this.cmdSs(argv);
     if (c === "lscpu") return this.cmdLscpu();
     if (c === "free") return this.cmdFree(argv);
@@ -987,6 +988,8 @@ export class Host extends SimDevice {
       );
     }
     out.push("  hostname [имя]               — показать/сменить имя узла");
+    out.push("  lspci                        — периферия платформы (NIC, USB, SATA)");
+    out.push("  ethtool [eth0]               — физический линк: скорость, кабель, длина");
     out.push("  clear                        — очистить экран");
     return out;
   }
@@ -1359,6 +1362,31 @@ export class Host extends SimDevice {
     out.push("  Auto-negotiation: on");
     if (hw.length) out.push(`  Cable length: ${hw.length} м (${hw.cableName})`);
     out.push(`  Link detected: ${p.operUp ? "yes" : "no"}`);
+    return out;
+  }
+
+  /** lspci — периферия по спецификации платформы: сетевые карты, USB-контроллер */
+  private cmdLspci(argv: string[]): string[] {
+    const out: string[] = [];
+    const addrBase = 0;
+    out.push(`00:00.0 Host bridge: Intel 82G33/G31/P35/P31 Express DRAM Controller`);
+    out.push(`00:02.0 VGA compatible controller: Intel 82G33/G31 Integrated Graphics Controller`);
+    let n = 1;
+    for (const hw of this.spec.ports) {
+      if (hw.connector === "rj45" && hw.kind === "eth") {
+        out.push(`00:03.${n} Ethernet controller: Intel 82574L Gigabit Network Connection (${hw.name})`);
+        n++;
+      } else if (hw.connector === "sfp" && hw.kind === "eth") {
+        out.push(`00:03.${n} Ethernet controller: Intel 82599 10 Gigabit Network Connection (SFP+, ${hw.name})`);
+        n++;
+      } else if (hw.connector === "qsfp" && hw.kind === "eth") {
+        out.push(`00:03.${n} Ethernet controller: Mellanox ConnectX-3 Pro 40GbE (QSFP+, ${hw.name})`);
+        n++;
+      }
+    }
+    out.push(`00:14.0 USB controller: Intel 82801I USB2 EHCI Controller #1`);
+    out.push(`00:1f.2 SATA controller: Intel 82801IR/IO SATA Controller [AHCI mode]`);
+    void addrBase;
     return out;
   }
 

@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSim, sendRaw } from "@/lib/store";
 import { deviceIcon, ConnectorGlyph, CableGlyph } from "./icons";
 import { TopoNodeView, TopoLinkView, fmtClock } from "@/lib/sim/core";
-import { CABLES, cableById, cableShort } from "@/lib/sim/hardware";
+import { CABLES, CABLE_CATEGORIES, cableById, cableShort, checkConnector, CONNECTOR_LABEL } from "@/lib/sim/hardware";
 
 const NODE_W = 96, NODE_H = 92;
 
@@ -135,6 +135,20 @@ export default function TopologyCanvas() {
     return () => { clearTimeout(t1); clearTimeout(t2); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bootedFitKey(visibleNodes)]);
+
+  // F — вписать топологию в экран (если курсор не в поле ввода)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "f" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.classList?.contains("xterm-helper-textarea")) return;
+      e.preventDefault();
+      fit();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleNodes, positions]);
 
   const onPointerDownDevice = (e: React.PointerEvent, n: TopoNodeView) => {
     e.stopPropagation();
@@ -267,6 +281,7 @@ export default function TopologyCanvas() {
       case "fiber": return { stroke: "#C88A4E", width: 2.4, dash: "10 3" };
       case "twinax": return { stroke: "#8FB6C0", width: 4 };
       case "console": return { stroke: "#C88A4E", width: 1.4, dash: "2 3" };
+      case "power": return { stroke: "#E5584E", width: 1.8, dash: "9 2 2 2" };
       default: return { stroke: "#3E443A", width: 2 };
     }
   };
@@ -274,7 +289,34 @@ export default function TopologyCanvas() {
   /* ---------- выбор порта ---------- */
 
   const pickNode = portPick ? nodes.find((n) => n.id === portPick.nodeId) : undefined;
-  const pickPorts = pickNode ? pickNode.ports.filter((p) => p.portKind === "eth" && p.connector !== "virtual" && !p.name.startsWith("tap") && !p.name.startsWith("vmbr")) : [];
+  const pickCable = cableById(cableId);
+  // все физические порты (данные + управление + питание); виртуальные tap/vmbr не для кабелей
+  const allPickPorts = pickNode
+    ? pickNode.ports.filter((p) => p.connector !== "virtual" && !p.name.startsWith("tap") && !p.name.startsWith("vmbr"))
+    : [];
+  // соединяем ли мы второй конец (первый уже выбран)
+  const pickingSecond = !!linkFrom && !!linkFromPort && pickNode != null && linkFrom !== pickNode.id;
+  const firstPortConn = pickingSecond
+    ? nodes.find((n) => n.id === linkFrom)?.ports.find((p) => p.name === linkFromPort)?.connector
+    : undefined;
+
+  /** совместим ли порт с текущим кабелем (учитываем, что шнур можно втыкать любым концом) */
+  const portCompat = (p: { connector?: string }): { ok: boolean; reason?: string } => {
+    if (!pickCable || !p.connector) return { ok: true };
+    const endA = pickCable.a, endB = pickCable.b;
+    if (firstPortConn) {
+      const dir1 = checkConnector(firstPortConn as any, endA) && checkConnector(p.connector as any, endB);
+      const dir2 = checkConnector(firstPortConn as any, endB) && checkConnector(p.connector as any, endA);
+      if (!dir1 && !dir2) {
+        return { ok: false, reason: `разъём не подходит: у порта ${CONNECTOR_LABEL[p.connector as keyof typeof CONNECTOR_LABEL] || p.connector}, у кабеля ${CONNECTOR_LABEL[firstPortConn as keyof typeof CONNECTOR_LABEL] || firstPortConn} → ${pickCable.name}` };
+      }
+      return { ok: true };
+    }
+    if (!checkConnector(p.connector as any, endA) && !checkConnector(p.connector as any, endB)) {
+      return { ok: false, reason: `${CONNECTOR_LABEL[p.connector as keyof typeof CONNECTOR_LABEL] || p.connector} не подходит к ${pickCable.name} (${CONNECTOR_LABEL[endA]} / ${CONNECTOR_LABEL[endB]}) — смените кабель в баннере` };
+    }
+    return { ok: true };
+  };
 
   return (
     <div className="canvas-wrap" onWheel={onWheel}>
@@ -423,44 +465,80 @@ export default function TopologyCanvas() {
                 )}
                 <rect x={8} y={8} width={6} height={6} fill={statusColor} />
                 {n.configDirty && <text x={NODE_W - 12} y={16} textAnchor="middle" className="node-dirty">*</text>}
+                {/* LED-полоска физических портов: зелёный — link up, янтарный — кабель без линка, серый — свободен */}
+                {(() => {
+                  const phys = n.ports.filter((pt) => pt.connector && pt.connector !== "virtual" && !pt.name.startsWith("tap") && !pt.name.startsWith("vmbr"));
+                  if (phys.length < 2 || phys.length > 12) return null;
+                  const step = (NODE_W - 12) / phys.length;
+                  return (
+                    <g style={{ pointerEvents: "none" }}>
+                      {phys.map((pt, i) => {
+                        const led = !n.powered ? "#2E332B"
+                          : pt.operUp ? "#67C97C"
+                          : pt.connected ? "#FFB224"
+                          : pt.adminUp ? "#4A5043" : "#2E332B";
+                        return <rect key={i} x={6 + i * step} y={NODE_H - 5.5} width={Math.max(2.4, step - 1.6)} height={2.6} rx={0.6} fill={led} />;
+                      })}
+                    </g>
+                  );
+                })()}
               </g>
             );
           })}
         </g>
       </svg>
 
-      {/* выбор порта при прокладке кабеля */}
+      {/* выбор порта при прокладке кабеля: группы разъёмов + серые несовместимые */}
       {portPick && pickNode && (
-        <div className="port-pick" style={{ left: Math.max(10, portPick.screenX - 130), top: Math.max(10, portPick.screenY - 30) }}>
+        <div className="port-pick" style={{ left: Math.max(10, portPick.screenX - 140), top: Math.max(10, portPick.screenY - 30) }}>
           <div className="pp-head">
             <b>{pickNode.hostname}</b>
-            <span className="dim">выберите порт</span>
+            <span className="dim">выберите разъём</span>
             <button className="pp-close" onClick={closePortPick}>×</button>
           </div>
-          {linkFrom && linkFrom !== pickNode.id && linkFromPort && (
-            <div className="pp-from mono">от {nodes.find((n) => n.id === linkFrom)?.hostname}:{linkFromPort} · {cableById(cableId)?.name}</div>
+          {pickingSecond && (
+            <div className="pp-from mono">от {nodes.find((n) => n.id === linkFrom)?.hostname}:{linkFromPort} · {pickCable?.name}</div>
           )}
-          <div className="pp-ports">
-            {pickPorts.map((p) => {
-              const occupied = p.connected;
-              return (
-                <button
-                  key={p.name}
-                  className={`pp-port ${occupied ? "occ" : ""}`}
-                  disabled={occupied}
-                  onClick={() => { pickPort(p.name); }}
-                  title={p.connected ? `занят: ${p.connected}` : `${p.connector}, до ${p.speedMbps ? `${p.speedMbps >= 1000 ? `${p.speedMbps / 1000} Гбит/с` : `${p.speedMbps} Мбит/с`}` : "—"}`}
-                >
-                  <ConnectorGlyph connector={p.connector} />
-                  <span className="mono">{p.name}</span>
-                  <small className="dim">{p.connector === "sfp" ? "SFP+" : p.connector === "usba" ? "USB" : "RJ45"}</small>
-                </button>
-              );
-            })}
-            {pickPorts.length === 0 && <div className="empty">Нет Ethernet-портов</div>}
-          </div>
+          {([
+            ["Сеть (Ethernet)", "eth"],
+            ["Управление (console/USB)", "mgmt"],
+            ["Питание", "power"],
+          ] as const).map(([label, kind]) => {
+            const ports = allPickPorts.filter((p) => p.portKind === kind);
+            if (!ports.length) return null;
+            return (
+              <div key={kind} className="pp-group">
+                <div className="pp-group-label">{label}</div>
+                <div className="pp-ports">
+                  {ports.map((p) => {
+                    const occupied = !!p.connected;
+                    const compat = portCompat(p);
+                    const blocked = occupied || !compat.ok;
+                    return (
+                      <button
+                        key={p.name}
+                        className={`pp-port ${occupied ? "occ" : ""} ${!compat.ok && !occupied ? "incompat" : ""}`}
+                        disabled={blocked}
+                        onClick={() => { pickPort(p.name); }}
+                        title={occupied
+                          ? `занят: ${p.connected}`
+                          : !compat.ok
+                            ? compat.reason
+                            : `${CONNECTOR_LABEL[(p.connector || "rj45") as keyof typeof CONNECTOR_LABEL]}, до ${p.speedMbps ? `${p.speedMbps >= 1000 ? `${p.speedMbps / 1000} Гбит/с` : `${p.speedMbps} Мбит/с`}` : "—"}`}
+                      >
+                        <ConnectorGlyph connector={p.connector} />
+                        <span className="mono">{p.name}</span>
+                        <small className="dim">{CONNECTOR_LABEL[(p.connector || "rj45") as keyof typeof CONNECTOR_LABEL]?.split(" (")[0] || p.connector}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+          {allPickPorts.length === 0 && <div className="empty">Нет физических портов</div>}
           <div className="pp-note dim">
-            Кабель подойдёт только в подходящий разъём. Консольный — только ttyUSB → console.
+            Провод встаёт только в подходящий разъём. Серые порты — не тот коннектор; смените кабель в баннере снизу.
           </div>
         </div>
       )}
@@ -494,14 +572,14 @@ export default function TopologyCanvas() {
           <button className="btn tiny ghost" onClick={() => setCableMenuOpen((x) => !x)}>Сменить кабель ▾</button>
           {cableMenuOpen && (
             <div className="cable-menu">
-              {["Медь (Ethernet)", "Оптика", "Служебные"].map((cat) => (
+              {CABLE_CATEGORIES.map((cat) => (
                 <div key={cat}>
                   <div className="cable-cat">{cat}</div>
                   {CABLES.filter((c) => c.category === cat).map((c) => (
-                    <button key={c.id} className={`cable-item ${c.id === cableId ? "sel" : ""}`} onClick={() => { setLinkCable(c.id); setCableMenuOpen(false); }}>
+                    <button key={c.id} className={`cable-item ${c.id === cableId ? "sel" : ""}`} onClick={() => { setLinkCable(c.id); setCableMenuOpen(false); }} title={c.note}>
                       <CableGlyph cable={c.id} />
                       <span className="cable-item-name">{c.name}</span>
-                      <small className="dim">{c.maxMbps === 0 ? "управление" : `${c.maxMbps >= 1000 ? `${c.maxMbps / 1000} Гбит/с` : `${c.maxMbps} Мбит/с`} · до ${c.maxLen >= 1000 ? `${c.maxLen / 1000} км` : `${c.maxLen} м`}`}</small>
+                      <small className="dim">{c.maxMbps === 0 ? (c.id === "power" ? "220В" : "управление") : `${c.maxMbps >= 1000 ? `${c.maxMbps / 1000} Гбит/с` : `${c.maxMbps} Мбит/с`} · до ${c.maxLen >= 1000 ? `${c.maxLen / 1000} км` : `${c.maxLen} м`}`}</small>
                     </button>
                   ))}
                 </div>
@@ -542,8 +620,7 @@ export default function TopologyCanvas() {
         </div>
       )}
       <div className="canvas-hint">
-        колесо — масштаб · перетаскивание фона — панорама · правый клик — меню<br />
-        двойной клик — панель управления устройством
+        колесо — масштаб · перетаскивание фона — панорама · правый клик — меню · двойной клик — панель устройства · F — вписать
       </div>
     </div>
   );

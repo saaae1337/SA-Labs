@@ -21,7 +21,7 @@ const TABS: { id: string; title: string }[] = [
 const TYPE_TITLE: Record<string, string> = {
   pc: "ПК", server: "Сервер", laptop: "Ноутбук", phone: "Телефон",
   "switch-l2": "Коммутатор L2", "switch-l3": "Коммутатор L3",
-  router: "Роутер", firewall: "Файрвол", proxmox: "Proxmox VE",
+  router: "Роутер", firewall: "Файрвол", proxmox: "Proxmox VE", pdu: "PDU стойки",
 };
 
 function fmtSpeed(m?: number): string {
@@ -35,11 +35,15 @@ function ProxmoxTab({ nodeId, tables }: { nodeId: string; tables: NodeTables | n
   const guestCreate = useSim((s) => s.guestCreate);
   const guestRemove = useSim((s) => s.guestRemove);
   const guestState = useSim((s) => s.guestState);
+  const guestSnapshot = useSim((s) => s.guestSnapshot);
+  const guestRollback = useSim((s) => s.guestRollback);
+  const guestBackup = useSim((s) => s.guestBackup);
   const openTerminal = useSim((s) => s.openTerminal);
   const [form, setForm] = useState({ vmid: 100, kind: "vm" as "vm" | "ct", name: "vm", cores: 2, ramMiB: 2048, diskGiB: 8, vlan: 1, osKind: "debian" as "debian" | "ubuntu" | "windows", services: "sshd" });
   const [showForm, setShowForm] = useState(false);
   const guests = tables?.proxmox?.guests || [];
   const storage = tables?.proxmox?.storage || [];
+  const backups = tables?.proxmox?.backups || [];
 
   const create = () => {
     const osMap = { debian: "Debian 12", ubuntu: "Ubuntu 24.04", windows: "Windows 11" };
@@ -130,6 +134,18 @@ function ProxmoxTab({ nodeId, tables }: { nodeId: string; tables: NodeTables | n
               <div className="dw-guest-main">
                 <b>{g.kind === "vm" ? "VM" : "CT"} {g.vmid} · {g.name}</b>
                 <small>{g.distro} · {g.cores} vCPU · {g.ramMiB} MB · {g.diskGiB} GiB · {g.bridge}{g.vlan > 1 ? ` tag ${g.vlan}` : ""}</small>
+                {!!g.snapshots?.length && (
+                  <small className="dw-snaps">
+                    снимки: {g.snapshots.map((s) => (
+                      <span key={s.name} className="dw-snap">
+                        {s.name}
+                        {g.state !== "running" && (
+                          <button className="dw-snap-rollback" title={`qm rollback ${g.vmid} ${s.name}`} onClick={() => guestRollback(nodeId, g.vmid, s.name)}>↩</button>
+                        )}
+                      </span>
+                    ))}
+                  </small>
+                )}
               </div>
               <div className="dw-guest-ops">
                 {g.state === "running" ? (
@@ -140,12 +156,31 @@ function ProxmoxTab({ nodeId, tables }: { nodeId: string; tables: NodeTables | n
                 ) : (
                   <button className="btn tiny success" onClick={() => guestState(nodeId, g.vmid, "running")}>Запуск</button>
                 )}
+                <button className="btn tiny ghost" onClick={() => guestSnapshot(nodeId, g.vmid, prompt("Имя снимка:", `snap${g.vmid}`) || "")} title={g.kind === "ct" && g.state === "running" ? "CT снимается только в выключенном состоянии" : "qm snapshot"}>Снимок</button>
+                <button className="btn tiny ghost" onClick={() => guestBackup(nodeId, g.vmid)} title="vzdump — бэкап в local">Бэкап</button>
                 <button className="btn tiny danger" onClick={() => guestRemove(nodeId, g.vmid)} title="Удалить вместе с диском"><IconDelete size={11} /></button>
               </div>
             </div>
           ))}
         </div>
       </div>
+
+      {backups.length > 0 && (
+        <div className="dw-block">
+          <div className="dw-block-head">Резервные копии (local)</div>
+          <div className="dw-table">
+            <div className="dw-tr dw-th"><span>Файл</span><span>VMID</span><span>Размер</span></div>
+            {backups.map((b, i) => (
+              <div key={i} className="dw-tr">
+                <span className="mono small">{b.file}</span>
+                <span className="mono">{b.vmid}</span>
+                <span className="mono dim">{b.sizeGiB} GiB</span>
+              </div>
+            ))}
+          </div>
+          <div className="dim dw-note">Восстановление из бэкапа — qmrestore/vzdump в терминале узла; файлы лежат в хранилище local.</div>
+        </div>
+      )}
     </div>
   );
 }
@@ -295,7 +330,7 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
               ))}
               {!tables && <div className="empty">Загрузка…</div>}
             </div>
-            <div className="dim dw-note">Кабель можно подключить только в подходящий разъём: RJ45 → RJ45, SFP+ → SFP+ (DAC/AOC/оптика), console → USB-UART.</div>
+            <div className="dim dw-note">Кабель встанет только в подходящий разъём: RJ45 → RJ45, SFP+/SFP28 → SFP+, QSFP+ → QSFP+, console → USB-A/USB-C, питание C14 → розетка C13 (PDU).</div>
           </div>
         )}
 

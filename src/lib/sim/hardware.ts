@@ -2,34 +2,39 @@
    Реализм для сисадмина: кабель не воткнётся в неподходящий разъём,
    скорость согласуется по слабейшему звену, длина сегмента ограничена средой. */
 
-export type Connector = "rj45" | "sfp" | "console" | "usba" | "virtual";
+export type Connector = "rj45" | "sfp" | "qsfp" | "console" | "usba" | "usbc" | "c13" | "c14" | "virtual";
 
 export const CONNECTOR_LABEL: Record<Connector, string> = {
   rj45: "RJ45",
   sfp: "SFP+ (LC)",
+  qsfp: "QSFP+ (40G)",
   console: "Console RJ45",
   usba: "USB-A",
+  usbc: "USB-C",
+  c13: "IEC C13 (розетка)",
+  c14: "IEC C14 (вход БП)",
   virtual: "виртуальный",
 };
 
 /* ---------- Каталог кабелей ---------- */
 
 export type CableId =
-  | "utp-cat5" | "utp-cat5e" | "utp-cat6" | "utp-cat6a" | "utp-cat7"
-  | "smf-lc" | "mmf-lc" | "dac-sfp" | "aoc-sfp"
-  | "console";
+  | "utp-cat5" | "utp-cat5e" | "utp-cat6" | "utp-cat6a" | "utp-cat7" | "utp-cat8" | "utp-crossover"
+  | "smf-lc" | "smf-er" | "mmf-lc" | "mmf-om4" | "dac-sfp" | "aoc-sfp" | "dac-25g" | "dac-40g"
+  | "console" | "console-c" | "usb-eth-c"
+  | "power";
 
 export interface CableSpec {
   id: CableId;
   name: string;
-  category: "Медь (Ethernet)" | "Оптика" | "Служебные";
+  category: "Медь (Ethernet)" | "Оптика" | "Служебные" | "Электропитание";
   a: Connector;                  // разъём конца A
   b: Connector;                  // разъём конца B
   maxMbps: number;               // пропускная способность среды
   maxLen: number;                // максимальная длина сегмента, м
   note: string;
   /** стиль линии на канвасе */
-  style: "copper" | "fiber" | "twinax" | "console";
+  style: "copper" | "fiber" | "twinax" | "console" | "power";
 }
 
 export const CABLES: CableSpec[] = [
@@ -64,15 +69,39 @@ export const CABLES: CableSpec[] = [
     style: "copper",
   },
   {
+    id: "utp-cat8", name: "S/FTP Cat8.1", category: "Медь (Ethernet)",
+    a: "rj45", b: "rj45", maxMbps: 25000, maxLen: 30,
+    note: "25/40GBASE-T до 30 м — стойка-сервер; на 1G/10G-портах работает как Cat6a.",
+    style: "copper",
+  },
+  {
+    id: "utp-crossover", name: "UTP Cat5e кроссовер", category: "Медь (Ethernet)",
+    a: "rj45", b: "rj45", maxMbps: 1000, maxLen: 100,
+    note: "Перекрёстная обжимка TX↔RX: PC-PC и старые свитчи без uplink. Современные порты с Auto-MDIX распрямляют.",
+    style: "copper",
+  },
+  {
     id: "smf-lc", name: "Одномод SMF (LC)", category: "Оптика",
     a: "sfp", b: "sfp", maxMbps: 10000, maxLen: 10000,
     note: "10GBASE-LR: узкое волокно, дальние линии — до 10 км.",
     style: "fiber",
   },
   {
+    id: "smf-er", name: "Одномод SMF ER (LC)", category: "Оптика",
+    a: "sfp", b: "sfp", maxMbps: 10000, maxLen: 40000,
+    note: "10GBASE-ER: до 40 км — связь между зданиями и городскими площадками.",
+    style: "fiber",
+  },
+  {
     id: "mmf-lc", name: "Многомод MMF OM3 (LC)", category: "Оптика",
-    a: "sfp", b: "sfp", maxMbps: 10000, maxLen: 550,
-    note: "10GBASE-SR: толстое волокно, короткие линии внутри здания.",
+    a: "sfp", b: "sfp", maxMbps: 10000, maxLen: 300,
+    note: "10GBASE-SR: толстое волокно, короткие линии внутри здания (до 300 м).",
+    style: "fiber",
+  },
+  {
+    id: "mmf-om4", name: "Многомод MMF OM4 (LC)", category: "Оптика",
+    a: "sfp", b: "sfp", maxMbps: 10000, maxLen: 400,
+    note: "10GBASE-SR на OM4: лазер 850 нм, до 400 м — межэтажные магистрали.",
     style: "fiber",
   },
   {
@@ -88,10 +117,40 @@ export const CABLES: CableSpec[] = [
     style: "fiber",
   },
   {
+    id: "dac-25g", name: "DAC SFP28 25G", category: "Оптика",
+    a: "sfp", b: "sfp", maxMbps: 25000, maxLen: 3,
+    note: "25 Gigabit twinax: слот SFP28 принимает и SFP+ — скорость согласуется по слабейшему.",
+    style: "twinax",
+  },
+  {
+    id: "dac-40g", name: "DAC QSFP+ 40G", category: "Оптика",
+    a: "qsfp", b: "qsfp", maxMbps: 40000, maxLen: 5,
+    note: "40GBASE-CR4: толстый twinax x4 внутри стойки до 5 м. В SFP+ слот физически не входит.",
+    style: "twinax",
+  },
+  {
     id: "console", name: "Консольный RJ45→USB-A", category: "Служебные",
     a: "usba", b: "console", maxMbps: 0, maxLen: 5,
     note: "Rollover-кабель управления: терминал ПК к console-порту Cisco.",
     style: "console",
+  },
+  {
+    id: "console-c", name: "Консольный RJ45→USB-C", category: "Служебные",
+    a: "usbc", b: "console", maxMbps: 0, maxLen: 3,
+    note: "Современный rollover для ноутбуков без USB-A: терминал к console-порту.",
+    style: "console",
+  },
+  {
+    id: "usb-eth-c", name: "USB-C → RJ45 адаптер", category: "Служебные",
+    a: "usbc", b: "rj45", maxMbps: 1000, maxLen: 2,
+    note: "Сетевая карта в USB-C: единственный способ дать телефону/ультрабуку проводную сеть.",
+    style: "copper",
+  },
+  {
+    id: "power", name: "Шнур питания IEC C13→C14", category: "Электропитание",
+    a: "c13", b: "c14", maxMbps: 0, maxLen: 15,
+    note: "Шнур 220В: вход БП устройства (C14) ↔ розетка PDU (C13). До 15 м (с удлинителем). Розетка выключена — устройство обесточено.",
+    style: "power",
   },
 ];
 
@@ -106,8 +165,8 @@ export interface PortHw {
   name: string;
   connector: Connector;
   maxMbps: number;
-  /** eth — Ethernet-порт данных; mgmt — служебный (console/usb) */
-  kind: "eth" | "mgmt";
+  /** eth — Ethernet-порт данных; mgmt — служебный (console/usb); power — IEC вход/розетка */
+  kind: "eth" | "mgmt" | "power";
   zone?: string;                 // WAN/LAN/DMZ у файрвола
 }
 
@@ -122,52 +181,57 @@ export interface DeviceSpec {
 
 const conRj = (name: string, maxMbps = 1000): PortHw => ({ name, connector: "rj45", maxMbps, kind: "eth" });
 const conSfp = (name: string, maxMbps = 10000): PortHw => ({ name, connector: "sfp", maxMbps, kind: "eth" });
+const conQsfp = (name: string): PortHw => ({ name, connector: "qsfp", maxMbps: 40000, kind: "eth" });
 const conConsole = (name: string): PortHw => ({ name, connector: "console", maxMbps: 0, kind: "mgmt" });
 const conUsba = (name: string): PortHw => ({ name, connector: "usba", maxMbps: 0, kind: "mgmt" });
+const conUsbc = (name: string, kind: "eth" | "mgmt" = "eth", maxMbps = 5000): PortHw => ({ name, connector: "usbc", maxMbps, kind });
+const conC14 = (name = "PS1"): PortHw => ({ name, connector: "c14", maxMbps: 0, kind: "power" });
+const conC13 = (name: string): PortHw => ({ name, connector: "c13", maxMbps: 0, kind: "power" });
 
 export const DEVICE_SPECS: Record<string, DeviceSpec> = {
   pc: {
     platform: "Generic x86-64 Tower", cores: 4, ramMiB: 8192, diskGiB: 512,
-    ports: [conRj("eth0"), conUsba("ttyUSB0")],
-    desc: "Настольный ПК: один Ethernet-порт на материнской плате + USB-UART для консолей.",
+    ports: [conRj("eth0"), conUsba("ttyUSB0"), conC14()],
+    desc: "Настольный ПК: Ethernet-порт, USB-UART для консолей, вход БП IEC C14.",
   },
   laptop: {
     platform: "Generic x86-64 Laptop", cores: 4, ramMiB: 8192, diskGiB: 512,
-    ports: [conRj("eth0"), conUsba("ttyUSB0")],
-    desc: "Ноутбук инженера: Ethernet-порт и USB-UART адаптер (консольное управление).",
+    ports: [conRj("eth0"), conUsba("ttyUSB0"), conUsbc("usb1")],
+    desc: "Ноутбук инженера: Ethernet, USB-A/USB-C, работает от батареи — шнур питания не нужен.",
   },
   phone: {
     platform: "Android Smartphone (ARM64)", cores: 8, ramMiB: 8192, diskGiB: 128,
-    ports: [conRj("usb0")],
-    desc: "Смартфон: сеть только через USB-C→Ethernet адаптер (Wi-Fi не эмулируется).",
+    ports: [conUsbc("usb0")],
+    desc: "Смартфон: сеть только через адаптер USB-C→RJ45 (Wi-Fi не эмулируется), питание от батареи.",
   },
   server: {
     platform: "Rack Server 1U", cores: 16, ramMiB: 65536, diskGiB: 2048,
-    ports: [conRj("eno1"), conRj("eno2"), conSfp("eno3"), conUsba("ttyUSB0")],
-    desc: "Стоечный сервер: 2×1G RJ45, 1×10G SFP+ и USB-UART для консоли.",
+    ports: [conRj("eno1"), conRj("eno2"), conSfp("eno3"), conQsfp("eno4"), conUsba("ttyUSB0"), conC14()],
+    desc: "Стоечный сервер: 2×1G RJ45, 1×10G SFP+, 1×40G QSFP+, USB-UART, вход БП IEC C14.",
   },
   "switch-l2": {
     platform: "Access Switch 10-port", cores: 1, ramMiB: 512, diskGiB: 32,
     ports: [
       ...Array.from({ length: 8 }, (_, i) => conRj(`Gi0/${i + 1}`)),
       conSfp("Gi0/9"), conSfp("Gi0/10"),
-      conConsole("Con0/0"),
+      conConsole("Con0/0"), conC14(),
     ],
-    desc: "Коммутатор доступа: 8×1G RJ45 + 2×10G SFP+ uplink + console-порт.",
+    desc: "Коммутатор доступа: 8×1G RJ45 + 2×10G SFP+ uplink + console + вход БП C14.",
   },
   "switch-l3": {
-    platform: "L3 Distribution Switch 10-port", cores: 2, ramMiB: 1024, diskGiB: 32,
+    platform: "L3 Distribution Switch 12-port", cores: 2, ramMiB: 1024, diskGiB: 32,
     ports: [
       ...Array.from({ length: 8 }, (_, i) => conRj(`Gi0/${i + 1}`)),
       conSfp("Gi0/9"), conSfp("Gi0/10"),
-      conConsole("Con0/0"),
+      conQsfp("Fo0/25"), conQsfp("Fo0/26"),
+      conConsole("Con0/0"), conC14(),
     ],
-    desc: "Коммутатор распределения: 8×1G RJ45 + 2×10G SFP+ + console-порт.",
+    desc: "Коммутатор распределения: 8×1G RJ45 + 2×10G SFP+ + 2×40G QSFP+ (Fo0/25-26) + console + C14.",
   },
   router: {
     platform: "Enterprise Router", cores: 2, ramMiB: 1024, diskGiB: 64,
-    ports: [conRj("Gi0/0"), conRj("Gi0/1"), conRj("Gi0/2"), conRj("Gi0/3"), conConsole("Con0/0")],
-    desc: "Роутер: 4×1G RJ45 (Gi0/0…Gi0/3) и console-порт.",
+    ports: [conRj("Gi0/0"), conRj("Gi0/1"), conRj("Gi0/2"), conRj("Gi0/3"), conConsole("Con0/0"), conC14()],
+    desc: "Роутер: 4×1G RJ45 (Gi0/0…Gi0/3), console-порт и вход БП C14.",
   },
   firewall: {
     platform: "Firewall Appliance", cores: 4, ramMiB: 4096, diskGiB: 64,
@@ -175,15 +239,20 @@ export const DEVICE_SPECS: Record<string, DeviceSpec> = {
       { name: "Gi0/0", connector: "rj45", maxMbps: 1000, kind: "eth", zone: "WAN" },
       { name: "Gi0/1", connector: "rj45", maxMbps: 1000, kind: "eth", zone: "LAN" },
       { name: "Gi0/2", connector: "rj45", maxMbps: 1000, kind: "eth", zone: "DMZ" },
-      conConsole("Con0/0"),
+      conConsole("Con0/0"), conC14(),
     ],
-    desc: "Межсетевой экран: WAN, LAN, DMZ и console-порт. Политики — ACL между зонами.",
+    desc: "Межсетевой экран: WAN, LAN, DMZ, console и вход БП C14. Политики — ACL между зонами.",
   },
   /* Proxmox — физические порты как у сервера (tap-порты ВМ добавляются динамически) */
   proxmox: {
     platform: "PVE Hypervisor Node 1U", cores: 16, ramMiB: 65536, diskGiB: 2048,
-    ports: [conRj("eno1"), conRj("eno2"), conSfp("eno3"), conUsba("ttyUSB0")],
-    desc: "Гипервизор Proxmox VE: eno1/eno2 1G, eno3 10G SFP+; бридж vmbr0 и гости-ВМ/CT.",
+    ports: [conRj("eno1"), conRj("eno2"), conSfp("eno3"), conQsfp("eno4"), conUsba("ttyUSB0"), conC14()],
+    desc: "Гипервизор Proxmox VE: eno1/eno2 1G, eno3 10G SFP+, eno4 40G QSFP+; бридж vmbr0 и гости-ВМ/CT.",
+  },
+  pdu: {
+    platform: "Rack PDU 8-outlet", cores: 1, ramMiB: 128, diskGiB: 4,
+    ports: [conC14("in0"), ...Array.from({ length: 8 }, (_, i) => conC13(`out${i + 1}`))],
+    desc: "Сетевой фильтр стойки: вход C14 от ИБП/стены и 8 розеток C13. Розетка выключена — устройства обесточены.",
   },
 };
 
@@ -206,7 +275,8 @@ export interface ConnectCheck {
 
 export function checkConnector(portConnector: Connector, cableEnd: Connector): boolean {
   if (portConnector === cableEnd) return true;
-  // SFP-слоты принимают DAC/AOC/оптику — всё с концом sfp
+  // шнур питания втыкается любым концом: C13-вилка в розетку PDU, C14-вилка во вход БП
+  if ((portConnector === "c13" && cableEnd === "c14") || (portConnector === "c14" && cableEnd === "c13")) return true;
   return false;
 }
 
@@ -241,7 +311,7 @@ export function checkCableConnect(
     };
   }
   if (c.maxMbps === 0) {
-    // консольный кабель: скорость не согласуется
+    // консольный/питание: скорость не согласуется
     return { ok: true, speedMbps: 0, length: lengthM };
   }
   const portA = a.connector === "sfp" || a.maxMbps >= 10000 ? a.maxMbps : a.maxMbps;
@@ -259,9 +329,20 @@ export const cableShort = (id?: string): string => {
   const c = id ? cableById(id) : undefined;
   if (!c) return "UTP 5e";
   return c.id === "console" ? "console"
+    : c.id === "console-c" ? "console-C"
+    : c.id === "usb-eth-c" ? "USB⇢eth"
+    : c.id === "power" ? "220V"
     : c.id === "smf-lc" ? "SMF"
-    : c.id === "mmf-lc" ? "MMF"
+    : c.id === "smf-er" ? "SMF-ER"
+    : c.id === "mmf-lc" ? "MMF3"
+    : c.id === "mmf-om4" ? "MMF4"
     : c.id === "dac-sfp" ? "DAC"
+    : c.id === "dac-25g" ? "DAC25"
+    : c.id === "dac-40g" ? "DAC40"
     : c.id === "aoc-sfp" ? "AOC"
+    : c.id === "utp-crossover" ? "cross"
     : c.id.replace("utp-", "").toUpperCase();
 };
+
+/** категории каталога в порядке отображения */
+export const CABLE_CATEGORIES = ["Медь (Ethernet)", "Оптика", "Служебные", "Электропитание"] as const;

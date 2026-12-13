@@ -49,6 +49,7 @@ function CommandPalette() {
       { id: "add-sw3", label: "Добавить коммутатор L3 (SVI, ip routing)", group: "сеть", run: () => useSim.getState().addNode("switch-l3") },
       { id: "add-r", label: "Добавить роутер", group: "сеть", run: () => useSim.getState().addNode("router") },
       { id: "add-fw", label: "Добавить файрвол (WAN/LAN/DMZ)", group: "сеть", run: () => useSim.getState().addNode("firewall") },
+      { id: "add-pdu", label: "Добавить PDU стойки (розетки питания)", group: "сеть", run: () => useSim.getState().addNode("pdu") },
       { id: "cable", label: "Проложить кабель", group: "сеть", icon: <IconCable />, run: () => useSim.getState().startLink() },
       { id: "fault", label: "Сломать сеть (случайная неисправность)", group: "диагностика", icon: <IconBolt />, run: () => useSim.getState().injectFaults(1) },
       { id: "missions", label: "Проверить миссии", group: "диагностика", run: () => { useSim.getState().setRightTab("missions"); useSim.getState().runMissions(); } },
