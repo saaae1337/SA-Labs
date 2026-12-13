@@ -7,7 +7,8 @@ export type NodeType =
   | "pc" | "server" | "laptop" | "phone"
   | "switch-l2" | "switch-l3" | "router" | "firewall" | "proxmox"
   | "pdu"
-  | "printer" | "ap" | "cloud";
+  | "printer" | "ap" | "cloud"
+  | "nas";
 
 /* ---------- Операционные системы хостов ---------- */
 
@@ -37,6 +38,10 @@ export const OS_CATALOG: Record<string, { distro: string; kind: OsKind }[]> = {
     { distro: "Debian 12", kind: "linux" },
     { distro: "Ubuntu 24.04", kind: "linux" },
     { distro: "Proxmox VE 8.2", kind: "proxmox" },
+  ],
+  nas: [
+    { distro: "Synology DSM 7.2", kind: "linux" },
+    { distro: "OpenMediaVault 7", kind: "linux" },
   ],
 };
 

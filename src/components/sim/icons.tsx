@@ -280,12 +280,31 @@ export function IconGlobe({ size = 14 }: { size?: number }) {
   );
 }
 
+/* NAS — 4 отсека для дисков + индикатор RAID */
+export function IconNas({ size = 44 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
+      <rect x="7" y="9" width="34" height="30" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
+      {[13, 20.5, 28].map((y, i) => (
+        <g key={i}>
+          <rect x="10.5" y={y} width="27" height="5" fill="none" stroke={STROKE} strokeWidth="1.1" opacity={0.85 - i * 0.1} />
+          <circle cx={13.6 + i * 0} cy={y + 2.5} r="1.05" fill="#8FBF8B" />
+          <path d={`M${20 + i * 4} ${y + 2.5}h${11 - i * 2}`} stroke={STROKE} strokeWidth="1" opacity="0.5" />
+        </g>
+      ))}
+      <circle cx="35" cy="34.8" r="1.5" fill="#E8A857" />
+      <path d="M12 36.5h14" stroke={STROKE} strokeWidth="1.1" opacity="0.6" />
+    </svg>
+  );
+}
+
 export function deviceIcon(type: string, size = 44) {
   switch (type) {
     case "router": return <IconRouter size={size} />;
     case "switch-l2": return <IconSwitch size={size} />;
     case "switch-l3": return <IconSwitchL3 size={size} />;
     case "server": return <IconServer size={size} />;
+    case "nas": return <IconNas size={size} />;
     case "laptop": return <IconLaptop size={size} />;
     case "phone": return <IconPhone size={size} />;
     case "firewall": return <IconFirewall size={size} />;

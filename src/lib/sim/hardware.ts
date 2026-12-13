@@ -264,6 +264,11 @@ export const DEVICE_SPECS: Record<string, DeviceSpec> = {
     ports: [conC14("in0"), ...Array.from({ length: 8 }, (_, i) => conC13(`out${i + 1}`))],
     desc: "Сетевой фильтр стойки: вход C14 от ИБП/стены и 8 розеток C13. Розетка выключена — устройства обесточены.",
   },
+  nas: {
+    platform: "NAS Appliance 4-bay (DSM)", cores: 4, ramMiB: 8192, diskGiB: 8192,
+    ports: [conRj("eth0"), conRj("eth1"), conSfp("eth2"), conUsba("usb0"), conC14()],
+    desc: "Сетевое хранилище: 2×1G RJ45 (link aggregation), 1×10G SFP+, USB, вход БП C14. Из коробки: DSM с веб-мордой на порту 5000, SMB/NFS.",
+  },
   printer: {
     platform: "LaserJet Pro M404 (JetDirect)", cores: 1, ramMiB: 512, diskGiB: 2,
     ports: [conRj("eth0"), conUsba("usb0"), conC14()],

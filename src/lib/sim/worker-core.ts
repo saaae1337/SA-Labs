@@ -118,8 +118,8 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       cliHistory: dev.cli.history.slice(-50),
     };
 
-    // службы сервера
-    if (dev.type === "server") {
+    // службы сервера и NAS
+    if (dev.type === "server" || dev.type === "nas") {
       const svc = (dev as any).svcRunning as Set<string>;
       tables.services = ["sshd", "nginx", "named", "dhcpd"].map((u) => ({
         unit: u, running: svc.has(u), desc: ({ sshd: "SSH-сервер", nginx: "веб-сервер HTTP", named: "DNS-сервер bind9", dhcpd: "DHCP-сервер" } as any)[u],

@@ -1059,7 +1059,7 @@ export class Engine {
     const nodes: TopoNodeView[] = [];
     for (const [id, dev] of this.nodes.entries()) {
       const isHost = dev instanceof Host;
-      const svc = dev.type === "server" ? (dev as Host).svcRunning : undefined;
+      const svc = dev.type === "server" || dev.type === "nas" ? (dev as Host).svcRunning : undefined;
       const ospfP = (dev as any).ospf as { active: boolean; pid: number; routerId: string; neighbors: Map<string, unknown>; passive: Set<string> } | undefined;
       const os = (dev.cfg as any).os;
       const vmid = dev.guestOf?.vmid;

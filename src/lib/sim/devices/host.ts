@@ -190,16 +190,20 @@ export class Host extends SimDevice {
 
   private initServices(): void {
     this.svcRunning.clear();
-    if (this.type !== "server") return;
+    if (this.type !== "server" && this.type !== "nas") return;
     const s = this.cfg.services || (this.cfg.services = {} as any);
     const get = (u: "sshd" | "nginx" | "named" | "dhcpd", def: boolean) => {
       if (!s[u]) (s as any)[u] = { running: def, ...(u === "nginx" ? { index: defaultIndex(this.cfg.hostname) } : {}), ...(u === "named" ? { records: {} } : {}), ...(u === "dhcpd" ? { interface: "eth0", start: "", end: "", prefix: 24, gateway: "" } : {}) };
       return s[u]!;
     };
-    get("sshd", true);
-    get("nginx", false);
-    get("named", false);
-    get("dhcpd", false);
+    // NAS из коробки: sshd и веб-панель (DSM на 5000) включены, сервисы DNS/DHCP — нет
+    const defaults = this.type === "nas"
+      ? { sshd: true, nginx: true, named: false, dhcpd: false }
+      : { sshd: true, nginx: false, named: false, dhcpd: false };
+    get("sshd", defaults.sshd);
+    get("nginx", defaults.nginx);
+    get("named", defaults.named);
+    get("dhcpd", defaults.dhcpd);
     for (const u of ["sshd", "nginx", "named", "dhcpd"] as const) {
       if (s[u]!.running) this.svcRunning.add(u);
     }
@@ -1068,6 +1072,9 @@ export class Host extends SimDevice {
     if (c === "lscpu") return this.cmdLscpu();
     if (c === "free") return this.cmdFree(argv);
     if (c === "uptime") return this.cmdUptime();
+    if (c === "uname") return this.cmdUname(argv);
+    if (c === "date") return this.cmdDate();
+    if (c === "lsblk") return this.cmdLsblk();
     if (c === "df") return this.cmdDf(argv);
     if (c === "poweroff" || c === "shutdown") { this.ctx.setPower(this.id, false); return ["Система уходит в shutdown…"]; }
     if (c === "reboot") { this.ctx.setPower(this.id, true); return ["Перезагрузка…"]; }
@@ -1121,6 +1128,7 @@ export class Host extends SimDevice {
     out.push("  hostname [имя]               — показать/сменить имя узла");
     out.push("  lspci                        — периферия платформы (NIC, USB, SATA)");
     out.push("  ethtool [eth0]               — физический линк: скорость, кабель, длина");
+    out.push("  uname · date · lsblk · df · free · lscpu · ss · uptime — система и диски");
     out.push("  clear                        — очистить экран");
     return out;
   }
@@ -1566,6 +1574,37 @@ export class Host extends SimDevice {
     return [` ${new Date().toLocaleTimeString("ru-RU")}  up ${mins} мин,  1 user,  load average: ${load}, 0.${Math.floor((this.spec.cores * 7) % 10)}, 0.05`];
   }
 
+  private cmdUname(argv: string[]): string[] {
+    void argv;
+    const arch = this.type === "phone" ? "aarch64" : "x86_64";
+    const rel = this.type === "nas" ? "5.15.118+" : "6.1.0-18-amd64";
+    const d = new Date();
+    return [`Linux ${this.cfg.hostname} ${rel} #1 SMP PREEMPT_DYNAMIC SA Labs ${d.getFullYear()} ${arch} GNU/Linux`];
+  }
+
+  private cmdDate(): string[] {
+    return [new Date().toString().replace(" (Coordinated Universal Time)", "").replace(" (UTC)", "")];
+  }
+
+  private cmdLsblk(): string[] {
+    const out: string[] = [];
+    out.push("NAME        MAJ:MIN RM   SIZE RO TYPE MOUNTPOINTS");
+    const diskOf = (g: number) => `${g >= 1024 ? (g / 1024).toFixed(1).replace(".", ",") + "T" : g + "G"}`;
+    if (this.type === "nas") {
+      // 4-дисковый NAS: sda..sdd — том собирается в RAID 5, данные на md0
+      for (let i = 0; i < 4; i++) {
+        out.push(`sd${String.fromCharCode(97 + i)}`.padEnd(8) + "      8:" + String(16 + i * 16).padStart(2, "0") + "   0  ".padEnd(7) + diskOf(Math.floor(this.spec.diskGiB / 4)) + "  0 disk");
+      }
+      out.push("└─md0       9:0    0   " + diskOf(Math.floor(this.spec.diskGiB / 4) * 3) + "  0 raid5 /volume1");
+    } else {
+      const g = this.spec.diskGiB;
+      out.push("sda         8:0    0   " + diskOf(g) + "  0 disk");
+      out.push("├─sda1      8:1    0   512M  0 part /boot/efi");
+      out.push("└─sda2      8:2    0   " + diskOf(g - 1) + "  0 part /");
+    }
+    return out;
+  }
+
   private cmdDf(argv: string[]): string[] {
     void argv;
     const g = this.spec.diskGiB;
@@ -1770,6 +1809,7 @@ export class Host extends SimDevice {
         (p as any).gateway = undefined;
         upsertIface(this.cfg, p.name, { ip: undefined, prefix: undefined, gateway: undefined, dhcp: undefined });
       }
+      this.ctx.onTopologyChange();
       out.push("");
       return out;
     }
@@ -1790,8 +1830,8 @@ export class Host extends SimDevice {
     if (argv[0] === "set") {
       const dev = argv[1];
       if (dev !== p.name) { out.push(`Cannot find device "${dev}"`); return out; }
-      if (argv[2] === "up") { p.adminUp = true; upsertIface(this.cfg, p.name, { up: true }); this.recalcOper(); out.push(""); return out; }
-      if (argv[2] === "down") { p.adminUp = false; upsertIface(this.cfg, p.name, { up: false }); this.recalcOper(); out.push(""); return out; }
+      if (argv[2] === "up") { p.adminUp = true; upsertIface(this.cfg, p.name, { up: true }); this.recalcOper(); this.ctx.onTopologyChange(); out.push(""); return out; }
+      if (argv[2] === "down") { p.adminUp = false; upsertIface(this.cfg, p.name, { up: false }); this.recalcOper(); this.ctx.onTopologyChange(); out.push(""); return out; }
       out.push('Usage: ip link set eth0 { up | down }');
       return out;
     }
@@ -1826,6 +1866,7 @@ export class Host extends SimDevice {
       if (isDefault) {
         (p as any).gateway = via;
         upsertIface(this.cfg, p.name, { gateway: via });
+        this.ctx.onTopologyChange();
         out.push("");
         return out;
       }
@@ -1841,6 +1882,7 @@ export class Host extends SimDevice {
         if (!gw) { out.push("RTNETLINK answers: No such process"); return out; }
         (p as any).gateway = undefined;
         upsertIface(this.cfg, p.name, { gateway: undefined });
+        this.ctx.onTopologyChange();
         out.push("");
         return out;
       }

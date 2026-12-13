@@ -1104,6 +1104,54 @@ li.pass span:last-child { color: var(--ink); }
 .nginx-inner hr { border: none; border-top: 1px solid var(--paper-line); margin: 18px 0; }
 .nginx-inner .small { font-size: 11.5px; }
 
+/* ---- NAS: Synology DSM ---- */
+.dsm { min-height: 100%; display: flex; flex-direction: column; background: #1B1B20; color: #E8E4DA; }
+.dsm-top {
+  display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+  background: #131317; border-bottom: 1px solid #2C2C33;
+}
+.dsm-logo { color: #74B88C; font-weight: 700; letter-spacing: 0.6px; }
+.dsm-host { color: #F0ECDF; }
+.dsm-ver { color: #8C8C99; font-size: 11px; }
+.dsm-ip { color: #9FB8CC; font-size: 12px; }
+.dsm-shell { flex: 1; display: flex; min-height: 0; }
+.dsm-menu {
+  width: 168px; flex-shrink: 0; padding: 10px 8px; background: #17171C;
+  border-right: 1px solid #2C2C33; display: flex; flex-direction: column; gap: 2px;
+}
+.dsm-item {
+  display: flex; align-items: center; gap: 9px; padding: 7px 10px; border: none;
+  background: none; color: #B9B4A6; font-size: 13px; cursor: pointer; text-align: left;
+  border-left: 2px solid transparent; font-family: var(--sans);
+}
+.dsm-item:hover { background: #1F1F25; color: #E8E4DA; }
+.dsm-item.sel { background: #242430; color: #F0ECDF; border-left-color: #74B88C; }
+.dsm-glyph { width: 16px; text-align: center; color: #74B88C; }
+.dsm-menu-note { margin-top: auto; font-size: 10.5px; padding: 6px 8px; color: #6B6B76; }
+.dsm-content { flex: 1; padding: 18px 22px; overflow-y: auto; background: #1B1B20; }
+.dsm-content h3 { font-size: 15px; color: #F0ECDF; margin-bottom: 14px; font-weight: 600; }
+.dsm-pills { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.dsm-pill {
+  min-width: 128px; background: #21212A; border: 1px solid #32323C; border-radius: 6px;
+  padding: 9px 12px; display: flex; flex-direction: column; gap: 5px;
+}
+.dsm-pill small { color: #8C8C99; font-size: 10.5px; }
+.dsm-pill b { color: #E8E4DA; font-size: 15px; }
+.dsm-pill.ok b { color: #74B88C; }
+.dsm-pill.ok { border-color: #2E4636; }
+.dsm-bar { height: 4px; background: #2E2E38; border-radius: 2px; overflow: hidden; }
+.dsm-bar > div { height: 100%; background: #74B88C; }
+.dsm-bar.big { height: 8px; margin-top: 9px; }
+.dsm-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 10px 0; }
+.dsm-table th { text-align: left; color: #8C8C99; font-weight: 500; padding: 6px 10px; border-bottom: 1px solid #32323C; font-size: 11px; }
+.dsm-table td { padding: 6px 10px; border-bottom: 1px solid #26262E; color: #C9C4B6; }
+.dsm-ok { color: #74B88C; }
+.dsm-warn { color: #E8A857; }
+.dsm-vol { background: #21212A; border: 1px solid #32323C; border-radius: 6px; padding: 12px 14px; margin-bottom: 12px; }
+.dsm-vol-head { display: flex; align-items: baseline; gap: 10px; }
+.dsm-vol-head b { color: #F0ECDF; }
+.dsm-note { font-size: 11.5px; margin-top: 8px; color: #8C8C99; }
+
 /* ============ Трассировка пути (от и до) ============ */
 .trace-hop { padding: 4px 0; border-bottom: 1px dashed var(--line); }
 .trace-hop:last-child { border-bottom: none; }
@@ -1120,5 +1168,39 @@ li.pass span:last-child { color: var(--ink); }
 .trace-badge { fill: var(--amber); stroke: #1E1710; stroke-width: 1.2; }
 .trace-badge-num { fill: #1E1710; font-size: 9.5px; font-weight: 700; font-family: var(--mono); }
 .trace-runner { fill: var(--amber); stroke: #1E1710; stroke-width: 1.2; }
+.hop-pulse { animation: hopPulse 850ms ease-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes hopPulse {
+  0% { transform: scale(0.55); opacity: 0.9; }
+  70% { transform: scale(1.15); opacity: 0.25; }
+  100% { transform: scale(1.3); opacity: 0; }
+}
+.hop-action-label {
+  font-family: var(--mono); font-size: 10px; fill: var(--amber);
+  paint-order: stroke; stroke: rgba(18, 14, 7, 0.85); stroke-width: 3px;
+  letter-spacing: 0.2px;
+}
+.trace-action-live {
+  display: inline-flex; align-items: center; gap: 6px; color: var(--amber);
+  font-family: var(--mono); font-size: 11px; padding: 2px 0;
+}
+.trace-action-live .live-dot {
+  width: 6px; height: 6px; background: var(--amber); border-radius: 1px;
+  animation: liveBlink 1s steps(2) infinite;
+}
+@keyframes liveBlink { 50% { opacity: 0.25; } }
+
+/* плавающее окно отчёта трассировки */
+.trace-win { width: 460px; height: auto; max-height: 62vh; display: flex; flex-direction: column; }
+.trace-win-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 14px 8px; overflow-y: auto; }
+.trace-status {
+  font-family: var(--mono); font-size: 11.5px; padding: 6px 9px; margin-bottom: 10px;
+  border-left: 3px solid var(--amber); background: var(--amber-dim);
+}
+.trace-status.ok { border-left-color: var(--ok); background: var(--ok-dim); }
+.trace-status.err { border-left-color: var(--err); background: var(--err-dim); }
+.trace-ledger { flex: 1; min-height: 0; }
+.trace-hop-type { color: var(--ink-faint); font-size: 11px; }
+.trace-fail-note { font-size: 12px; line-height: 1.55; padding: 6px 0; }
+.trace-win-foot { display: flex; align-items: center; gap: 8px; padding: 7px 0 2px; border-top: 1px solid var(--line); font-size: 10.5px; }
 .air-glyph { fill: var(--bg-deep); stroke: var(--cool); stroke-width: 1; }
 .link-air { pointer-events: stroke; }

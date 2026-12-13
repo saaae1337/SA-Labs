@@ -1,36 +1,33 @@
 {
   "app/app/page.tsx -> @/components/sim/Simulator": {
-    "id": 5550,
+    "id": "app/app/page.tsx -> @/components/sim/Simulator",
     "files": [
-      "static/chunks/619-ba102abea3e3d0e4.js",
-      "static/chunks/316.8e43ea89379aeacc.js",
-      "static/chunks/550.fef184ec6b44c2af.js"
+      "static/chunks/_app-pages-browser_src_components_sim_Simulator_tsx.js"
     ]
   },
   "components/sim/TerminalPanel.tsx -> @xterm/addon-fit": {
-    "id": 4326,
+    "id": "components/sim/TerminalPanel.tsx -> @xterm/addon-fit",
     "files": [
-      "static/chunks/326.cc0512fb62fcd8b9.js"
+      "static/chunks/_app-pages-browser_node_modules_xterm_addon-fit_lib_addon-fit_js.js"
     ]
   },
   "components/sim/TerminalPanel.tsx -> @xterm/xterm": {
-    "id": 5318,
+    "id": "components/sim/TerminalPanel.tsx -> @xterm/xterm",
     "files": [
-      "static/chunks/ba16dcd3.ef138f7e9f5ec022.js"
+      "static/chunks/_app-pages-browser_node_modules_xterm_xterm_lib_xterm_js.js"
     ]
   },
   "components/sim/TerminalPanel.tsx -> @xterm/xterm/css/xterm.css": {
-    "id": 729,
+    "id": "components/sim/TerminalPanel.tsx -> @xterm/xterm/css/xterm.css",
     "files": [
-      "static/css/81488bd001105ad7.css",
-      "static/chunks/729.61accc6725ad9f15.js"
+      "static/css/_app-pages-browser_node_modules_xterm_xterm_css_xterm_css.css",
+      "static/chunks/_app-pages-browser_node_modules_xterm_xterm_css_xterm_css.js"
     ]
   },
   "lib/store.ts -> ./sim/worker-core": {
-    "id": 7986,
+    "id": "lib/store.ts -> ./sim/worker-core",
     "files": [
-      "static/chunks/368.b7d0fab294547f4f.js",
-      "static/chunks/986.681b59916804b760.js"
+      "static/chunks/_app-pages-browser_src_lib_sim_worker-core_ts.js"
     ]
   }
 }

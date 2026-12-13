@@ -10,6 +10,7 @@ import TerminalWindows from "./TerminalPanel";
 import ContextMenu from "./ContextMenu";
 import DeviceWindow from "./DeviceWindow";
 import WebWindow from "./WebWindow";
+import TraceReport from "./TraceReport";
 import { IconCommand, IconTerminal, IconCable, IconBolt } from "./icons";
 
 interface PaletteItem {
@@ -46,6 +47,7 @@ function CommandPalette() {
       { id: "add-laptop", label: "Добавить ноутбук (без ОС)", group: "сеть", run: () => useSim.getState().addNode("laptop") },
       { id: "add-phone", label: "Добавить телефон (без ОС)", group: "сеть", run: () => useSim.getState().addNode("phone") },
       { id: "add-srv", label: "Добавить сервер (без ОС)", group: "сеть", run: () => useSim.getState().addNode("server") },
+      { id: "add-nas", label: "Добавить NAS-хранилище (DSM 7.2)", group: "сеть", run: () => useSim.getState().addNode("nas") },
       { id: "add-pve", label: "Добавить сервер с Proxmox VE", group: "сеть", run: () => useSim.getState().addNode("server", "proxmox") },
       { id: "add-sw", label: "Добавить коммутатор L2", group: "сеть", run: () => useSim.getState().addNode("switch-l2") },
       { id: "add-sw3", label: "Добавить коммутатор L3 (SVI, ip routing)", group: "сеть", run: () => useSim.getState().addNode("switch-l3") },
@@ -217,6 +219,7 @@ export default function Simulator() {
       <CommandPalette />
       <ContextMenu />
       {deviceWindows.map((w) => <DeviceWindow key={w.nodeId} nodeId={w.nodeId} />)}
+      <TraceReport />
       <WebWindow />
       <div className="toast-stack">
         {toasts.map((t) => (

@@ -110,6 +110,7 @@ interface SimState {
   pathDst: string;
   pathResult: { hops: PathHop[]; complete: boolean; reason?: string } | null;
   pathRunning: boolean;
+  traceReportOpen: boolean;         // плавающее окно «Отчёт трассировки»
 
   journal: JournalEntry[];
   snapshots: Snapshot[];
@@ -212,6 +213,7 @@ interface SimState {
   setCanvasMode(m: CanvasMode): void;
   buildPath(dst: string, fromOverride?: string): void;
   clearPath(): void;
+  setTraceReport(open: boolean): void;
 
   journalPush(node: string, line: string): void;
   takeSnapshot(label?: string): void;
@@ -379,7 +381,7 @@ export const useSim = create<SimState>((set, get) => {
         break;
       }
       case "pathResult": {
-        set({ pathResult: { hops: m.hops, complete: m.complete, reason: m.reason }, pathRunning: false });
+        set({ pathResult: { hops: m.hops, complete: m.complete, reason: m.reason }, pathRunning: false, traceReportOpen: true });
         break;
       }
       case "configsResult": {
@@ -425,6 +427,7 @@ export const useSim = create<SimState>((set, get) => {
     pathDst: "",
     pathResult: null,
     pathRunning: false,
+    traceReportOpen: false,
 
     journal: [],
     snapshots: [],
@@ -487,7 +490,7 @@ export const useSim = create<SimState>((set, get) => {
         nodes: [], links: [], captures: [], logs: [], anims: [], missionResults: null,
         selectedNodeId: null, selectedLinkId: null, terminals: [], linkMode: false, linkFrom: null,
         clock: 0, paused: false, tables: null,
-        journal: [], pathResult: null, pathFrom: null, pathDst: "",
+        journal: [], pathResult: null, pathFrom: null, pathDst: "", traceReportOpen: false,
         contextMenu: null, deviceWindows: [], portPick: null, linkFromPort: null,
       });
       sim?.post({ t: "init", lab: doc });
@@ -612,7 +615,7 @@ export const useSim = create<SimState>((set, get) => {
       const st = get();
       const names: Record<NodeType, string> = {
         pc: "PC", server: "SRV", laptop: "LT", phone: "PH", "switch-l2": "SW", "switch-l3": "SW-L3", router: "R", firewall: "FW", proxmox: "PVE", pdu: "PDU",
-        printer: "PRN", ap: "AP", cloud: "ISP",
+        printer: "PRN", ap: "AP", cloud: "ISP", nas: "NAS",
       };
       const count = st.nodes.filter((n) => n.type === type).length + 1;
       const id = uid(type.split("-")[0]);
@@ -880,7 +883,11 @@ export const useSim = create<SimState>((set, get) => {
     },
 
     clearPath() {
-      set({ pathResult: null, pathFrom: null, pathDst: "" });
+      set({ pathResult: null, pathFrom: null, pathDst: "", traceReportOpen: false });
+    },
+
+    setTraceReport(open) {
+      set({ traceReportOpen: open });
     },
 
     journalPush(node, line) {

@@ -278,6 +278,10 @@ const CMD: CmdDef[] = [
   { words: "show ip dhcp binding", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Аренды DHCP-сервера", exec: execShowDhcpBinding },
   { words: "show ip dhcp pool", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Пулы DHCP-сервера", exec: execShowDhcpPool },
   { words: "show version", modes: ["priv", "user"], help: "Версия IOS", exec: execShowVersion },
+  { words: "show interfaces trunk", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Транковые порты и разрешённые VLAN", exec: execShowTrunk },
+  { words: "show inventory", modes: ["priv", "user"], help: "Инвентаризация: платформа и серийник", exec: execShowInventory },
+  { words: "write", modes: ["priv"], help: "Сохранить конфиг (синоним copy run start)", exec: execSave },
+  { words: "wr", modes: ["priv"], help: "Сохранить конфиг (синоним copy run start)", exec: execSave },
   { words: "show clock", modes: ["priv", "user"], help: "Виртуальное время симуляции", exec: (d) => [fmtClockOf(d)] },
   { words: "clear mac address-table", modes: ["priv"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Очистить MAC-таблицу", exec: (d) => { d.macTable?.clear(); return []; } },
   { words: "clear arp", modes: ["priv"], kinds: ["router", "switch-l3", "cloud"], help: "Очистить ARP-таблицу", exec: (d) => { d.arp.clear(); return []; } },
@@ -1264,6 +1268,52 @@ function execShowStp(d: IosDev): string[] {
     const type = p.stpPortfast ? "Edge" : "P2p";
     out.push(`  ${fullIfName(p.name).padEnd(16)} ${role.padEnd(4)} ${sts.padEnd(3)} ${String(4).padEnd(9)} 128.${String(+p.name.split("/")[1]).padStart(2, "0")}   ${type}`);
   }
+  return out;
+}
+
+function execShowTrunk(d: IosDev): string[] {
+  const out: string[] = [];
+  const trunks = [...d.ports.values()].filter((p) => p.mode === "trunk" && !p.name.startsWith("Vl"));
+  if (!trunks.length) return ["(нет транковых портов — switchport mode trunk настраивается в conf-if)"];
+  out.push("Port        Mode             Encapsulation  Status        Native vlan");
+  out.push("----------  ---------------  -------------  ------------  -----------");
+  for (const p of trunks) {
+    const status = p.adminUp && p.operUp ? "trunking" : p.adminUp ? "down" : "disabled";
+    out.push(`${p.name.padEnd(12)}${"trunk".padEnd(17)}${"802.1q".padEnd(15)}${status.padEnd(14)}1`);
+  }
+  out.push("");
+  out.push("Port        Vlans allowed on trunk");
+  out.push("----------  ---------------------------------------------------------------------");
+  for (const p of trunks) {
+    const ta = (p as any).trunkAllowed as string | number[] | undefined;
+    const allowed = ta === "all" || !ta || (Array.isArray(ta) && ta.length === 0)
+      ? "1-4094"
+      : Array.isArray(ta) ? ta.join(",") : String(ta);
+    out.push(`${p.name.padEnd(12)}${allowed}`);
+  }
+  out.push("");
+  out.push("Port        Vlans in spanning tree forwarding state and not pruned");
+  out.push("----------  ---------------------------------------------------------------------");
+  for (const p of trunks) {
+    const fwd = p.stpState === "forwarding" && p.adminUp && p.operUp;
+    out.push(`${p.name.padEnd(12)}${fwd ? "1-4094" : "(none)"}`);
+  }
+  return out;
+}
+
+function execShowInventory(d: IosDev): string[] {
+  const serial = (() => {
+    // детерминированный «серийник» из id устройства
+    let h = 0;
+    for (const ch of d.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return `SAL${h.toString(16).toUpperCase().padStart(8, "0").slice(0, 8)}`;
+  })();
+  const out: string[] = [];
+  out.push("NAME: \"Chassis\", DESCR: \"SA Labs chassis\"");
+  out.push(`PID: ${d.type === "router" ? "C2900-K9" : d.type === "switch-l3" ? "WS-C3750X" : d.type === "ap" ? "AIR-AP1142" : "WS-C2960-X"}  VID: V01  SN: ${serial}`);
+  out.push("");
+  out.push("NAME: \"Power Supply 0\", DESCR: \"Internal power supply\"");
+  out.push(`PID: PWR-C1  VID: V01  SN: ${serial.slice(0, 6)}PS0`);
   return out;
 }
 

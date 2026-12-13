@@ -19,7 +19,7 @@ const TABS: { id: string; title: string }[] = [
 ];
 
 const TYPE_TITLE: Record<string, string> = {
-  pc: "ПК", server: "Сервер", laptop: "Ноутбук", phone: "Телефон",
+  pc: "ПК", server: "Сервер", laptop: "Ноутбук", phone: "Телефон", nas: "NAS-хранилище",
   "switch-l2": "Коммутатор L2", "switch-l3": "Коммутатор L3",
   router: "Роутер", firewall: "Файрвол", proxmox: "Proxmox VE", pdu: "PDU стойки",
 };
@@ -257,7 +257,7 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
 
   const visibleTabs = TABS.filter((t) => {
     if (t.id === "proxmox") return node.type === "proxmox";
-    if (t.id === "services") return !!node.services || node.type === "server" || node.type === "proxmox";
+    if (t.id === "services") return !!node.services || node.type === "server" || node.type === "nas" || node.type === "proxmox";
     return true;
   });
 

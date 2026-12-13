@@ -12,6 +12,7 @@ const PALETTE: { type: NodeType; title: string; hint: string }[] = [
   { type: "laptop", title: "Ноутбук (без ОС)", hint: "Ethernet + USB-UART для консолей + Wi-Fi" },
   { type: "phone", title: "Телефон (без ОС)", hint: "Android: Wi-Fi или USB-C→Ethernet" },
   { type: "server", title: "Сервер (без ОС)", hint: "Debian / Ubuntu / Proxmox VE 8.2" },
+  { type: "nas", title: "NAS-хранилище", hint: "DSM 7.2 из коробки: веб-морда :5000, SMB/NFS, 4 диска RAID 5" },
   { type: "printer", title: "Сетевой принтер", hint: "прошивка JetDirect: HTTP 80, ping, статический IP" },
   { type: "switch-l2", title: "Коммутатор L2", hint: "IOS: VLAN · STP · 8×RJ45 + 2×SFP+" },
   { type: "switch-l3", title: "Коммутатор L3", hint: "SVI · ip routing · OSPF · 2×40G QSFP+" },
@@ -263,5 +264,5 @@ const TYPE_RU: Record<string, string> = {
   pc: "ПК", server: "сервер", laptop: "ноутбук", phone: "телефон",
   "switch-l2": "коммутатор", "switch-l3": "коммутатор L3",
   router: "роутер", firewall: "файрвол", proxmox: "Proxmox VE", pdu: "PDU",
-  printer: "принтер", ap: "точка доступа", cloud: "облако ISP",
+  printer: "принтер", ap: "точка доступа", cloud: "облако ISP", nas: "NAS-хранилище",
 };

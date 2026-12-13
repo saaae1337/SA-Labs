@@ -39,6 +39,12 @@ function serviceOnPort(n: TopoNodeView, port: number): { ok: boolean; why?: stri
     if (port === 8006) return { ok: true };
     return { ok: false, why: "Proxmox VE отвечает только на HTTPS-порту 8006 (порт 80 закрыт)" };
   }
+  const nas = t === "nas";
+  if (nas) {
+    if (port === 5000) return { ok: true }; // DSM web-морда
+    if (port === 80) return { ok: false, why: "порт 80 отдаёт редирект на :5000 — откройте http://ip:5000" };
+    return { ok: false, why: "DSM слушает только 5000 (HTTP) и 5001 (HTTPS)" };
+  }
   if (port === 80 || port === 8080) {
     if (t === "server" || t === "pc" || t === "laptop" || t === "phone") {
       const nginx = n.services?.includes("nginx");
@@ -82,7 +88,8 @@ export default function WebWindow() {
       const ip = primaryIpOf(n);
       if (n && ip) {
         const isPve = n.type === "proxmox";
-        const url = `${isPve ? "https" : "http"}://${ip}${isPve ? ":8006" : ""}`;
+        const isNas = n.type === "nas";
+        const url = `${isPve ? "https" : "http"}://${ip}${isPve ? ":8006" : isNas ? ":5000" : ""}`;
         setAddr(url);
         navigate(url);
       } else {
@@ -276,6 +283,7 @@ function DevicePage({ node, tables, url, simClock }: { node: TopoNodeView; table
     case "firewall": return <FirewallPage node={node} tables={tables} />;
     case "printer": return <PrinterPage node={node} tables={tables} />;
     case "cloud": return <CloudPage node={node} tables={tables} />;
+    case "nas": return <NasPage node={node} tables={tables} />;
     case "server": case "pc": case "laptop": case "phone": return <NginxPage node={node} />;
     case "ap": return <ApPage node={node} tables={tables} />;
     default: return <NginxPage node={node} />;
@@ -676,6 +684,146 @@ function NginxPage({ node }: { node: TopoNodeView }) {
         <p className="dim small">
           Управление: systemctl start|stop nginx в терминале устройства · правка index — вкладка «Службы» панели устройства.
         </p>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- NAS: Synology DSM ---------- */
+
+const DSM_MENU = [
+  ["main", "Обзор", "◧"],
+  ["storage", "Хранилище", "▤"],
+  ["shares", "Общие папки", "▣"],
+  ["services", "Службы", "☰"],
+] as const;
+
+function NasPage({ node, tables }: { node: TopoNodeView; tables: NodeTables | null }) {
+  const hw = tables?.hardware;
+  const os = tables?.os;
+  const ip = primaryIpOf(node);
+  const [tab, setTab] = useState<(typeof DSM_MENU)[number][0]>("main");
+  // детерминированные данные дисков/томов — выводятся из hostname, стабильны между перерисовками
+  const seedChar = node.hostname.split("").reduce((s, c) => s + c.charCodeAt(0), 0);
+  const usedPct = 28 + (seedChar % 34);
+  const disks = Array.from({ length: 4 }, (_, i) => {
+    const temp = 31 + ((seedChar + i * 7) % 6);
+    const health = (seedChar + i) % 17 === 0 ? "Внимание" : "Здоров";
+    return { id: `Диск ${i + 1}`, model: i % 2 ? "WD Red Plus 2 ТБ" : "Seagate IronWolf 2 ТБ", temp, health };
+  });
+  const shares = [
+    { name: "video", size: "1,9 ТБ", perm: "admin · RW" },
+    { name: "photo", size: "312 ГБ", perm: "admin · RW" },
+    { name: "backups", size: "764 ГБ", perm: "backup · RW" },
+    { name: "iso", size: "46 ГБ", perm: "все · RO" },
+    { name: "surveillance", size: "98 ГБ", perm: "cam · RW" },
+  ];
+  const runningSvc = tables?.services?.filter((s) => s.running).map((s) => s.unit) || [];
+  const hasSvc = (name: string) => runningSvc.some((u) => u.startsWith(name));
+  const totalTb = hw ? (hw.diskGiB / 1024).toFixed(1).replace(".", ",") : "8,0";
+  const usedTb = hw ? ((hw.diskGiB / 1024) * usedPct / 100).toFixed(1).replace(".", ",") : "—";
+  const ramPct = hw ? Math.min(92, 34 + (seedChar % 21)) : 0;
+  const cpuPct = hw ? 8 + (seedChar % 25) : 0;
+
+  return (
+    <div className="dsm">
+      <div className="dsm-top">
+        <span className="dsm-logo">◧ DSM</span>
+        <b className="dsm-host">{node.hostname}</b>
+        <span className="dsm-ver">{os?.distro || "Synology DSM 7.2"}</span>
+        <span className="tb-spacer" />
+        <span className="dsm-ip mono">{ip || "нет адреса"}</span>
+      </div>
+      <div className="dsm-shell">
+        <div className="dsm-menu">
+          {DSM_MENU.map(([id, label, glyph]) => (
+            <button key={id} className={`dsm-item ${tab === id ? "sel" : ""}`} onClick={() => setTab(id)}>
+              <span className="dsm-glyph">{glyph}</span>{label}
+            </button>
+          ))}
+          <div className="dsm-menu-note dim">DSM · веб-помощник</div>
+        </div>
+        <div className="dsm-content">
+          {tab === "main" && (
+            <>
+              <h3>Обзор системы</h3>
+              <div className="dsm-pills">
+                <div className="dsm-pill"><small>ЦП</small><b>{cpuPct}%</b><div className="dsm-bar"><div style={{ width: `${cpuPct}%` }} /></div></div>
+                <div className="dsm-pill"><small>ОЗУ</small><b>{ramPct}%</b><div className="dsm-bar"><div style={{ width: `${ramPct}%` }} /></div></div>
+                <div className="dsm-pill ok"><small>Том 1</small><b>Здоров</b></div>
+                <div className="dsm-pill ok"><small>SMB</small><b>{hasSvc("smb") || hasSvc("nginx") ? "вкл" : "выкл"}</b></div>
+              </div>
+              <table className="dsm-table">
+                <tbody>
+                  <tr><td>Модель</td><td className="mono">{hw?.platform || "NAS Appliance 4-bay (DSM)"}</td></tr>
+                  <tr><td>Прошивка</td><td className="mono">DSM 7.2.2-72806 Update 3</td></tr>
+                  <tr><td>ЦП / ОЗУ</td><td className="mono">{hw?.cores || 4} × 1,5 ГГц · {(hw?.ramMiB || 8192) / 1024} ГБ DDR4</td></tr>
+                  <tr><td>Аптайм</td><td className="mono">{os?.state === "ready" ? "работает с момента включения" : "—"}</td></tr>
+                  <tr><td>Службы</td><td className="mono">{runningSvc.length ? runningSvc.join(", ") : "—"}</td></tr>
+                </tbody>
+              </table>
+            </>
+          )}
+          {tab === "storage" && (
+            <>
+              <h3>Хранилище</h3>
+              <div className="dsm-vol">
+                <div className="dsm-vol-head">
+                  <b>Том 1</b><span className="dim">Btrfs · RAID 5 · {usedPct}% занято</span>
+                  <span className="tb-spacer" />
+                  <span className="mono">{usedTb} / {totalTb} ТБ</span>
+                </div>
+                <div className="dsm-bar big"><div style={{ width: `${usedPct}%` }} /></div>
+              </div>
+              <table className="dsm-table">
+                <thead><tr><th>Диск</th><th>Модель</th><th>Темп.</th><th>Состояние</th></tr></thead>
+                <tbody>
+                  {disks.map((d) => (
+                    <tr key={d.id}>
+                      <td>{d.id}</td>
+                      <td className="mono dim">{d.model}</td>
+                      <td className="mono">{d.temp}°C</td>
+                      <td className={d.health === "Здоров" ? "dsm-ok" : "dsm-warn"}>{d.health}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+          {tab === "shares" && (
+            <>
+              <h3>Общие папки</h3>
+              <table className="dsm-table">
+                <thead><tr><th>Папка</th><th>Размер</th><th>Права</th></tr></thead>
+                <tbody>
+                  {shares.map((s) => (
+                    <tr key={s.name}>
+                      <td className="mono">{s.name}</td>
+                      <td className="mono dim">{s.size}</td>
+                      <td>{s.perm}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="dsm-note dim">Доступ по SMB (\\{ip}\share), NFS (для trusted-сетей), rsync и WebDAV.</p>
+            </>
+          )}
+          {tab === "services" && (
+            <>
+              <h3>Службы пакета</h3>
+              <table className="dsm-table">
+                <thead><tr><th>Служба</th><th>Порт</th><th>Состояние</th></tr></thead>
+                <tbody>
+                  <tr><td>Веб-помощник DSM</td><td className="mono">5000</td><td className="dsm-ok">работает</td></tr>
+                  <tr><td>SMB</td><td className="mono">445</td><td className={hasSvc("nginx") ? "dsm-ok" : "dsm-warn"}>{hasSvc("nginx") ? "работает" : "остановлена"}</td></tr>
+                  <tr><td>SSH</td><td className="mono">22</td><td className={hasSvc("sshd") ? "dsm-ok" : "dsm-warn"}>{hasSvc("sshd") ? "работает" : "остановлена"}</td></tr>
+                  <tr><td>rsync</td><td className="mono">873</td><td className="dsm-warn">остановлена</td></tr>
+                </tbody>
+              </table>
+              <p className="dsm-note dim">Управление службами — SSH-терминал устройства: systemctl start|stop &lt;unit&gt;. Веб-помощник DSM остановить нельзя.</p>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

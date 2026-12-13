@@ -64,6 +64,7 @@ export default function TopologyCanvas() {
   const pathRunning = useSim((s) => s.pathRunning);
   const buildPath = useSim((s) => s.buildPath);
   const clearPath = useSim((s) => s.clearPath);
+  const setTraceReport = useSim((s) => s.setTraceReport);
   const settings = useSim((s) => s.settings);
 
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
@@ -427,43 +428,85 @@ export default function TopologyCanvas() {
             return <rect key={a.id} className="pkt" x={p.x - 3.5} y={p.y - 3.5} width={7} height={7} fill={color} opacity={raw > 1 ? 0 : 0.95} />;
           })}
 
-          {/* анимация трассировки пути: пакет идёт по найденному маршруту от и до */}
+          {/* анимация трассировки пути: пакет идёт по маршруту хоп за хопом,
+              на каждом узле «обработка» (пауза + пульс + подпись действия),
+              в конце — ICMP reply возвращается обратно к источнику */}
           {canvasMode === "routes" && pathResult?.complete && settings.anims && (() => {
-            const pts: { x: number; y: number }[] = [];
+            const hopsPts: { x: number; y: number; id: string; action: string }[] = [];
             for (const h of pathResult.hops) {
               const n = visibleNodes.find((x) => x.id === h.node);
               const p = n ? (positions[n.id] || n.position) : null;
-              if (p) pts.push({ x: p.x + NODE_W / 2, y: p.y + NODE_H / 2 - 8 });
+              if (p) hopsPts.push({
+                x: p.x + NODE_W / 2, y: p.y + NODE_H / 2 - 8, id: h.node,
+                action: h.detail?.length ? h.detail[0] : "коммутация L2",
+              });
             }
-            if (pts.length < 2) return null;
-            // суммарная длина + позиция бегунка (цикл ~3.2 c)
-            const segs: number[] = [];
-            let total = 0;
-            for (let i = 0; i + 1 < pts.length; i++) {
-              const d = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
-              segs.push(d); total += d;
+            if (hopsPts.length < 2) return null;
+            // фазы цикла: dwell на узле + движение по сегменту; затем reply назад
+            type Phase =
+              | { kind: "dwell"; dur: number; at: number; fwd: boolean; action: string }
+              | { kind: "move"; dur: number; i: number; fwd: boolean };
+            const SPEED = 165; // px/сек — примерно гигабитный линк «на глаз»
+            const phases: Phase[] = [];
+            const pushDwell = (at: number, fwd: boolean, action: string, dur = 850) =>
+              phases.push({ kind: "dwell", dur, at, fwd, action });
+            pushDwell(0, true, "инкапсуляция: ARP-запрос → ICMP echo", 1100);
+            for (let i = 0; i + 1 < hopsPts.length; i++) {
+              const d = Math.hypot(hopsPts[i + 1].x - hopsPts[i].x, hopsPts[i + 1].y - hopsPts[i].y);
+              phases.push({ kind: "move", dur: Math.max(220, (d / SPEED) * 1000), i, fwd: true });
+              const last = i + 2 === hopsPts.length;
+              pushDwell(i + 1, true, last
+                ? "destination: echo-reply инкапсулирован обратно"
+                : hopsPts[i + 1].action);
             }
-            const cycle = 3200;
-            const rawT = ((performance.now() % cycle) / cycle);
-            let dist = rawT * total;
-            let cur = pts[0];
-            let curIdx = 0;
-            for (let i = 0; i < segs.length; i++) {
-              if (dist <= segs[i]) {
-                const t = segs[i] ? dist / segs[i] : 0;
-                cur = { x: pts[i].x + (pts[i + 1].x - pts[i].x) * t, y: pts[i].y + (pts[i + 1].y - pts[i].y) * t };
-                curIdx = i;
-                break;
-              }
-              dist -= segs[i];
-              curIdx = i + 1;
-              cur = pts[i + 1];
+            for (let i = hopsPts.length - 1; i > 0; i--) {
+              const d = Math.hypot(hopsPts[i - 1].x - hopsPts[i].x, hopsPts[i].y - hopsPts[i - 1].y);
+              phases.push({ kind: "move", dur: Math.max(220, (d / SPEED) * 1000), i, fwd: false });
             }
-            void curIdx;
+            pushDwell(0, false, "source: reply получен — RTT закрыт", 1400);
+            const cycle = phases.reduce((s, p) => s + p.dur, 0);
+            // текущая фаза по времени цикла
+            let t = performance.now() % cycle;
+            let cur: { x: number; y: number } = hopsPts[0];
+            let curPhase: Phase = phases[0];
+            let curAction = "";
+            for (const ph of phases) {
+              if (t < ph.dur) { curPhase = ph; break; }
+              t -= ph.dur;
+              curPhase = ph;
+            }
+            if (curPhase.kind === "dwell") curAction = curPhase.action;
+            const fwd = curPhase.fwd;
+            let progress = t / curPhase.dur; // 0..1 внутри фазы
+            if (curPhase.kind === "move") {
+              const i = curPhase.i;
+              // fwd: сегмент i → i+1; reply: сегмент i → i-1
+              const a = hopsPts[i];
+              const b = hopsPts[fwd ? i + 1 : i - 1];
+              cur = { x: a.x + (b.x - a.x) * progress, y: a.y + (b.y - a.y) * progress };
+            } else {
+              progress = Math.min(1, progress);
+              cur = hopsPts[curPhase.at];
+            }
+            const atNode = curPhase.kind === "dwell" ? hopsPts[curPhase.at] : null;
+            const pktColor = fwd ? "#E8A857" : "#8FBF8B";
             return (
               <g style={{ pointerEvents: "none" }}>
-                <circle cx={cur.x} cy={cur.y} r={6.5} fill="#E8A857" opacity={0.28} />
-                <rect x={cur.x - 4.5} y={cur.y - 4.5} width={9} height={9} className="trace-runner" />
+                {/* трейл за пакетом */}
+                <circle cx={cur.x} cy={cur.y} r={7} fill={pktColor} opacity={0.16} />
+                <circle cx={cur.x} cy={cur.y} r={3.5} fill={pktColor} opacity={0.35} />
+                <rect x={cur.x - 4.5} y={cur.y - 4.5} width={9} height={9} fill={pktColor} opacity={0.95} rx={1}
+                  style={{ transform: `rotate(${fwd ? 0 : 45}deg)`, transformOrigin: `${cur.x}px ${cur.y}px` }} />
+                {/* обработка на текущем узле: пульс-кольцо + подпись действия */}
+                {atNode && (
+                  <>
+                    <circle cx={atNode.x} cy={atNode.y} r={26} className="hop-pulse" stroke={pktColor} fill="none" strokeWidth={1.2} />
+                    <circle cx={atNode.x} cy={atNode.y} r={17} fill="none" stroke={pktColor} strokeWidth={0.8} opacity={0.45} />
+                    <text x={atNode.x} y={atNode.y - 34} textAnchor="middle" className="hop-action-label">
+                      {curAction.length > 46 ? curAction.slice(0, 45) + "…" : curAction}
+                    </text>
+                  </>
+                )}
               </g>
             );
           })()}
@@ -520,9 +563,11 @@ export default function TopologyCanvas() {
                       ? (n.osState === "installing" ? "установка ОС…" : "нет ОС — двойной клик")
                       : n.type === "proxmox"
                         ? `PVE${n.guests?.length ? ` · ${n.guests.filter((g) => g.state === "running").length}/${n.guests.length} гост.` : ""}`
-                        : n.services && n.services.length > 0
-                          ? n.services.join(" ")
-                          : OS_BADGE[n.osKind || "linux"]}
+                        : n.type === "nas"
+                          ? "NAS · DSM"
+                          : n.services && n.services.length > 0
+                            ? n.services.join(" ")
+                            : OS_BADGE[n.osKind || "linux"]}
                   </text>
                 )}
                 <rect x={8} y={8} width={6} height={6} fill={statusColor} />
@@ -674,6 +719,7 @@ export default function TopologyCanvas() {
               onKeyDown={(e) => { if (e.key === "Enter") { buildPath(pathInput); } }}
             />
             <button className="btn small primary" disabled={pathRunning} onClick={() => buildPath(pathInput)}>Путь</button>
+            {pathResult && <button className="btn small ghost" onClick={() => setTraceReport(true)} title="Открыть плавающий отчёт трассировки">Отчёт</button>}
             {pathResult && <button className="btn small ghost" onClick={clearPath}>✕</button>}
           </div>
           {pathResult && (
