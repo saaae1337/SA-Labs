@@ -22,7 +22,8 @@ export type CableId =
   | "utp-cat5" | "utp-cat5e" | "utp-cat6" | "utp-cat6a" | "utp-cat7" | "utp-cat8" | "utp-crossover"
   | "smf-lc" | "smf-er" | "mmf-lc" | "mmf-om4" | "dac-sfp" | "aoc-sfp" | "dac-25g" | "dac-40g"
   | "console" | "console-c" | "usb-eth-c"
-  | "power";
+  | "power"
+  | "wifi-air";
 
 export interface CableSpec {
   id: CableId;
@@ -34,7 +35,9 @@ export interface CableSpec {
   maxLen: number;                // максимальная длина сегмента, м
   note: string;
   /** стиль линии на канвасе */
-  style: "copper" | "fiber" | "twinax" | "console" | "power";
+  style: "copper" | "fiber" | "twinax" | "console" | "power" | "air";
+  /** не показывать в каталоге кабелей (виртуальные среды) */
+  hidden?: boolean;
 }
 
 export const CABLES: CableSpec[] = [
@@ -152,6 +155,13 @@ export const CABLES: CableSpec[] = [
     note: "Шнур 220В: вход БП устройства (C14) ↔ розетка PDU (C13). До 15 м (с удлинителем). Розетка выключена — устройство обесточено.",
     style: "power",
   },
+  {
+    id: "wifi-air", name: "Радиоканал Wi-Fi (2.4 ГГц)", category: "Служебные",
+    a: "virtual", b: "virtual", maxMbps: 300, maxLen: 45,
+    note: "Беспроводной линк: создаётся автоматически при ассоциации клиента с точкой доступа. До 300 Мбит/с (802.11n), до ~45 м в помещении.",
+    style: "air",
+    hidden: true,
+  },
 ];
 
 export const cableById = (id: string): CableSpec | undefined =>
@@ -253,6 +263,23 @@ export const DEVICE_SPECS: Record<string, DeviceSpec> = {
     platform: "Rack PDU 8-outlet", cores: 1, ramMiB: 128, diskGiB: 4,
     ports: [conC14("in0"), ...Array.from({ length: 8 }, (_, i) => conC13(`out${i + 1}`))],
     desc: "Сетевой фильтр стойки: вход C14 от ИБП/стены и 8 розеток C13. Розетка выключена — устройства обесточены.",
+  },
+  printer: {
+    platform: "LaserJet Pro M404 (JetDirect)", cores: 1, ramMiB: 512, diskGiB: 2,
+    ports: [conRj("eth0"), conUsba("usb0"), conC14()],
+    desc: "Сетевой принтер: прошивка JetDirect (HTTP 80, LPD 515, RAW 9100), Ethernet RJ45, вход БП C14.",
+  },
+  ap: {
+    platform: "Wireless-AC Access Point", cores: 2, ramMiB: 512, diskGiB: 64,
+    ports: [
+      conRj("Gi0/1"), conConsole("Con0/0"), conC14(),
+    ],
+    desc: "Точка доступа Wi-Fi: мост между радиосредой и проводным портом Gi0/1. Клиенты подключаются по SSID (до 6 одновременно), скорость 300 Мбит/с.",
+  },
+  cloud: {
+    platform: "ISP Edge Router (CloudNet)", cores: 4, ramMiB: 2048, diskGiB: 128,
+    ports: [conRj("Gi0/0"), conRj("Gi0/1"), conRj("Gi0/2"), conRj("Gi0/3"), conConsole("Con0/0"), conC14()],
+    desc: "Облако провайдера: DHCP-пул абонентов, DNS 8.8.8.8/8.8.4.4, HTTP-хосты example.net/example.com. Подключайте WAN своего роутера к Gi0/0.",
   },
 };
 

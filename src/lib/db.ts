@@ -21,15 +21,20 @@ class SaLabsDb extends Dexie {
 
 export const db = new SaLabsDb();
 
-const SEED_KEY = "salabs-seed-v3";
-
 export async function ensureDemoLabs(): Promise<void> {
-  const seeded = localStorage.getItem(SEED_KEY);
-  if (seeded === "1") return;
+  // по-лабораторная синхронизация: новые демо-лаборатории и обновлённые версии
+  // попадают в хранилище, пользовательские лаборатории не затрагиваются
+  const existing = new Map((await db.labs.toArray()).map((l) => [l.id, l]));
+  let changed = false;
   for (const doc of DEMO_LABS) {
-    await db.labs.put({ id: doc.meta.id, title: doc.meta.title, doc: deepClone(doc), updatedAt: Date.now(), isDemo: true });
+    const rec = existing.get(doc.meta.id);
+    if (!rec || (rec.isDemo && rec.doc?.version !== doc.version)) {
+      await db.labs.put({ id: doc.meta.id, title: doc.meta.title, doc: deepClone(doc), updatedAt: rec?.updatedAt ?? Date.now(), isDemo: true });
+      changed = true;
+    }
   }
-  localStorage.setItem(SEED_KEY, "1");
+  // migrate старый ключ сидов
+  if (changed) localStorage.setItem("salabs-seed-v4", "1");
 }
 
 export async function listLabs(): Promise<LabRecord[]> {

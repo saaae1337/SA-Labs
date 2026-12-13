@@ -75,6 +75,10 @@ export interface DeviceCtx {
   /** снимки ВМ/CT (qm snapshot / rollback) */
   guestSnapshot(parentId: string, vmid: number, name: string): boolean;
   guestRollback(parentId: string, vmid: number, name: string): { ok: boolean; reason?: string };
+  /** Wi-Fi: сети вокруг, подключение, отключение */
+  wifiNetworks(fromId: string): { apId: string; ssid: string; secure: boolean; strength: number }[];
+  wifiConnect(fromId: string, apId: string, password?: string): { ok: boolean; reason?: string };
+  wifiDisconnect(fromId: string): { ok: boolean; reason?: string };
 }
 
 function ipNum(ip: string): number {

@@ -191,6 +191,7 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
   const win = useSim((s) => s.deviceWindows.find((w) => w.nodeId === nodeId));
   const node = useSim((s) => s.nodes.find((n) => n.id === nodeId));
   const openTerminal = useSim((s) => s.openTerminal);
+  const openWebUi = useSim((s) => s.openWebUi);
   const closeDeviceWindow = useSim((s) => s.closeDeviceWindow);
   const setRect = useSim((s) => s.setDeviceWindowRect);
   const setTab = useSim((s) => s.setDeviceWindowTab);
@@ -298,6 +299,7 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
               <div className="dw-block-head">Действия</div>
               <div className="dw-actions">
                 <button className="btn small primary" onClick={() => openTerminal(nodeId)}><IconTerminal /> Терминал</button>
+                <button className="btn small" onClick={() => openWebUi(nodeId)}>Веб-интерфейс</button>
                 <button className="btn small" onClick={startCable}><span className="mono">⌇</span> {linkMode ? "Режим кабеля активен" : "Кабель отсюда"}</button>
                 <button className={`btn small ${node.powered ? "warning" : "success"}`} onClick={() => togglePower(nodeId)}>
                   {node.powered ? "Выключить" : "Включить питание"}

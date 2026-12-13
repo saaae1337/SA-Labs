@@ -9,13 +9,16 @@ import { saveLab, uid } from "@/lib/db";
 
 const PALETTE: { type: NodeType; title: string; hint: string }[] = [
   { type: "pc", title: "ПК (без ОС)", hint: "двойной клик → Система → установить Debian/Windows" },
-  { type: "laptop", title: "Ноутбук (без ОС)", hint: "Ethernet + USB-UART для консолей" },
-  { type: "phone", title: "Телефон (без ОС)", hint: "Android, сеть через USB-C→Ethernet" },
+  { type: "laptop", title: "Ноутбук (без ОС)", hint: "Ethernet + USB-UART для консолей + Wi-Fi" },
+  { type: "phone", title: "Телефон (без ОС)", hint: "Android: Wi-Fi или USB-C→Ethernet" },
   { type: "server", title: "Сервер (без ОС)", hint: "Debian / Ubuntu / Proxmox VE 8.2" },
+  { type: "printer", title: "Сетевой принтер", hint: "прошивка JetDirect: HTTP 80, ping, статический IP" },
   { type: "switch-l2", title: "Коммутатор L2", hint: "IOS: VLAN · STP · 8×RJ45 + 2×SFP+" },
   { type: "switch-l3", title: "Коммутатор L3", hint: "SVI · ip routing · OSPF · 2×40G QSFP+" },
   { type: "router", title: "Роутер", hint: "IOS: NAT · ACL · DHCP · OSPF" },
   { type: "firewall", title: "Файрвол", hint: "зоны WAN / LAN / DMZ, политики ACL" },
+  { type: "ap", title: "Точка доступа Wi-Fi", hint: "SSID SA-Labs-WiFi (WPA2): до 6 клиентов, nmcli на клиентах" },
+  { type: "cloud", title: "Облако провайдера", hint: "DHCP абонентам · DNS 8.8.8.8 · http://example.net — внешний мир" },
   { type: "pdu", title: "PDU стойки", hint: "8 розеток C13: питание устройств шнуром; розетка off — устройство обесточено" },
 ];
 
@@ -260,4 +263,5 @@ const TYPE_RU: Record<string, string> = {
   pc: "ПК", server: "сервер", laptop: "ноутбук", phone: "телефон",
   "switch-l2": "коммутатор", "switch-l3": "коммутатор L3",
   router: "роутер", firewall: "файрвол", proxmox: "Proxmox VE", pdu: "PDU",
+  printer: "принтер", ap: "точка доступа", cloud: "облако ISP",
 };

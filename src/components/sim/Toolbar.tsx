@@ -60,8 +60,6 @@ export default function Toolbar() {
   const setSidebarRail = useSim((s) => s.setSidebarRail);
   const rightCollapsed = useSim((s) => s.rightCollapsed);
   const setRightCollapsed = useSim((s) => s.setRightCollapsed);
-  const termCollapsed = useSim((s) => s.termCollapsed);
-  const setTermCollapsed = useSim((s) => s.setTermCollapsed);
   const [showSettings, setShowSettings] = useState(false);
 
   return (
@@ -104,9 +102,6 @@ export default function Toolbar() {
         </button>
         <button className={`btn small ${rightCollapsed ? "" : "ghost"} ${rightCollapsed ? "primary" : ""}`} onClick={() => setRightCollapsed(!rightCollapsed)} title="Правая панель (пакеты, таблицы, миссии)">
           {rightCollapsed ? "◂ Пакеты" : "Пакеты ▸"}
-        </button>
-        <button className={`btn small ${termCollapsed ? "" : "ghost"} ${termCollapsed ? "primary" : ""}`} onClick={() => setTermCollapsed(!termCollapsed)} title="Терминалы внизу">
-          {termCollapsed ? "▲ Терминал" : "▼ Терминал"}
         </button>
       </div>
       <div className="tb-sep" />

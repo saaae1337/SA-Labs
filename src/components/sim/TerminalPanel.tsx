@@ -1,7 +1,10 @@
-/* SA Labs — терминал устройства: xterm.js, история, Tab, «?», Ctrl+C */
+/* SA Labs — плавающие окна терминалов (xterm.js).
+   Каждое окно: перетаскивается за заголовок, растягивается, сворачивается,
+   разворачивается; z-порядок = порядок в списке terminals. */
 "use client";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { useSim, sendCli, sendCliKey, requestComplete, requestHelp } from "@/lib/store";
+import { TermGeom } from "@/lib/store";
 import { terminalBus } from "@/lib/terminal-bus";
 
 let xtermPromise: Promise<{ Terminal: any; FitAddon: any }> | null = null;
@@ -19,7 +22,19 @@ async function loadXterm() {
   return xtermPromise;
 }
 
-function TerminalView({ nodeId, visible }: { nodeId: string; visible: boolean }) {
+/* тёплая палитра терминала — под дизайн-систему */
+const TERM_THEME = {
+  background: "#171210",
+  foreground: "#E4D9C4",
+  cursor: "#E8A857",
+  cursorAccent: "#171210",
+  selectionBackground: "#463B2A",
+  black: "#171210", brightBlack: "#7D7563",
+  green: "#8FBF8B", yellow: "#E8A857", red: "#D97E6C", cyan: "#9FC0B8",
+  blue: "#9FB8CC", magenta: "#C99B77", white: "#E4D9C4",
+};
+
+function TerminalView({ nodeId }: { nodeId: string }) {
   const nodes = useSim((s) => s.nodes);
   const termFont = useSim((s) => s.settings.termFont);
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -44,16 +59,7 @@ function TerminalView({ nodeId, visible }: { nodeId: string; visible: boolean })
       term = new Terminal({
         fontSize: termFont,
         fontFamily: "var(--font-mono), 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace",
-        theme: {
-          background: "#0B0D0B",
-          foreground: "#D9D3C3",
-          cursor: "#FFB224",
-          cursorAccent: "#0B0D0B",
-          selectionBackground: "#3A3F34",
-          black: "#0B0D0B", brightBlack: "#6E7363",
-          green: "#67C97C", yellow: "#FFB224", red: "#E5584E", cyan: "#8FB6C0",
-          blue: "#8FB6C0", magenta: "#C88A4E", white: "#D9D3C3",
-        },
+        theme: TERM_THEME,
         cursorBlink: true,
         scrollback: 3000,
         convertEol: true,
@@ -69,7 +75,6 @@ function TerminalView({ nodeId, visible }: { nodeId: string; visible: boolean })
 
       const write = (text: string) => term.write(text);
       offBus = terminalBus.on(nodeId, (text) => {
-        // трекинг prompt: сообщение без \n, не потоковый символ ping
         if (!text.includes("\n") && !/^[!.U]$/.test(text)) promptRef.current = text;
         write(text);
       });
@@ -180,13 +185,6 @@ function TerminalView({ nodeId, visible }: { nodeId: string; visible: boolean })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId]);
 
-  // при активации вкладки пересчитать размеры (терминал мог монтироваться скрытым)
-  useEffect(() => {
-    if (!visible) return;
-    const t = setTimeout(() => { try { fitRef.current?.fit(); } catch {} }, 60);
-    return () => clearTimeout(t);
-  }, [visible]);
-
   // реакция на смену размера шрифта из настроек
   useEffect(() => {
     try { if (termRef.current?.options) termRef.current.options.fontSize = termFont; } catch {}
@@ -197,81 +195,115 @@ function TerminalView({ nodeId, visible }: { nodeId: string; visible: boolean })
   return <div ref={boxRef} className="term-box" data-host={hostname} />;
 }
 
-export default function TerminalDock() {
-  const terminals = useSim((s) => s.terminals);
+function TerminalWindow({ nodeId }: { nodeId: string }) {
   const nodes = useSim((s) => s.nodes);
+  const geom = useSim((s) => s.termGeom[nodeId]);
+  const terminals = useSim((s) => s.terminals);
   const closeTerminal = useSim((s) => s.closeTerminal);
-  const termHeight = useSim((s) => s.termHeight);
-  const setTermHeight = useSim((s) => s.setTermHeight);
-  const termCollapsed = useSim((s) => s.termCollapsed);
-  const setTermCollapsed = useSim((s) => s.setTermCollapsed);
-  const [active, setActive] = useState<string | null>(null);
-  const prevRef = useRef<string[]>([]);
-  const dragRef = useRef<{ startY: number; startH: number } | null>(null);
+  const setTermGeom = useSim((s) => s.setTermGeom);
+  const toggleTermMin = useSim((s) => s.toggleTermMin);
+  const toggleTermMax = useSim((s) => s.toggleTermMax);
+  const focusTerminal = useSim((s) => s.focusTerminal);
+  const dragRef = useRef<{ mode: "move" | "resize"; dx: number; dy: number } | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const wasMinRef = useRef(false);
 
-  useEffect(() => {
-    const added = terminals.find((t) => !prevRef.current.includes(t));
-    prevRef.current = terminals;
-    if (added) { setActive(added); if (termCollapsed) setTermCollapsed(false); return; }
-    if (!active && terminals.length) setActive(terminals[0]);
-    if (active && !terminals.includes(active)) setActive(terminals[0] || null);
-  }, [terminals, active, termCollapsed, setTermCollapsed]);
+  const node = nodes.find((n) => n.id === nodeId);
+  const isGuest = node?.guestMeta != null;
+  const z = 60 + terminals.indexOf(nodeId);
 
-  const onDragMove = (e: React.PointerEvent) => {
-    const d = dragRef.current;
-    if (!d) return;
-    setTermHeight(d.startH - (e.clientY - d.startY));
+  if (!geom) return null;
+
+  const onPointerDown = (mode: "move" | "resize") => (e: React.PointerEvent) => {
+    if (geom.min) return;
+    e.stopPropagation();
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    const rect = boxRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    dragRef.current = mode === "move"
+      ? { mode, dx: e.clientX - rect.left, dy: e.clientY - rect.top }
+      : { mode, dx: rect.right - e.clientX, dy: rect.bottom - e.clientY };
   };
 
-  if (!terminals.length) return null;
+  const onPointerMove = (e: React.PointerEvent) => {
+    const d = dragRef.current;
+    if (!d) return;
+    if (d.mode === "move") {
+      setTermGeom(nodeId, {
+        x: Math.max(0, e.clientX - d.dx),
+        y: Math.max(0, e.clientY - d.dy),
+      });
+    } else {
+      const rect = boxRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setTermGeom(nodeId, {
+        w: Math.max(380, e.clientX + d.dx - rect.left),
+        h: Math.max(200, e.clientY + d.dy - rect.top),
+      });
+    }
+  };
+
+  const onPointerUp = () => { dragRef.current = null; };
+
+  // пересчёт xterm после раскрытия из минимизированного состояния
+  if (geom.min !== wasMinRef.current) {
+    wasMinRef.current = geom.min;
+    if (!geom.min) setTimeout(() => { try { (boxRef.current?.querySelector(".xterm") as any)?.fit?.(); } catch {} }, 60);
+  }
+
+  const style: React.CSSProperties = geom.max
+    ? { left: 8, top: 8, width: "calc(100vw - 16px)", height: "calc(100vh - 16px)", zIndex: z }
+    : geom.min
+      ? { left: geom.x, top: geom.y, width: 300, height: 34, zIndex: z }
+      : { left: geom.x, top: geom.y, width: geom.w, height: geom.h, zIndex: z };
 
   return (
-    <div className="term-dock" style={{ height: termCollapsed ? 34 : termHeight }}>
+    <div
+      className={`term-win ${geom.min ? "min" : ""}`}
+      style={style}
+      ref={boxRef}
+      onPointerDown={() => focusTerminal(nodeId)}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+    >
       <div
-        className="term-resize"
-        onPointerDown={(e) => {
-          (e.target as Element).setPointerCapture?.(e.pointerId);
-          dragRef.current = { startY: e.clientY, startH: termHeight };
-        }}
-        onPointerMove={onDragMove}
-        onPointerUp={() => { dragRef.current = null; }}
-        onDoubleClick={() => setTermCollapsed(!termCollapsed)}
-        title="Потянуть для изменения высоты · двойной клик — свернуть"
-      />
-      <div className="term-tabs">
-        {terminals.map((id) => {
-          const n = nodes.find((x) => x.id === id);
-          const isGuest = n?.guestMeta != null;
-          return (
-            <div
-              key={id}
-              className={`term-tab ${active === id ? "active" : ""}`}
-              onClick={() => setActive(id)}
-            >
-              <span className={`dot ${n?.type === "router" || n?.type === "firewall" ? "r" : n?.type === "switch-l2" || n?.type === "switch-l3" || n?.type === "proxmox" ? "s" : "p"}`} />
-              {isGuest ? `guest·${n?.guestMeta?.vmid}` : n?.hostname || id}
-              <button
-                className="term-close"
-                onClick={(e) => { e.stopPropagation(); closeTerminal(id); }}
-                title="Закрыть терминал"
-              >×</button>
-            </div>
-          );
-        })}
-        <div className="term-tabs-hint">Tab — автодополнение · ? — справка · ↑↓ — история · Ctrl+C — прервать ping</div>
-        <button className={`term-fold ${termCollapsed ? "closed" : ""}`} onClick={() => setTermCollapsed(!termCollapsed)} title="Свернуть/развернуть док-панель">
-          {termCollapsed ? "▲" : "▼"}
-        </button>
+        className="term-win-head"
+        onPointerDown={onPointerDown("move")}
+        onDoubleClick={() => toggleTermMin(nodeId)}
+        title="Перетащить · двойной клик — свернуть"
+      >
+        <span className={`dot ${node?.type === "router" || node?.type === "firewall" ? "r" : node?.type === "switch-l2" || node?.type === "switch-l3" || node?.type === "proxmox" ? "s" : "p"}`} />
+        <b>{isGuest ? `guest·${node?.guestMeta?.vmid}` : node?.hostname || nodeId}</b>
+        <span className="term-win-sub">{isGuest ? node?.guestMeta?.kind.toUpperCase() : node?.type || ""}</span>
+        <span className="tb-spacer" />
+        <button className="term-win-btn" onClick={() => toggleTermMin(nodeId)} title="Свернуть">−</button>
+        {!geom.min && (
+          <button className="term-win-btn" onClick={() => toggleTermMax(nodeId)} title={geom.max ? "Вернуть размер" : "Развернуть"}>{geom.max ? "❐" : "▢"}</button>
+        )}
+        <button className="term-win-btn close" onClick={(e) => { e.stopPropagation(); closeTerminal(nodeId); }} title="Закрыть терминал">×</button>
       </div>
-      {!termCollapsed && (
-        <div className="term-views">
-          {terminals.map((id) => (
-            <div key={id} className="term-view" style={{ display: active === id ? "block" : "none" }}>
-              <TerminalView nodeId={id} visible={active === id} />
-            </div>
-          ))}
-        </div>
+      {!geom.min && (
+        <>
+          <div className="term-win-view">
+            <TerminalView nodeId={nodeId} />
+          </div>
+          <div className="term-win-foot">Tab — дополнение · ? — справка · ↑↓ — история · Ctrl+C — прервать</div>
+          <div
+            className="term-win-resize"
+            onPointerDown={onPointerDown("resize")}
+            title="Растянуть под свои нужды"
+          />
+        </>
       )}
     </div>
+  );
+}
+
+export default function TerminalWindows() {
+  const terminals = useSim((s) => s.terminals);
+  return (
+    <>
+      {terminals.map((id) => <TerminalWindow key={id} nodeId={id} />)}
+    </>
   );
 }

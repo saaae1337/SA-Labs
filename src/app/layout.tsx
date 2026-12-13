@@ -1,11 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Russo_One, IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
+import { Manrope, IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
 import PwaRegister from "@/components/sim/PwaRegister";
 
-const display = Russo_One({
+const display = Manrope({
   subsets: ["latin", "cyrillic"],
-  weight: "400",
+  weight: ["500", "700", "800"],
   variable: "--font-display",
 });
 const sans = IBM_Plex_Sans({
@@ -31,7 +31,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#101210",
+  themeColor: "#171209",
   width: "device-width",
   initialScale: 1,
 };

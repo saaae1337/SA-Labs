@@ -6,7 +6,8 @@
 export type NodeType =
   | "pc" | "server" | "laptop" | "phone"
   | "switch-l2" | "switch-l3" | "router" | "firewall" | "proxmox"
-  | "pdu";
+  | "pdu"
+  | "printer" | "ap" | "cloud";
 
 /* ---------- Операционные системы хостов ---------- */
 
@@ -154,6 +155,16 @@ export interface NodeCfg {
   services?: ServiceCfg;                    // сервер
   ospf?: OspfCfg;                           // роутер / switch-l3
   ipRouting?: boolean;                      // switch-l3: маршрутизация между SVI
+  wlan?: WlanCfg;                           // точка доступа Wi-Fi
+  isp?: { records?: Record<string, string> };  // облако провайдера: DNS-записи
+}
+
+/* точка доступа Wi-Fi: SSID, WPA2, ассоциированные клиенты */
+export interface WlanCfg {
+  ssid: string;
+  wpa2?: string;                 // пароль (пустой — открытая сеть)
+  channel?: number;              // 1..13
+  clients: { clientId: string; vi: string }[];
 }
 
 export interface LabNode {
@@ -174,6 +185,7 @@ export interface LabLink {
   cable?: string;    // CableId из каталога hardware.ts
   speedMbps?: number; // согласованная скорость
   hidden?: boolean;   // внутренний линк (tap внутри Proxmox)
+  air?: boolean;      // беспроводной линк (Wi-Fi клиент ↔ точка доступа)
 }
 
 export type MissionCheck =
@@ -601,6 +613,9 @@ export interface TopoNodeView {
   ipRouting?: boolean;            // switch-l3: включена маршрутизация
   ospf?: { pid: number; routerId: string; neighbors: number; passive: number };
   guests?: { vmid: number; kind: "vm" | "ct"; name: string; state: string; osKind: string }[];
+  ssid?: string;                  // AP: транслируемый SSID
+  wlanClients?: number;           // AP: число ассоциированных клиентов
+  wifiAp?: string;                // клиент: hostname точки доступа, к которой подключён
 }
 
 export interface TopoLinkView {
@@ -614,6 +629,7 @@ export interface TopoLinkView {
   cable?: string;       // CableId
   speedMbps?: number;   // согласованная скорость
   hidden?: boolean;
+  air?: boolean;        // Wi-Fi линк (рисуется пунктиром с радио-глифом)
 }
 
 /* ---------- Инспектор пакетов ---------- */

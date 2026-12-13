@@ -14,6 +14,7 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
   let interval: ReturnType<typeof setInterval> | null = null;
 
   const flush = (): void => {
+    try {
     if (!engine || engine.checkMode) return;
     if (!engine.paused) {
       engine.advance(40 * engine.speed);
@@ -42,6 +43,9 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
     if (engine.logs.length) {
       post({ t: "logs", records: engine.logs });
       engine.logs = [];
+    }
+    } catch (err) {
+      console.error("[sa-labs worker] flush error:", err);
     }
   };
 
@@ -204,6 +208,14 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
   }
 
   const handle = (msg: UiToWorker): void => {
+    try {
+    handleMessage(msg);
+    } catch (err) {
+      console.error("[sa-labs worker] message error:", err);
+    }
+  };
+
+  const handleMessage = (msg: UiToWorker): void => {
     if (!engine) {
       if (msg.t !== "init") return;
       engine = new Engine(msg.lab);
@@ -280,9 +292,11 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
         if (!dev) break;
         if (msg.key === "ctrlc") {
           const wasBusy = !!(dev as any).activePing && !(dev as any).activePing.finished;
+          const hadTcpdump = !!(dev as any).tcpdumpState;
           if (wasBusy) (dev as any).pingStop();
+          else if (hadTcpdump) (dev as any).tcpdumpStop();
           post({ t: "out", nodeId: msg.nodeId, text: "^C", nl: true });
-          if (!wasBusy) post({ t: "out", nodeId: msg.nodeId, text: dev.cliPrompt(), nl: false });
+          if (!wasBusy && !hadTcpdump) post({ t: "out", nodeId: msg.nodeId, text: dev.cliPrompt(), nl: false });
         }
         break;
       }
@@ -337,6 +351,15 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
         const r = engine.guestRollback(msg.parentId, msg.vmid, msg.name);
         if (!r.ok && r.reason) engine.pushOut(msg.parentId, `qm: ${r.reason}`);
         post({ t: "linkResult", reqId: msg.reqId, ok: r.ok, reason: r.reason });
+        break;
+      }
+      case "wifiConnect": {
+        const r = engine.wifiAssociate(msg.nodeId, msg.apId, msg.password);
+        if (!r.ok && r.reason) engine.pushOut(msg.nodeId, `nmcli: ${r.reason}`);
+        break;
+      }
+      case "wifiDisconnect": {
+        engine.wifiDisassociate(msg.nodeId);
         break;
       }
       case "nodeTables":

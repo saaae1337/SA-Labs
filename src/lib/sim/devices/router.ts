@@ -318,7 +318,7 @@ export class Router extends IosPingDevice {
     }
   }
 
-  private sendIcmp(fromPortName: string, dstIp: string, icmp: IcmpPacket, ttl = 255): void {
+  protected sendIcmp(fromPortName: string, dstIp: string, icmp: IcmpPacket, ttl = 255): void {
     const fromPort = this.ports.get(fromPortName);
     if (!fromPort) return;
     let srcIp = (fromPort as any).ip;
@@ -734,7 +734,7 @@ export class Router extends IosPingDevice {
     }, `trace:${this.id}:${t.ttl}`);
   }
 
-  private onTraceTimeExceeded(srcIp: string): void {
+  protected onTraceTimeExceeded(srcIp: string): void {
     const t = this.trace;
     if (!t || t.finished) return;
     const rtt = Math.max(1, Math.round(this.ctx.now() - t.sentAt));
@@ -744,7 +744,7 @@ export class Router extends IosPingDevice {
     this.traceProbe();
   }
 
-  private onTraceReply(srcIp: string): void {
+  protected onTraceReply(srcIp: string): void {
     const t = this.trace;
     if (!t || t.finished) return;
     const rtt = Math.max(1, Math.round(this.ctx.now() - t.sentAt));

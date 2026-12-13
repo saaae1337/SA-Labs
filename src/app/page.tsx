@@ -86,7 +86,7 @@ const FEATURES = [
   {
     no: "05",
     title: "Педагогический движок",
-    text: "24 миссии в 9 лабораториях с автопроверкой конечного состояния сети — не последовательности команд. Подсказки, эталонные решения, режим экзамена с таймером и генератор случайных неисправностей (включая OSPF).",
+    text: "24 миссии в 11 лабораториях с автопроверкой конечного состояния сети — не последовательности команд. Подсказки, эталонные решения, режим экзамена с таймером и генератор случайных неисправностей (включая OSPF).",
     meta: "автогрейдер · экзамен · поломки",
   },
   {
@@ -112,7 +112,10 @@ const CLI_MATRIX = [
   { area: "Сервисы", items: "DNS (bind9), DHCP (isc-dhcp-server), HTTP (nginx), SSH", status: ["ok", "готово"] },
   { area: "NAT/PAT", items: "static, overload по ACL, таблица трансляций, proxy-ARP", status: ["ok", "готово"] },
   { area: "Безопасность", items: "standard/extended ACL, wildcard, ip access-group in/out", status: ["ok", "готово"] },
-  { area: "Диагностика", items: "ping, traceroute, dig/nslookup, ssh/telnet, show-команды, режимы канваса", status: ["ok", "готово"] },
+  { area: "Диагностика", items: "ping, traceroute, dig/nslookup, ssh/telnet, tcpdump на любом хосте, show-команды, режимы канваса", status: ["ok", "готово"] },
+  { area: "Wi-Fi", items: "точка доступа (SSID, WPA2, до 6 клиентов), nmcli на клиентах, воздух-линки на канвасе", status: ["ok", "готово"] },
+  { area: "Веб-интерфейсы", items: "браузер оператора: Proxmox VE (:8006), страницы роутеров/файрвола, nginx, JetDirect принтера, честные ошибки сети", status: ["ok", "готово"] },
+  { area: "Внешний мир", items: "облако провайдера: DHCP абонентам, DNS 8.8.8.8, HTTP-хосты, NAT-транзит", status: ["ok", "готово"] },
   { area: "EIGRP / BGP", items: "DUAL, AS-path, атрибуты", status: ["later", "фаза 3–4"] },
   { area: "IPv6 / IPsec / VXLAN", items: "SLAAC, туннели, overlay дата-центра", status: ["later", "фаза 4"] },
 ];
@@ -134,7 +137,7 @@ const PHASES = [
     tag: "Фаза 3 · v1.5",
     status: "выполнено",
     title: "Динамическая маршрутизация",
-    items: ["OSPFv2: hello → LSDB → SPF", "коммутатор L3: SVI и меж-VLAN", "9 лабораторий, 24 миссии", "журнал, снимки, диффы", "экспорт конфигов"],
+    items: ["OSPFv2: hello → LSDB → SPF", "коммутатор L3: SVI и меж-VLAN", "11 лабораторий, 24 миссии", "журнал, снимки, диффы", "экспорт конфигов"],
   },
   {
     tag: "Фаза 4 · v2.0",
@@ -185,9 +188,10 @@ export default function Landing() {
       </section>
 
       <div className="spec-row" id="spec">
-        <div className="spec-cell"><div className="v">130<small>+</small></div><div className="k">CLI-команд</div></div>
+        <div className="spec-cell"><div className="v">150<small>+</small></div><div className="k">CLI-команд</div></div>
         <div className="spec-cell"><div className="v">14</div><div className="k">протоколов</div></div>
-        <div className="spec-cell"><div className="v">9</div><div className="k">лабораторий</div></div>
+        <div className="spec-cell"><div className="v">12</div><div className="k">типов устройств</div></div>
+        <div className="spec-cell"><div className="v">11</div><div className="k">лабораторий</div></div>
         <div className="spec-cell"><div className="v">24</div><div className="k">миссии с автопроверкой</div></div>
         <div className="spec-cell"><div className="v">0</div><div className="k">установок требуется</div></div>
       </div>

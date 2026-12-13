@@ -1198,4 +1198,173 @@ export const LAB_PROXMOX_OFFICE: LabDoc = {
   ],
 };
 
-export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE];
+
+/* Лаборатория: беспроводной офис с выходом в интернет через провайдера */
+export const LAB_WIFI_OFFICE: LabDoc = {
+  version: "1.3",
+  meta: {
+    id: "lab-wifi-office",
+    title: "Wi-Fi офис с интернетом: AP, принтер, провайдер",
+    author: "SA Labs",
+    description:
+      "Современный офис: точка доступа Wi-Fi, сетевой принтер и ноутбук/телефон без проводов. Роутер получает адрес от облака провайдера по DHCP, NAT выводит офис в интернет: ping 8.8.8.8, dig и http://example.net работают как в жизни.",
+    difficulty: "intermediate",
+    tags: ["wifi", "ap", "nat", "dhcp", "isp", "printer"],
+    examMinutes: 15,
+  },
+  simulation: { seed: 121, timeScale: 1 },
+  nodes: [
+    {
+      id: "isp-1", type: "cloud", os: "cisco-ios-15", label: "ISP-Cloud (провайдер)",
+      position: { x: 900, y: 110 },
+      config: {
+        hostname: "ISP-Cloud",
+        interfaces: [
+          { name: "Gi0/0", up: true, ip: "100.64.0.1", prefix: 10 },
+          { name: "Gi0/1", up: false },
+          { name: "Gi0/2", up: false },
+          { name: "Gi0/3", up: false },
+        ],
+        routes: [],
+        dhcpPools: [{
+          id: "subscriber", network: "100.64.0.0", mask: "255.192.0.0",
+          defaultRouter: "100.64.0.1", dnsServer: "8.8.8.8",
+          start: "100.64.10.10", end: "100.64.10.200", leaseMin: 60,
+        }],
+      },
+    },
+    {
+      id: "r-1", type: "router", os: "cisco-ios-15", label: "R-1 (шлюз офиса)",
+      position: { x: 640, y: 110 },
+      config: {
+        hostname: "R-1",
+        interfaces: [
+          { name: "Gi0/0", ip: "192.168.30.1", prefix: 24, up: true },
+          { name: "Gi0/1", up: false },
+          { name: "Gi0/2", up: false },
+          { name: "Gi0/3", up: false },
+        ],
+        routes: [],
+      },
+    },
+    {
+      id: "sw-1", type: "switch-l2", os: "cisco-ios-15", label: "SW-1",
+      position: { x: 400, y: 110 },
+      config: { hostname: "SW-1", vlans: [{ id: 1, name: "default" }], interfaces: [] },
+    },
+    {
+      id: "ap-1", type: "ap", os: "cisco-ios-15", label: "AP-1 (Wi-Fi)",
+      position: { x: 400, y: 300 },
+      config: {
+        hostname: "AP-1",
+        vlans: [{ id: 1, name: "default" }],
+        interfaces: [],
+        wlan: { ssid: "Office-WiFi", wpa2: "office2024", channel: 6, clients: [] },
+      },
+    },
+    {
+      id: "prn-1", type: "printer", os: "linux", label: "PRN-1 (принтер)",
+      position: { x: 200, y: 110 },
+      config: {
+        hostname: "PRN-1",
+        interfaces: [{ name: "eth0", ip: "192.168.30.200", prefix: 24, up: true }],
+      },
+    },
+    {
+      id: "lt-1", type: "laptop", os: "none", label: "LT-1 (ноутбук, без ОС)",
+      position: { x: 240, y: 330 },
+      config: {
+        hostname: "lt-1",
+        interfaces: [{ name: "eth0", up: true }],
+        os: { kind: "linux", state: "none", distro: "—" },
+      },
+    },
+    {
+      id: "ph-1", type: "phone", os: "none", label: "PH-1 (телефон, без ОС)",
+      position: { x: 560, y: 340 },
+      config: {
+        hostname: "ph-1",
+        interfaces: [{ name: "usb0", up: true }],
+        os: { kind: "android", state: "none", distro: "—" },
+      },
+    },
+  ],
+  links: [
+    { id: "lw1", from: "r-1:Gi0/3", to: "isp-1:Gi0/0", type: "copper", cable: "utp-cat6a", length: 30 },
+    { id: "lw2", from: "sw-1:Gi0/2", to: "r-1:Gi0/0", type: "copper", cable: "utp-cat5e", length: 3 },
+    { id: "lw3", from: "sw-1:Gi0/3", to: "ap-1:Gi0/1", type: "copper", cable: "utp-cat5e", length: 8 },
+    { id: "lw4", from: "sw-1:Gi0/4", to: "prn-1:eth0", type: "copper", cable: "utp-cat5e", length: 10 },
+  ],
+  missions: [
+    {
+      id: "wm1",
+      title: "Шаг 1. ОС на ноутбуке и подключение к Wi-Fi",
+      description:
+        "Ноутбук LT-1 — без ОС. Установите Debian 12 (двойной клик → Система), затем подключитесь к сети Office-WiFi: правый клик по ноутбуку → Wi-Fi → Office-WiFi (пароль office2024) или nmcli dev wifi connect Office-WiFi password office2024. Адрес придёт по DHCP — но DHCP-сервера ещё нет.",
+      difficulty: "beginner",
+      checks: [
+        { type: "os-installed", node: "lt-1", desc: "На lt-1 установлена ОС" },
+        { type: "iface-up", node: "lt-1", iface: "wlan0", desc: "wlan0 поднят (ассоциация с AP-1)" },
+      ],
+      hints: [
+        "Двойной клик по LT-1 → «Система» → «Установить Debian 12».",
+        "Правый клик по ноутбуку → секция «Wi-Fi» → сеть Office-WiFi → введите пароль office2024.",
+        "Или в терминале: nmcli dev wifi list, затем nmcli dev wifi connect Office-WiFi password office2024.",
+      ],
+      solution: "установить ОС → nmcli dev wifi connect Office-WiFi password office2024",
+    },
+    {
+      id: "wm2",
+      title: "Шаг 2. DHCP для офисной сети",
+      description:
+        "Настройте на R-1 DHCP-сервер для сети 192.168.30.0/24 (пул 192.168.30.40–60, шлюз 192.168.30.1, DNS 8.8.8.8). После этого ноутбук и телефон получат адреса по воздуху: dhcpClient стартует сам при ассоциации.",
+      difficulty: "intermediate",
+      checks: [
+        { type: "dhcp-lease", node: "lt-1", subnet: "192.168.30.0", prefix: 24, desc: "Ноутбук получил адрес из пула по Wi-Fi" },
+        { type: "ping", from: "lt-1", to: "192.168.30.1", desc: "Шлюз R-1 доступен с ноутбука" },
+      ],
+      hints: [
+        "enable → configure terminal → ip dhcp pool office → network 192.168.30.0 255.255.255.0 → default-router 192.168.30.1 → dns-server 8.8.8.8.",
+        "Не забудьте диапазон: start не нужен — IOS SA Labs берёт адреса из сети пула автоматически.",
+        "Если аренда не пришла: nmcli dev disconnect и подключитесь заново — DORA повторится.",
+      ],
+      solution: "conf t → ip dhcp pool office → network 192.168.30.0 255.255.255.0 → default-router 192.168.30.1 → dns-server 8.8.8.8 → end",
+    },
+    {
+      id: "wm3",
+      title: "Шаг 3. Интернет через провайдера",
+      description:
+        "R-1 уже подключен к ISP-Cloud (Gi0/3). Получите адрес на WAN (interface Gi0/3 → no shutdown → ip address dhcp), включите NAT (access-list + overload), направьте трафик: ip route 0.0.0.0 0.0.0.0 100.64.0.1. Проверьте с ноутбука: ping 8.8.8.8 и dig example.net — облако провайдера отвечает как настоящий интернет.",
+      difficulty: "advanced",
+      checks: [
+        { type: "ping", from: "lt-1", to: "8.8.8.8", desc: "ping 8.8.8.8 с ноутбука через NAT провайдера" },
+        { type: "dns-resolves", node: "lt-1", name: "example.net", expect: "203.0.113.10", desc: "DNS провайдера резолвит example.net" },
+      ],
+      hints: [
+        "interface Gi0/3 → no shutdown → ip address dhcp — адрес придёт из пула 100.64.10.0.",
+        "access-list 7 permit 192.168.30.0 0.0.0.255 → ip nat inside source list 7 interface Gi0/3 overload → ip nat inside на Gi0/0, ip nat outside на Gi0/3.",
+        "ip route 0.0.0.0 0.0.0.0 100.64.0.1 — маршрут по умолчанию на провайдера.",
+      ],
+      solution: "interface Gi0/3: no shut + ip address dhcp → acl 7 + nat overload → ip route 0.0.0.0 0.0.0.0 100.64.0.1 → ping 8.8.8.8 с lt-1",
+    },
+    {
+      id: "wm4",
+      title: "Шаг 4. Принтер и веб-интерфейсы",
+      description:
+        "Принтер PRN-1 (192.168.30.200) уже настроен. Проверьте ping с ноутбука, затем откройте веб-интерфейсы: правый клик по PRN-1 → «Веб-интерфейс» — страница JetDirect. Так же посмотрите страницу управления роутера: http://192.168.30.1.",
+      difficulty: "beginner",
+      checks: [
+        { type: "ping", from: "lt-1", to: "192.168.30.200", desc: "Ноутбук видит принтер по сети" },
+        { type: "http-ok", from: "lt-1", host: "192.168.30.200", desc: "Страница JetDirect принтера отвечает" },
+      ],
+      hints: [
+        "ping 192.168.30.200 с lt-1.",
+        "Правый клик по PRN-1 → «Веб-интерфейс (браузер)». Адрес можно вводить и руками: http://192.168.30.200.",
+        "curl http://192.168.30.200 из терминала тоже должен вернуть страницу.",
+      ],
+      solution: "ping 192.168.30.200 → curl http://192.168.30.200 → браузер: http://192.168.30.200",
+    },
+  ],
+};
+
+export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE, LAB_WIFI_OFFICE];

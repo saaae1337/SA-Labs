@@ -853,5 +853,146 @@ console.log("=== Тест 25: снимки и бэкапы Proxmox ===");
   ok(pvesm.includes("local"), "pvesm status с бэкапами");
 }
 
+
+/* === Тест 26: Wi-Fi точка доступа === */
+console.log("=== Тест 26: Точка доступа Wi-Fi (ассоциация, DHCP, nmcli) ===");
+{
+  const e = new Engine(deepClone(LAB_HOME));
+  // добавляем AP и подключаем к свитчу, телефон и ноутбук — «в воздух»
+  e.addNode("ap-1", "ap", "AP-1", { x: 300, y: 330 });
+  e.addNode("lt-1", "laptop", "LT-1", { x: 140, y: 360 });
+  e.addNode("ph-1", "phone", "PH-1", { x: 480, y: 360 });
+  ok(e.addLink("ap-1", "Gi0/1", "sw-1", "Gi0/3", "utp-cat5e", 4).ok, "AP подключен к свитчу");
+
+  // на sw Gi0/2 и r-1 остаётся топология LAB_HOME (pc-vasya на sw-1:Gi0/1)
+    const rNoPw = e.wifiAssociate("lt-1", "ap-1");
+  ok(!rNoPw.ok && (rNoPw.reason || "").includes("WPA2"), "без пароля WPA2 не подключиться");
+  const r1 = e.wifiAssociate("lt-1", "ap-1", "salabs2024");
+  ok(r1.ok, "ноутбук ассоциирован с AP (пароль принят)");
+  const rBad = e.wifiAssociate("ph-1", "ap-1", "wrong");
+  ok(!rBad.ok && (rBad.reason || "").includes("неверный"), "неверный пароль отклоняется");
+  const r2 = e.wifiAssociate("ph-1", "ap-1", "salabs2024");
+  ok(r2.ok, "телефон ассоциирован с AP");
+  const r3 = e.wifiAssociate("ph-1", "ap-1");
+  ok(!r3.ok && (r3.reason || "").includes("уже"), "повторная ассоциация отклоняется");
+  const ap = e.nodes.get("ap-1") as any;
+  ok(ap.wlan.clients.length === 2, "у AP два клиента");
+  ok(ap.ports.has("Vi0") && ap.ports.has("Vi1"), "Vi-порты созданы");
+
+  // ноутбук получает адрес по DHCP? В LAB_HOME нет DHCP — проверим nmcli-вывод и отсутствие адреса
+  e.fastForward(3000);
+  const lt = e.nodes.get("lt-1") as Host;
+  const nm = lt.cliExec("nmcli dev status").join("\n");
+  ok(nm.includes("wlan0"), "nmcli dev status показывает wlan0");
+  ok(nm.includes("AP-1"), "nmcli показывает имя точки");
+
+  // отключение
+  const rd = e.wifiDisassociate("lt-1");
+  ok(rd.ok, "отключение от Wi-Fi");
+  ok(!lt.ports.has("wlan0"), "wlan0 удалён у клиента");
+  ok(ap.wlan.clients.length === 1, "клиент удалён из AP");
+
+  // повторная ассоциация + DHCP-сервер на роутере → телефон получит адрес через воздух
+  e.wifiAssociate("lt-1", "ap-1", "salabs2024");
+  const router = e.nodes.get("r-1") as Router;
+  router.cfg.dhcpPools = [{ id: "lan", network: "192.168.1.0", mask: "255.255.255.0", defaultRouter: "192.168.1.1", dnsServer: "192.168.1.1", start: "192.168.1.40", end: "192.168.1.60", leaseMin: 60 }];
+  router.cliExec("enable");
+  router.cliExec("configure terminal");
+  router.cliExec("ip dhcp pool lan");
+  router.cliExec("network 192.168.1.0 255.255.255.0");
+  router.cliExec("default-router 192.168.1.1");
+  router.cliExec("end");
+  e.fastForward(12000);
+  const ltAddr = (lt.port("wlan0") as any).ip;
+  ok(!!ltAddr && ltAddr.startsWith("192.168.1."), `ноутбук получил адрес по DHCP через Wi-Fi ${ltAddr}`);
+  const leaseOk = pingViaCli(e, "lt-1", "192.168.1.1");
+  ok(leaseOk.includes("received"), "ping шлюза через Wi-Fi работает");
+}
+
+/* === Тест 27: сетевой принтер === */
+console.log("=== Тест 27: Сетевой принтер (JetDirect) ===");
+{
+  const e = new Engine(deepClone(LAB_HOME));
+  e.addNode("prn-1", "printer", "PRN-1", { x: 300, y: 330 });
+  ok(e.addLink("prn-1", "eth0", "sw-1", "Gi0/4", "utp-cat5e", 6).ok, "принтер подключен к свитчу");
+  const prn = e.nodes.get("prn-1") as Host;
+  ok(prn.os.state === "ready", "прошивка принтера готова");
+  ok(prn.os.distro.includes("JetDirect"), "дистрибутив — JetDirect Firmware");
+  prn.cliExec("ip addr add 192.168.1.200/24 dev eth0");
+  e.fastForward(200);
+  const out = prn.cliExec("asdf").join("\n");
+  ok(out.includes("Invalid input"), "принтер отклоняет неизвестные команды");
+  const help = prn.cliExec("help").join("\n");
+  ok(help.includes("ping"), "help принтера ограничен");
+  const pc = e.nodes.get("pc-vasya") as Host;
+  pc.cliExec("ip addr add 192.168.1.10/24 dev eth0");
+  e.fastForward(200);
+  const p = pingViaCli(e, "pc-vasya", "192.168.1.200");
+  ok(p.includes("received"), "ping до принтера");
+}
+
+/* === Тест 28: облако провайдера (интернет) === */
+console.log("=== Тест 28: Облако провайдера (DHCP, NAT, DNS, HTTP) ===");
+{
+  const e = new Engine(deepClone(LAB_HOME));
+  e.addNode("isp-1", "cloud", "ISP-Cloud", { x: 900, y: 330 });
+  const isp = e.nodes.get("isp-1") as Router;
+  // роутер лаборатории Gi0/1 (8.8.8.1) → Gi0/0 облака
+  ok(e.addLink("r-1", "Gi0/2", "isp-1", "Gi0/0", "utp-cat6a", 8).ok, "роутер подключен к облаку");
+  // WAN роутера получает адрес по DHCP от провайдера
+  const r1 = e.nodes.get("r-1") as Router;
+  r1.cliExec("enable");
+  r1.cliExec("configure terminal");
+  r1.cliExec("interface Gi0/2");
+  r1.cliExec("no shutdown");
+  r1.cliExec("ip address dhcp");
+  r1.cliExec("end");
+  e.fastForward(8000);
+  const wanIp = (r1.port("Gi0/2") as any).ip;
+  ok(!!wanIp && wanIp.startsWith("100.64."), `WAN получил абонентский адрес от ISP: ${wanIp}`);
+  // NAT overload на WAN
+  r1.cliExec("enable");
+  r1.cliExec("configure terminal");
+  r1.cliExec("access-list 7 permit 192.168.1.0 0.0.0.255");
+  r1.cliExec("ip nat inside source list 7 interface Gi0/2 overload");
+  r1.cliExec("interface Gi0/0");
+  r1.cliExec("ip nat inside");
+  r1.cliExec("interface Gi0/2");
+  r1.cliExec("ip nat outside");
+  r1.cliExec("end");
+  // маршрут по умолчанию на провайдера + гасим старый «интернет» лаборатории
+  r1.cliExec("configure terminal");
+  r1.cliExec("ip route 0.0.0.0 0.0.0.0 100.64.0.1");
+  r1.cliExec("interface Gi0/1");
+  r1.cliExec("shutdown");
+  r1.cliExec("end");
+  e.fastForward(500);
+  const pc = e.nodes.get("pc-vasya") as Host;
+  pc.cliExec("ip addr add 192.168.1.10/24 dev eth0");
+  pc.cliExec("ip route add default via 192.168.1.1");
+  pc.cliExec("resolv add 8.8.8.8");
+  e.fastForward(300);
+  const p8 = pingViaCli(e, "pc-vasya", "8.8.8.8");
+  ok(p8.includes("received"), "ping 8.8.8.8 через NAT провайдера");
+  const dig = (() => {
+    pc.cliExec("dig example.net");
+    e.fastForward(6000);
+    return collectOutput(e);
+  })();
+  ok(dig.includes("203.0.113.10"), "DNS 8.8.8.8 отвечает example.net → 203.0.113.10");
+  const curl = (() => {
+    pc.cliExec("curl http://example.net/");
+    e.fastForward(8000);
+    return collectOutput(e);
+  })();
+  ok(curl.includes("example.net"), "HTTP GET example.net вернул страницу внешнего хоста");
+  const nx = (() => {
+    pc.cliExec("dig nonexistent.example.net");
+    e.fastForward(6000);
+    return collectOutput(e);
+  })();
+  ok(nx.includes("NXDOMAIN"), "неизвестное имя → NXDOMAIN");
+}
+
 console.log(`\nИтог: ${passed} OK, ${failed} FAIL`);
 process.exit(failed ? 1 : 0);

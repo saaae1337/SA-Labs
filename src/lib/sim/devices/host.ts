@@ -743,7 +743,7 @@ export class Host extends SimDevice {
 
   /* ---------------- HTTP-сервер (nginx) ---------------- */
 
-  private httpdHandle(pkt: TcpPacket, frame: Frame, inPort: Port): void {
+  protected httpdHandle(pkt: TcpPacket, frame: Frame, inPort: Port): void {
     const running = this.svcRunning.has("nginx");
     const send = (t: TcpPacket, delay = 0.3) => {
       const f: Frame = {
@@ -777,9 +777,136 @@ export class Host extends SimDevice {
     }
   }
 
+  /* ---------------- tcpdump: живой перехват кадров на интерфейсе ---------------- */
+
+  tcpdumpState: { iface: string; limit: number; seen: number; proto?: string; startedAt: number } | null = null;
+
+  tcpdumpStop(): void {
+    const td = this.tcpdumpState;
+    if (!td) return;
+    this.tcpdumpState = null;
+    this.ctx.consoleOut(this.id, `\n^C  ${td.seen} packets captured`, true);
+    this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+  }
+
+  private cmdTcpdump(argv: string[]): string[] {
+    if (this.tcpdumpState) return ["tcpdump: уже запущен — Ctrl+C для остановки"];
+    let iface = "any";
+    let limit = 0;
+    let proto: string | undefined;
+    for (let i = 1; i < argv.length; i++) {
+      if (argv[i] === "-i" && argv[i + 1]) { iface = argv[i + 1]; i++; continue; }
+      if (argv[i] === "-c" && argv[i + 1] && /^\d+$/.test(argv[i + 1])) { limit = parseInt(argv[i + 1], 10); i++; continue; }
+      if (["arp", "icmp", "tcp", "udp", "stp"].includes(argv[i])) { proto = argv[i]; continue; }
+    }
+    if (iface !== "any" && !this.ports.has(iface)) {
+      return [`tcpdump: интерфейс ${iface} не найден (${this.portList().map((p) => p.name).join(", ")})`];
+    }
+    this.tcpdumpState = { iface, limit, seen: 0, proto, startedAt: this.ctx.now() };
+    const out = [
+      `tcpdump: listening on ${iface}${proto ? `, фильтр ${proto}` : ""}${limit ? `, лимит ${limit} пакетов` : " (Ctrl+C — остановить)"}`,
+    ];
+    return out;
+  }
+
+  private tcpdumpTap(frame: Frame, inPortName: string): void {
+    const td = this.tcpdumpState;
+    if (!td) return;
+    if (td.iface !== "any" && td.iface !== inPortName) return;
+    const kind = frame.ethType === "arp" ? "arp"
+      : frame.ethType === "stp" ? "stp"
+      : frame.ip?.proto;
+    if (td.proto && td.proto !== kind) return;
+    td.seen += 1;
+    const t = (this.ctx.now() - td.startedAt) / 1000;
+    const ts = t.toFixed(6);
+    let desc: string;
+    if (frame.ethType === "arp") {
+      const a = frame.arp!;
+      desc = a.op === "request" ? `ARP, Request who-has ${a.targetIp} tell ${a.senderIp}, length ${frame.bytes}`
+        : `ARP, Reply ${a.senderIp} is-at ${a.senderMac}, length ${frame.bytes}`;
+    } else if (frame.ethType === "stp") {
+      desc = `STP 802.1d, Config BPDU, length ${frame.bytes}`;
+    } else {
+      const ip = frame.ip!;
+      const src = ip.udp ? `${ip.srcIp}.${ip.udp.srcPort}` : ip.tcp ? `${ip.srcIp}.${ip.tcp.srcPort}` : ip.srcIp;
+      const dst = ip.udp ? `${ip.dstIp}.${ip.udp.dstPort}` : ip.tcp ? `${ip.dstIp}.${ip.tcp.dstPort}` : ip.dstIp;
+      const p = ip.proto.toUpperCase();
+      const detail = ip.udp?.dns ? `DNS ${ip.udp.dns.op} ${ip.udp.dns.name}`
+        : ip.udp?.dhcp ? `DHCP ${ip.udp.dhcp.op}`
+        : ip.tcp?.http ? `HTTP ${ip.tcp.http.kind} ${ip.tcp.http.path || ""}`
+        : ip.icmp ? `ICMP ${ip.icmp.type}`
+        : "";
+      desc = `${p} ${src} > ${dst}${detail ? ": " + detail : ""}, length ${frame.bytes}`;
+    }
+    this.ctx.consoleOut(this.id, `${ts}  ${inPortName}  ${desc}`, true);
+    if (td.limit && td.seen >= td.limit) {
+      this.tcpdumpState = null;
+      this.ctx.consoleOut(this.id, `${td.seen} packets captured`, true);
+      this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+    }
+  }
+
+  /* ---------------- nmcli: Wi-Fi-менеджер ---------------- */
+
+  private cmdNmcli(argv: string[]): string[] {
+    const sub = argv[1];
+    if (sub === "dev" && argv[2] === "wifi" && (argv[3] === "list" || argv[3] === undefined)) {
+      const nets = this.ctx.wifiNetworks(this.id);
+      if (!nets.length) return ["В радиусе нет точек доступа (добавьте AP в топологию и включите питание)"];
+      const out = ["IN-USE  SSID              MODE   CHAN  RATE       SIGNAL  SECURITY"];
+      for (const n of nets) {
+        const inUse = this.wifiApId === n.apId ? "*" : " ";
+        out.push(`${inUse}       ${n.ssid.padEnd(17)} Infra  6     270 Мбит/с  ${n.strength}     ${n.secure ? "WPA2" : "--"}`);
+      }
+      return out;
+    }
+    if (sub === "dev" && argv[2] === "wifi" && argv[3] === "connect" && argv[4]) {
+      const ssid = argv[4];
+      let password: string | undefined;
+      const pi = argv.indexOf("password");
+      if (pi > 0 && argv[pi + 1]) password = argv[pi + 1];
+      const nets = this.ctx.wifiNetworks(this.id);
+      const net = nets.find((n) => n.ssid === ssid);
+      if (!net) return [`Ошибка: сеть «${ssid}» не найдена. nmcli dev wifi list — список.`];
+      if (net.secure && password === undefined) return [`Ошибка: сеть «${ssid}» защищена WPA2 — укажите пароль: nmcli dev wifi connect ${ssid} password <пароль>`];
+      const r = this.ctx.wifiConnect(this.id, net.apId, password);
+      if (!r.ok) return [`Ошибка: ${r.reason}`];
+      return ["Устройство «wlan0» успешно активировано подключением «${ssid}».".replace("${ssid}", ssid)];
+    }
+    if (sub === "dev" && argv[2] === "disconnect") {
+      const r = this.ctx.wifiDisconnect(this.id);
+      if (!r.ok) return [`Ошибка: ${r.reason}`];
+      return ["Устройство «wlan0» успешно отключено от Wi-Fi."];
+    }
+    if (sub === "dev" && argv[2] === "status") {
+      const wlan = this.port("wlan0");
+      const connected = !!wlan?.linkId;
+      const apName = this.wifiApId ? this.ctx.deviceHostname(this.wifiApId) || this.wifiApId : "-";
+      return [
+        "УСТРОЙСТВО  ТИП       СОСТОЯНИЕ  СОЕДИНЕНИЕ",
+        `${"wlan0".padEnd(11)} wifi      ${connected ? "подключено" : "отключено"}     ${connected ? apName : "--"}`,
+        `${(this.mainPort?.name || "eth0").padEnd(11)} ethernet  подключено     --`,
+      ];
+    }
+    return [
+      "nmcli dev wifi list                          — сети вокруг",
+      "nmcli dev wifi connect <ssid> [password <pw>] — подключиться",
+      "nmcli dev disconnect [wlan0]                  — отключиться",
+      "nmcli dev status                              — состояние адаптеров",
+    ];
+  }
+
+  /** id точки доступа, к которой подключён этот клиент (для nmcli и панели) */
+  get wifiApId(): string | null {
+    return this.wifiApIdRef;
+  }
+  wifiApIdRef: string | null = null;
+
   /* ---------------- входящие кадры ---------------- */
 
   handleFrame(frame: Frame, inPortName: string): void {
+    if (this.tcpdumpState) this.tcpdumpTap(frame, inPortName);
     const p = this.ports.get(inPortName);
     if (!p) return;
     p.counters.rx += 1;
@@ -934,6 +1061,8 @@ export class Host extends SimDevice {
     if (c === "dhcpd" && this.isServer) return this.cmdDhcpd(argv);
     if (c === "nginx" && this.isServer) return this.cmdNginx(argv);
     if (c === "ethtool") return this.cmdEthtool(argv);
+    if (c === "nmcli") return this.cmdNmcli(argv);
+    if (c === "tcpdump") return this.cmdTcpdump(argv);
     if (c === "lspci") return this.cmdLspci(argv);
     if (c === "ss") return this.cmdSs(argv);
     if (c === "lscpu") return this.cmdLscpu();
@@ -974,6 +1103,8 @@ export class Host extends SimDevice {
     ];
     out.push(
       "  traceroute <ip|имя>          — путь до узла по TTL",
+      "  tcpdump [-i eth0] [-c N] [arp|icmp|tcp|udp] — перехват кадров (Ctrl+C)",
+      "  nmcli dev wifi list|connect|disconnect      — Wi-Fi-менеджер",
       "  curl|wget <url>              — HTTP-запрос (TCP + GET)",
       "  ssh [user@]<ip>              — сессия CLI удалённого устройства",
       "  telnet <ip>                  — то же, без шифрования",
@@ -1045,20 +1176,23 @@ export class Host extends SimDevice {
     out.push(`;; QUESTION SECTION:`);
     out.push(`;${name}.                 IN      A`);
     this.resolveDns(name, (ip, err) => {
+      const lines: string[] = [];
       if (ip) {
-        out.push(`;; ANSWER SECTION:`);
-        out.push(`${name}.                      60      IN      A       ${ip}`);
-        out.push(`;; Query time: ${Math.max(1, Math.round(this.ctx.now() % 1000))} msec`);
-        out.push(`;; SERVER: ${server}#53`);
-        out.push(`;; WHEN: виртуальное время симуляции`);
-        out.push(`;; MSG SIZE  received: ${42 + ip.length}`);
+        lines.push(`;; ANSWER SECTION:`);
+        lines.push(`${name}.                      60      IN      A       ${ip}`);
+        lines.push(`;; Query time: ${Math.max(1, Math.round(this.ctx.now() % 1000))} msec`);
+        lines.push(`;; SERVER: ${server}#53`);
+        lines.push(`;; WHEN: виртуальное время симуляции`);
+        lines.push(`;; MSG SIZE  received: ${42 + ip.length}`);
       } else if (err === "NXDOMAIN") {
-        out.push(`;; status: NXDOMAIN — имя не найдено в зоне`);
-        out.push(`;; SERVER: ${server}#53`);
+        lines.push(`;; status: NXDOMAIN — имя не найдено в зоне`);
+        lines.push(`;; SERVER: ${server}#53`);
       } else {
-        out.push(`;; connection timed out; no servers could be reached`);
-        out.push(`;; SERVER: ${server}#53 (проверьте запущена ли служба named)`);
+        lines.push(`;; connection timed out; no servers could be reached`);
+        lines.push(`;; SERVER: ${server}#53 (проверьте запущена ли служба named)`);
       }
+      // асинхронный ответ печатаем прямо в консоль (out уже потреблён)
+      for (const l of lines) this.ctx.consoleOut(this.id, l, true);
       this.ctx.consoleOut(this.id, this.cliPrompt(), false);
     });
     return out;

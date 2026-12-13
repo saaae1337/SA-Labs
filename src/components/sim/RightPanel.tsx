@@ -7,18 +7,18 @@ import { CaptureRecord, fmtClock, fmtCapTime } from "@/lib/sim/core";
 import type { NodeTables } from "@/lib/protocol";
 
 const PROTO_COLORS: Record<string, string> = {
-  ARP: "#FFB224", DHCP: "#8FB6C0", DNS: "#C88A4E", HTTP: "#67C97C", TCP: "#8FB6C0", UDP: "#8FB6C0",
-  ICMP: "#FFB224", "ICMP Echo": "#FFB224", "ICMP Reply": "#67C97C",
-  "ICMP Unreachable": "#E5584E", "ICMP TimeExceeded": "#E5584E", STP: "#9BA08D",
-  IPv4: "#9BA08D", Ethernet: "#6E7363",
+  ARP: "#E8A857", DHCP: "#9FB8CC", DNS: "#C99B77", HTTP: "#8FBF8B", TCP: "#9FB8CC", UDP: "#9FB8CC",
+  ICMP: "#E8A857", "ICMP Echo": "#E8A857", "ICMP Reply": "#8FBF8B",
+  "ICMP Unreachable": "#D97E6C", "ICMP TimeExceeded": "#D97E6C", STP: "#AB9E86",
+  IPv4: "#AB9E86", Ethernet: "#7E735A",
 };
 
 function protoColor(p: string): string {
   if (PROTO_COLORS[p]) return PROTO_COLORS[p];
-  if (p.startsWith("ICMP")) return "#FFB224";
-  if (p.startsWith("DHCP")) return "#8FB6C0";
-  if (p.startsWith("DNS")) return "#C88A4E";
-  return "#9BA08D";
+  if (p.startsWith("ICMP")) return "#E8A857";
+  if (p.startsWith("DHCP")) return "#9FB8CC";
+  if (p.startsWith("DNS")) return "#C99B77";
+  return "#AB9E86";
 }
 
 /* ---------- Инспектор пакетов ---------- */
@@ -109,11 +109,23 @@ function KV({ k, v }: { k: string; v: React.ReactNode }) {
 
 function PacketDetail({ c, nameOf, onClose }: { c: CaptureRecord; nameOf: (s: string) => string; onClose: () => void }) {
   const f = c.frame;
+  const buildPath = useSim((s) => s.buildPath);
+  const setCanvasMode = useSim((s) => s.setCanvasMode);
+  const dstIp = f.ip?.dstIp || (f.ethType === "arp" ? f.arp?.targetIp : undefined);
+  const trace = () => {
+    if (!dstIp) return;
+    setCanvasMode("routes");
+    // источник трассировки — узел, где кадр был зафиксирован первым (отправитель)
+    setTimeout(() => buildPath(dstIp, c.srcNode), 30);
+    onClose();
+  };
   return (
     <div className="pkt-detail">
       <div className="pkt-detail-head">
         <b>Кадр №{c.n}</b>
         <span className="muted">{c.outcome === "dropped" ? `отброшен (${c.dropReason})` : c.outcome === "sent" ? "передан" : "обработан"}</span>
+        <span className="tb-spacer" />
+        {dstIp && <button className="btn tiny primary" onClick={trace} title="Показать путь и обработку по узлам на канвасе">Проследить путь</button>}
         <button className="btn tiny ghost" onClick={onClose}>Закрыть</button>
       </div>
       <div className="pkt-layers">

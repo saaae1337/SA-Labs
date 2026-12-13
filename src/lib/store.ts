@@ -24,7 +24,7 @@ export interface ExamState {
 
 export type CanvasMode = "logic" | "xray" | "routes" | "traffic";
 
-export interface PathHop { node: string; hostname: string; type: string; iface?: string; via?: string }
+export interface PathHop { node: string; hostname: string; type: string; iface?: string; via?: string; detail?: string[] }
 
 export interface JournalEntry {
   n: number;
@@ -53,6 +53,13 @@ export interface DeviceWindow {
   x: number; y: number; w: number; h: number;
   tab: string;
   maximized: boolean;
+}
+
+/* плавающее окно терминала (xterm) */
+export interface TermGeom {
+  x: number; y: number; w: number; h: number;
+  min: boolean;
+  max: boolean;
 }
 
 /* контекстное меню правой кнопки */
@@ -122,8 +129,10 @@ interface SimState {
 
   sidebarRail: boolean;             // левая панель в режиме рельсы (иконки)
   rightCollapsed: boolean;          // правая панель скрыта
-  termHeight: number;               // высота док-панели терминалов, px
-  termCollapsed: boolean;
+  termGeom: Record<string, TermGeom>;   // геометрия плавающих терминалов
+
+  /* окно веб-интерфейса (браузер оператора) */
+  webWin: { targetId: string; url: string; x: number; y: number; w: number; h: number } | null;
 
   paletteOpen: boolean;
   exam: ExamState | null;
@@ -169,6 +178,10 @@ interface SimState {
   guestState(parentId: string, vmid: number, state: "stopped" | "running"): void;
   guestSnapshot(parentId: string, vmid: number, name: string): void;
   guestRollback(parentId: string, vmid: number, name: string): void;
+
+  /* Wi-Fi */
+  wifiConnect(nodeId: string, apId: string, password?: string): void;
+  wifiDisconnect(nodeId: string): void;
   guestBackup(parentId: string, vmid: number): void;
 
   /* плавающие окна */
@@ -181,15 +194,23 @@ interface SimState {
   /* макет */
   setSidebarRail(v: boolean): void;
   setRightCollapsed(v: boolean): void;
-  setTermHeight(px: number): void;
-  setTermCollapsed(v: boolean): void;
+  setTermGeom(nodeId: string, rect: Partial<Pick<TermGeom, "x" | "y" | "w" | "h">>): void;
+  toggleTermMin(nodeId: string): void;
+  toggleTermMax(nodeId: string): void;
+  focusTerminal(nodeId: string): void;
+
+  /* веб-интерфейсы */
+  openWebUi(nodeId: string, url?: string): void;
+  closeWebUi(): void;
+  setWebWinRect(rect: Partial<Pick<NonNullable<SimState["webWin"]>, "x" | "y" | "w" | "h">>): void;
+  setWebWinUrl(url: string): void;
 
   setRightTab(tab: "inspector" | "missions" | "journal"): void;
   runMissions(): void;
   showHint(missionId: string): void;
 
   setCanvasMode(m: CanvasMode): void;
-  buildPath(dst: string): void;
+  buildPath(dst: string, fromOverride?: string): void;
   clearPath(): void;
 
   journalPush(node: string, line: string): void;
@@ -423,8 +444,8 @@ export const useSim = create<SimState>((set, get) => {
 
     sidebarRail: true,
     rightCollapsed: false,
-    termHeight: 300,
-    termCollapsed: false,
+    termGeom: {},
+    webWin: null,
 
     paletteOpen: false,
     exam: null,
@@ -439,7 +460,6 @@ export const useSim = create<SimState>((set, get) => {
           set({
             sidebarRail: l.sidebarRail ?? true,
             rightCollapsed: l.rightCollapsed ?? false,
-            termHeight: l.termHeight ?? 300,
           });
         }
       } catch {}
@@ -527,7 +547,62 @@ export const useSim = create<SimState>((set, get) => {
     },
 
     openTerminal(id) {
-      set((s) => ({ terminals: s.terminals.includes(id) ? s.terminals : [...s.terminals, id], selectedNodeId: id }));
+      set((s) => {
+        const geom = { ...s.termGeom };
+        if (!geom[id]) {
+          const idx = s.terminals.length;
+          geom[id] = { x: 120 + (idx % 5) * 44, y: 96 + (idx % 5) * 40, w: 560, h: 320, min: false, max: false };
+        }
+        // переносим в конец списка — окно поверх остальных
+        const terminals = s.terminals.includes(id) ? [...s.terminals.filter((t) => t !== id), id] : [...s.terminals, id];
+        return { terminals, termGeom: geom, selectedNodeId: id };
+      });
+    },
+
+    focusTerminal(id) {
+      set((s) => {
+        if (!s.terminals.includes(id) || s.terminals[s.terminals.length - 1] === id) return {};
+        return { terminals: [...s.terminals.filter((t) => t !== id), id] };
+      });
+    },
+
+    setTermGeom(nodeId, rect) {
+      set((s) => ({
+        termGeom: { ...s.termGeom, [nodeId]: { ...(s.termGeom[nodeId] || { x: 120, y: 96, w: 560, h: 320, min: false, max: false }), ...rect } },
+      }));
+    },
+
+    toggleTermMin(nodeId) {
+      set((s) => ({
+        termGeom: { ...s.termGeom, [nodeId]: { ...(s.termGeom[nodeId] || { x: 120, y: 96, w: 560, h: 320, min: false, max: false }), min: !(s.termGeom[nodeId]?.min ?? false) } },
+      }));
+    },
+
+    toggleTermMax(nodeId) {
+      set((s) => ({
+        termGeom: { ...s.termGeom, [nodeId]: { ...(s.termGeom[nodeId] || { x: 120, y: 96, w: 560, h: 320, min: false, max: false }), max: !(s.termGeom[nodeId]?.max ?? false), min: false } },
+      }));
+    },
+
+    openWebUi(nodeId, url) {
+      const st = get();
+      const n = st.nodes.find((x) => x.id === nodeId);
+      if (!n) return;
+      const first = st.webWin ? null : { x: 170, y: 110, w: 760, h: 520 };
+      set({ webWin: st.webWin ? { ...st.webWin, targetId: nodeId, url: url || st.webWin.url } : { targetId: nodeId, url: url || "", x: 170, y: 110, w: 760, h: 520 } });
+      void first;
+    },
+
+    closeWebUi() {
+      set({ webWin: null });
+    },
+
+    setWebWinRect(rect) {
+      set((s) => ({ webWin: s.webWin ? { ...s.webWin, ...rect } : null }));
+    },
+
+    setWebWinUrl(url) {
+      set((s) => ({ webWin: s.webWin ? { ...s.webWin, url } : null }));
     },
     closeTerminal(id) {
       set((s) => ({ terminals: s.terminals.filter((t) => t !== id) }));
@@ -537,6 +612,7 @@ export const useSim = create<SimState>((set, get) => {
       const st = get();
       const names: Record<NodeType, string> = {
         pc: "PC", server: "SRV", laptop: "LT", phone: "PH", "switch-l2": "SW", "switch-l3": "SW-L3", router: "R", firewall: "FW", proxmox: "PVE", pdu: "PDU",
+        printer: "PRN", ap: "AP", cloud: "ISP",
       };
       const count = st.nodes.filter((n) => n.type === type).length + 1;
       const id = uid(type.split("-")[0]);
@@ -713,6 +789,21 @@ export const useSim = create<SimState>((set, get) => {
       sendCli(parentId, `vzdump ${vmid}`);
     },
 
+    wifiConnect(nodeId, apId, password) {
+      const st = get();
+      const n = st.nodes.find((x) => x.id === nodeId);
+      const ap = st.nodes.find((x) => x.id === apId);
+      if (!n || !ap || ap.ssid === undefined) return;
+      sim?.post({ t: "wifiConnect", nodeId, apId, password });
+      set({ labDirty: true });
+      get().toast(`${n.hostname}: подключение к Wi-Fi «${ap.ssid}»…`, "info");
+    },
+
+    wifiDisconnect(nodeId) {
+      sim?.post({ t: "wifiDisconnect", nodeId });
+      set({ labDirty: true });
+    },
+
     openDeviceWindow(nodeId, tab = "overview") {
       const st = get();
       const idx = st.deviceWindows.length;
@@ -751,23 +842,15 @@ export const useSim = create<SimState>((set, get) => {
 
     setSidebarRail(v) {
       set({ sidebarRail: v });
-      try { localStorage.setItem("salabs-layout", JSON.stringify({ sidebarRail: v, rightCollapsed: get().rightCollapsed, termHeight: get().termHeight })); } catch {}
+      try { localStorage.setItem("salabs-layout", JSON.stringify({ sidebarRail: v, rightCollapsed: get().rightCollapsed })); } catch {}
     },
 
     setRightCollapsed(v) {
       set({ rightCollapsed: v });
-      try { localStorage.setItem("salabs-layout", JSON.stringify({ sidebarRail: get().sidebarRail, rightCollapsed: v, termHeight: get().termHeight })); } catch {}
+      try { localStorage.setItem("salabs-layout", JSON.stringify({ sidebarRail: get().sidebarRail, rightCollapsed: v })); } catch {}
     },
 
-    setTermHeight(px) {
-      const h = Math.max(120, Math.min(720, Math.round(px)));
-      set({ termHeight: h });
-      try { localStorage.setItem("salabs-layout", JSON.stringify({ sidebarRail: get().sidebarRail, rightCollapsed: get().rightCollapsed, termHeight: h })); } catch {}
-    },
 
-    setTermCollapsed(v) {
-      set({ termCollapsed: v });
-    },
 
     setSpeed(s) {
       sim?.post({ t: "speed", speed: s });
@@ -787,9 +870,9 @@ export const useSim = create<SimState>((set, get) => {
       set({ canvasMode: m, pathResult: m === "routes" ? get().pathResult : null });
     },
 
-    buildPath(dst) {
+    buildPath(dst, fromOverride) {
       const st = get();
-      const from = st.selectedNodeId || st.nodes.find((n) => n.type === "pc")?.id || null;
+      const from = fromOverride || st.selectedNodeId || st.nodes.find((n) => n.type === "pc")?.id || null;
       if (!from) { get().toast("Выберите исходное устройство на канвасе", "warning"); return; }
       if (!dst.trim()) { get().toast("Укажите IP назначения", "warning"); return; }
       set({ pathFrom: from, pathDst: dst, pathRunning: true });

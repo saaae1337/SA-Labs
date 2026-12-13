@@ -33,12 +33,12 @@ export default function Docs() {
         <a href="#journal"><span className="toc-no">15</span>Журнал, снимки, экспорт</a>
         <a href="#format"><span className="toc-no">16</span>Формат лаборатории</a>
         <a href="#hotkeys"><span className="toc-no">17</span>Горячие клавиши</a>
-        <a href="#cables"><span className="toc-no">19</span>Кабели, разъёмы и порты</a>
-        <a href="#power"><span className="toc-no">20</span>Питание стойки: PDU</a>
-        <a href="#os"><span className="toc-no">21</span>Операционные системы устройств</a>
-        <a href="#pve"><span className="toc-no">22</span>Proxmox VE: гипервизор, ВМ и контейнеры</a>
-        <a href="#ui40"><span className="toc-no">23</span>Панель управления и контекстное меню</a>
-        <a href="#how"><span className="toc-no">24</span>Как это работает (DES)</a>
+        <a href="#cables"><span className="toc-no">18</span>Кабели, разъёмы и порты</a>
+        <a href="#power"><span className="toc-no">19</span>Питание стойки: PDU</a>
+        <a href="#os"><span className="toc-no">20</span>Операционные системы устройств</a>
+        <a href="#pve"><span className="toc-no">21</span>Proxmox VE: гипервизор, ВМ и контейнеры</a>
+        <a href="#ui40"><span className="toc-no">22</span>Панель управления и контекстное меню</a>
+        <a href="#how"><span className="toc-no">23</span>Как это работает (DES)</a>
       </div>
 
       <h2 id="start"><span className="no">1</span>Быстрый старт</h2>
@@ -60,6 +60,11 @@ export default function Docs() {
           <tr><td>Коммутатор L2 (Cisco IOS)</td><td>IOS</td><td>VLAN 802.1Q, access/trunk, STP, MAC-таблица, portfast</td></tr>
           <tr><td>Коммутатор L3 (Cisco IOS)</td><td>IOS</td><td>всё из L2 + SVI (interface vlan N), ip routing, маршрутизация между VLAN, OSPF на SVI, 2×40G QSFP+</td></tr>
           <tr><td>Роутер (Cisco IOS)</td><td>IOS</td><td>интерфейсы, статика, OSPFv2, DHCP-пулы, NAT/PAT, ACL, traceroute</td></tr>
+          <tr><td>Файрвол (Cisco IOS)</td><td>IOS</td><td>зоны WAN / LAN / DMZ на интерфейсах, политики через ACL, NAT</td></tr>
+          <tr><td>Proxmox VE (гипервизор)</td><td>pve (qm / pct / pvesm)</td><td>ВМ и LXC-контейнеры как узлы сети, бридж vmbr0, снимки, vzdump</td></tr>
+          <tr><td>Точка доступа Wi-Fi</td><td>IOS + ap-команды</td><td>SSID, WPA2-PSK, канал, до 6 клиентов (nmcli на ПК/ноутбуке/телефоне), air-линки пунктиром</td></tr>
+          <tr><td>Сетевой принтер</td><td>JetDirect (ограниченный)</td><td>прошивка всегда готова, HTTP 80 / LPD 515 / RAW 9100, ping, arp</td></tr>
+          <tr><td>Облако провайдера (ISP)</td><td>IOS</td><td>DHCP-пул абонентам, DNS 8.8.8.8/8.8.4.4, HTTP-хосты example.net/example.com — внешний мир</td></tr>
           <tr><td>PDU стойки</td><td>pdu (show outlets)</td><td>8 розеток C13 + вход C14: гейтинг питания устройств шнуром IEC C13→C14</td></tr>
         </tbody>
       </table>
@@ -117,8 +122,12 @@ ping <ip|имя> [-c N]                  dhclient eth0   /   dhclient -r
 dig <имя> [@сервер]                   nslookup <имя>
 resolv add <dns-сервер>               cat /etc/resolv.conf | /etc/hosts
 curl http://web.lab/index.html        traceroute <ip|имя>
+tcpdump -i eth0 [-c N] [arp|icmp|tcp|udp]
+nmcli dev wifi list                   nmcli dev wifi connect <SSID> password <pw>
+nmcli dev disconnect                  nmcli dev status
 ssh [user@]<ip>                       telnet <ip>
 hostname <имя>`}</div>
+      <div className="note"><b>tcpdump.</b> Живой перехват кадров на интерфейсе (или <code>-i any</code>) прямо в терминале: ARP-запросы, DHCP DORA, DNS-запросы, TCP-рукопожатия — с таймстампами и длиной кадра. Остановка — Ctrl+C.</div>
       <div className="note"><b>SSH.</b> Сессия открывается, если до цели есть L3-маршрут и служба sshd запущена. Внутри сессии вы работаете в CLI удалённого устройства; <code>exit</code> возвращает на исходный узел.</div>
 
       <h2 id="services"><span className="no">5</span>Службы сервера</h2>
@@ -228,6 +237,8 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</div>
         <li><b>Инспектор пакетов</b> — разбор всех заголовков, причины дропов: link down, interface down, VLAN mismatch, STP-состояние, TTL exceeded, no route, ACL deny, NAT no translation.</li>
         <li><b>Таблицы</b> — интерфейсы (с ролями NAT и ACL), ARP, MAC, маршруты (включая код O для OSPF), VLAN, DHCP-аренды, NAT-трансляции, списки ACL, OSPF-соседи, службы.</li>
         <li><b>Генератор неисправностей</b> — кнопка «Сломать сеть»: шлюз, интерфейс, VLAN, маршрут, служба, ACL или network-стейтмент OSPF. Найдите и устраните.</li>
+        <li><b>Трассировка «от и до»</b> — в инспекторе пакетов кнопка «Проследить путь»: канвас в режиме «М» показывает цепочку узлов с номерами, бегущий пакет и аннотации обработки на каждом хопе (ARP-кэш, выбор маршрута, ACL, NAT, VLAN/STP, доставка).</li>
+        <li><b>Браузер оператора</b> — плавающее окно с адресной строкой: веб-интерфейсы устройств доступны только если у них есть IP, питание, ОС и слушающий сервис (PVE на :8006 с предупреждением о самоподписанном сертификате; nginx на :80; страницы управления роутеров и принтера). Иначе — честные ошибки: timeout, connection refused.</li>
       </ul>
 
       <h2 id="missions"><span className="no">13</span>Миссии и экзамены</h2>
@@ -319,7 +330,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</div>
         </tbody>
       </table>
 
-      <h2 id="cables"><span className="no">19</span>Кабели, разъёмы и порты</h2>
+      <h2 id="cables"><span className="no">18</span>Кабели, разъёмы и порты</h2>
       <p>
         У каждого устройства — физические порты с конкретным разъёмом. Кабель подходит только в совместимый разъём:
         RJ45 в RJ45, SFP+ в SFP+, QSFP+ только в QSFP+, консольный — из USB-A/USB-C в console-порт Cisco. Кабель с другим
@@ -353,7 +364,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</div>
       </table>
       <div className="note"><b>Согласование.</b> Скорость линка = минимум из возможностей двух портов и кабеля (Cat5 в 1G-портах даст 100 Мбит/с; DAC-40G в SFP+ не встанет). Проверить линк: <code>show interfaces status</code> на коммутаторе, <code>ethtool eth0</code> и <code>lspci</code> на Linux, <code>show cdp neighbors</code> — кто подключён к соседним портам.</div>
 
-      <h2 id="power"><span className="no">20</span>Питание стойки: PDU</h2>
+      <h2 id="power"><span className="no">19</span>Питание стойки: PDU</h2>
       <p>
         У сетевых устройств есть вход БП IEC C14 (<code>PS1</code>), у PDU — 8 розеток C13 и вход C14. Соедините шнуром
         питания розетку PDU с входом БП устройства — и розетка начнёт управлять питанием: выключение PDU обесточивает все
@@ -362,7 +373,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</div>
         Состояние розеток: <code>show outlets</code> в терминале PDU.
       </p>
 
-      <h2 id="os"><span className="no">21</span>Операционные системы устройств</h2>
+      <h2 id="os"><span className="no">20</span>Операционные системы устройств</h2>
       <p>
         Новые ПК, ноутбуки, телефоны и серверы появляются «голой железякой»: терминал показывает экран UEFI без
         загрузочного устройства. Установите ОС: двойной клик по устройству → вкладка «Система» → выберите дистрибутив
@@ -380,7 +391,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</div>
         «перезагрузка» = загрузка из startup-config.
       </p>
 
-      <h2 id="pve"><span className="no">22</span>Proxmox VE: гипервизор, ВМ и контейнеры</h2>
+      <h2 id="pve"><span className="no">21</span>Proxmox VE: гипервизор, ВМ и контейнеры</h2>
       <p>
         Установите на сервер Proxmox VE (или возьмите готовый узел из палитры «Сервер с Proxmox VE»). Узел получает
         физические порты eno1/eno2 (1G RJ45) и eno3 (10G SFP+), VLAN-aware бридж <code>vmbr0</code> и mgmt-адрес
@@ -412,7 +423,7 @@ systemctl list-units          # pveproxy (Web UI 8006), pvedaemon…`}</div>
         Лаборатория «Офис на Proxmox» показывает всё это в сборке: PVE-1, ВМ с nginx, контейнер, офисный ПК.
       </p>
 
-      <h2 id="ui40"><span className="no">23</span>Панель управления и контекстное меню</h2>
+      <h2 id="ui40"><span className="no">22</span>Панель управления и контекстное меню</h2>
       <ul>
         <li><b>Двойной клик по устройству</b> — плавающая панель управления: перетаскивается за шапку и растягивается за угол под ваши нужды. Вкладки: Обзор (аппаратура, действия), Порты (разъёмы, кабели, пиры), Таблицы (ARP/MAC/маршруты/VLAN), Службы (кнопки systemctl), Система (ОС и питание), Proxmox.</li>
         <li><b>Правый клик по устройству</b> — меню: терминал, панель, «кабель отсюда», установка ОС, управление гостями Proxmox, питание, переименование, удаление.</li>
@@ -421,7 +432,7 @@ systemctl list-units          # pveproxy (Web UI 8006), pvedaemon…`}</div>
         <li><b>Пространство</b> — панель устройств сворачивается в рельсу (кнопка «Устройства» в шапке), правая панель скрывается, высота терминалов тянется мышью и сворачивается двойным кликом по разделителю.</li>
       </ul>
 
-      <h2 id="how"><span className="no">24</span>Как это работает (DES)</h2>
+      <h2 id="how"><span className="no">23</span>Как это работает (DES)</h2>
       <p>
         Ядро — дискретно-событийная симуляция: события («пакет прибыл на порт», «истёк таймер STP», «истекла аренда DHCP»)
         лежат в min-heap по виртуальному времени; между событиями время «прыгает». Каждое устройство — конечный автомат

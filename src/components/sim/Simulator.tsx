@@ -6,9 +6,10 @@ import Toolbar from "./Toolbar";
 import Sidebar from "./Sidebar";
 import TopologyCanvas from "./TopologyCanvas";
 import RightPanel from "./RightPanel";
-import TerminalDock from "./TerminalPanel";
+import TerminalWindows from "./TerminalPanel";
 import ContextMenu from "./ContextMenu";
 import DeviceWindow from "./DeviceWindow";
+import WebWindow from "./WebWindow";
 import { IconCommand, IconTerminal, IconCable, IconBolt } from "./icons";
 
 interface PaletteItem {
@@ -40,6 +41,7 @@ function CommandPalette() {
       });
     }
     out.push(
+      {id: "webui", label: "Открыть веб-интерфейс устройства", group: "устройства", run: () => { const st = useSim.getState(); const sel = st.selectedNodeId; if (sel) st.openWebUi(sel); }},
       { id: "add-pc", label: "Добавить ПК (без ОС)", group: "сеть", run: () => useSim.getState().addNode("pc") },
       { id: "add-laptop", label: "Добавить ноутбук (без ОС)", group: "сеть", run: () => useSim.getState().addNode("laptop") },
       { id: "add-phone", label: "Добавить телефон (без ОС)", group: "сеть", run: () => useSim.getState().addNode("phone") },
@@ -49,6 +51,9 @@ function CommandPalette() {
       { id: "add-sw3", label: "Добавить коммутатор L3 (SVI, ip routing)", group: "сеть", run: () => useSim.getState().addNode("switch-l3") },
       { id: "add-r", label: "Добавить роутер", group: "сеть", run: () => useSim.getState().addNode("router") },
       { id: "add-fw", label: "Добавить файрвол (WAN/LAN/DMZ)", group: "сеть", run: () => useSim.getState().addNode("firewall") },
+      { id: "add-prn", label: "Добавить сетевой принтер", group: "сеть", run: () => useSim.getState().addNode("printer") },
+      { id: "add-ap", label: "Добавить точку доступа Wi-Fi", group: "сеть", run: () => useSim.getState().addNode("ap") },
+      { id: "add-cloud", label: "Добавить облако провайдера (ISP)", group: "сеть", run: () => useSim.getState().addNode("cloud") },
       { id: "add-pdu", label: "Добавить PDU стойки (розетки питания)", group: "сеть", run: () => useSim.getState().addNode("pdu") },
       { id: "cable", label: "Проложить кабель", group: "сеть", icon: <IconCable />, run: () => useSim.getState().startLink() },
       { id: "fault", label: "Сломать сеть (случайная неисправность)", group: "диагностика", icon: <IconBolt />, run: () => useSim.getState().injectFaults(1) },
@@ -208,10 +213,11 @@ export default function Simulator() {
         </div>
         {!rightCollapsed && <RightPanel />}
       </div>
-      <TerminalDock />
+      <TerminalWindows />
       <CommandPalette />
       <ContextMenu />
       {deviceWindows.map((w) => <DeviceWindow key={w.nodeId} nodeId={w.nodeId} />)}
+      <WebWindow />
       <div className="toast-stack">
         {toasts.map((t) => (
           <div key={t.id} className={`toast toast-${t.kind}`}>{t.text}</div>

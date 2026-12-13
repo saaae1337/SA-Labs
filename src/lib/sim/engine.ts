@@ -14,6 +14,9 @@ import { SwitchL3 } from "./devices/switch3";
 import { Firewall } from "./devices/firewall";
 import { Proxmox } from "./devices/proxmox";
 import { Pdu } from "./devices/pdu";
+import { Printer } from "./devices/printer";
+import { AccessPoint } from "./devices/ap";
+import { Cloud } from "./devices/cloud";
 import { cableById, checkCableConnect, lengthFromCanvas, specOf, ethPortsOf } from "./hardware";
 
 interface SimLink extends LabLink {
@@ -90,6 +93,15 @@ export class Engine {
         for (const g of (dev.cfg.guests || []) as GuestCfg[]) this.materializeGuest(id, g);
       }
     }
+    // Wi-Fi ассоциации точек доступа — восстановление скрытых air-линков
+    for (const [id, dev] of [...this.nodes.entries()]) {
+      if (dev instanceof AccessPoint) {
+        for (const c of [...dev.wlan.clients]) {
+          if (!this.nodes.has(c.clientId)) { dev.releaseVi(c.clientId); continue; }
+          this.wifiMaterializeLink(id, c.clientId, c.vi);
+        }
+      }
+    }
     // MAC, ОС и operUp
     for (const dev of this.nodes.values()) {
       for (const p of dev.portList()) {
@@ -119,6 +131,9 @@ export class Engine {
       type === "switch-l3" ? new SwitchL3(id, type as any, label, cfg) :
       type === "switch-l2" ? new SwitchL2(id, type as any, label, cfg) :
       type === "pdu" ? new Pdu(id, type as any, label, cfg) :
+      type === "printer" ? new Printer(id, type as any, label, cfg) :
+      type === "ap" ? new AccessPoint(id, type as any, label, cfg) :
+      type === "cloud" ? new Cloud(id, type as any, label, cfg) :
       new Host(id, type as any, label, cfg);
     dev.ctx = this.ctxFor(dev);
     dev.applyLabConfig(dev.cfg);
@@ -191,6 +206,9 @@ export class Engine {
       guestState: (parentId, vmid, state) => this.setGuestState(parentId, vmid, state),
       guestSnapshot: (parentId, vmid, name) => this.guestSnapshot(parentId, vmid, name),
       guestRollback: (parentId, vmid, name) => this.guestRollback(parentId, vmid, name),
+      wifiNetworks: (fromId) => this.wifiNetworks(fromId),
+      wifiConnect: (fromId, apId) => this.wifiAssociate(fromId, apId),
+      wifiDisconnect: (fromId) => this.wifiDisassociate(fromId),
     };
   }
 
@@ -393,7 +411,7 @@ export class Engine {
   private stpHelloAt = 0;
 
   private isSwitchDev(d: SimDevice | undefined): boolean {
-    return d?.type === "switch-l2" || d?.type === "switch-l3" || d?.type === "proxmox";
+    return d?.type === "switch-l2" || d?.type === "switch-l3" || d?.type === "proxmox" || d?.type === "ap";
   }
 
   private stpHelloTick(): void {
@@ -418,7 +436,7 @@ export class Engine {
   }
 
   recomputeStp(initial = false): void {
-    const switches = [...this.nodes.values()].filter((d) => d.type === "switch-l2" || d.type === "switch-l3" || d.type === "proxmox") as SwitchL2[];
+    const switches = [...this.nodes.values()].filter((d) => d.type === "switch-l2" || d.type === "switch-l3" || d.type === "proxmox" || d.type === "ap") as SwitchL2[];
     if (!switches.length) return;
 
     // рёбра: switch-switch линки с operUp с обеих сторон
@@ -556,6 +574,7 @@ export class Engine {
       cfg.hostname = label.replace(/\s+/g, "-");
     }
     const dev = this.createDevice(id, type, label, cfg);
+    for (const p of dev.portList()) if (!p.mac) p.mac = this.genMac();
     (dev as any)._position = position;
     this.nodes.set(id, dev);
     this.recomputeStp();
@@ -643,6 +662,12 @@ export class Engine {
   removeNode(id: string): boolean {
     const dev = this.nodes.get(id);
     if (!dev) return false;
+    // Wi-Fi: удаляемый клиент отвязывается от точки доступа
+    if (this.wifiLinkIdOf(id)) this.wifiDisassociate(id);
+    // Wi-Fi: удаляемая точка доступа отвязывает своих клиентов
+    if (dev instanceof AccessPoint) {
+      for (const c of [...dev.wlan.clients]) this.wifiDisassociate(c.clientId);
+    }
     // гости Proxmox удаляются вместе с гипервизором
     if (dev.type === "proxmox") {
       for (const g of [...((dev.cfg.guests || []) as GuestCfg[])]) this.removeGuest(id, g.vmid);
@@ -773,6 +798,7 @@ export class Engine {
     gdev.ctx = this.ctxFor(gdev);
     gdev.guestOf = { parentId, vmid: g.vmid, kind: g.kind };
     gdev.applyLabConfig(gdev.cfg);
+    for (const p of gdev.portList()) if (!p.mac) p.mac = this.genMac();
     this.nodes.set(gid, gdev);
     // tap-порт у родителя + скрытый линк
     (parent as Proxmox).ensureTap?.(g);
@@ -908,6 +934,125 @@ export class Engine {
     }
   }
 
+  /* ---------------- Wi-Fi: ассоциация клиентов с точками доступа ---------------- */
+
+  /** список сетей, видимых клиенту (все AP топологии) */
+  wifiNetworks(_fromId: string): { apId: string; ssid: string; secure: boolean; strength: number }[] {
+    const out: { apId: string; ssid: string; secure: boolean; strength: number }[] = [];
+    for (const dev of this.nodes.values()) {
+      if (!(dev instanceof AccessPoint)) continue;
+      if (!dev.powered) continue;
+      out.push({ apId: dev.id, ssid: dev.wlan.ssid, secure: !!dev.wlan.wpa2, strength: 62 - out.length * 6 });
+    }
+    return out;
+  }
+
+  /** подключение клиента к точке доступа (nmcli / контекстное меню) */
+  wifiAssociate(clientId: string, apId: string, password?: string): { ok: boolean; reason?: string } {
+    const client = this.nodes.get(clientId);
+    const ap = this.nodes.get(apId);
+    if (!client || !ap || !(ap instanceof AccessPoint)) return { ok: false, reason: "точка доступа не найдена" };
+    if (!(client instanceof Host)) return { ok: false, reason: "Wi-Fi доступен только ПК, ноутбукам и телефонам" };
+    if (client.type === "server") return { ok: false, reason: "сервер без Wi-Fi-адаптера" };
+    if (!client.powered) return { ok: false, reason: "клиент выключен" };
+    if (!ap.powered) return { ok: false, reason: "точка доступа выключена" };
+    if (this.wifiApOf(clientId)) return { ok: false, reason: "клиент уже подключён к Wi-Fi — сначала отключитесь" };
+    if (ap.wlan.wpa2 && password === undefined) return { ok: false, reason: `сеть «${ap.wlan.ssid}» защищена WPA2 — укажите пароль` };
+    if (ap.wlan.wpa2 && password !== ap.wlan.wpa2) return { ok: false, reason: "неверный пароль WPA2" };
+    const vi = ap.takeVi(clientId);
+    if (!vi) return { ok: false, reason: "достигнут лимит клиентов точки доступа (6)" };
+    this.wifiMaterializeLink(apId, clientId, vi);
+    if (client instanceof Host) client.wifiApIdRef = apId;
+    // wlan0 становится основным интерфейсом (Wi-Fi приоритетнее проводного) + DHCP
+    const icfgs = client.cfg.interfaces;
+    if (!icfgs.some((i) => i.name === "wlan0")) icfgs.unshift({ name: "wlan0", up: true, dhcp: true });
+    const wlan = client.port("wlan0");
+    if (wlan) {
+      wlan.adminUp = true;
+      client.recalcOper();
+      this.log("success", `${client.cfg.hostname}: Wi-Fi связан с «${ap.wlan.ssid}» (${ap.cfg.hostname})`, clientId);
+      this.schedule(300, clientId, () => {
+        const c = this.nodes.get(clientId) as Host | undefined;
+        if (c instanceof Host && !c.dhcpClient.bound) c.dhcpClient.start("wlan0");
+      }, `wifi-dhcp:${clientId}`);
+    }
+    this.recomputeStp();
+    this.topoDirty = true;
+    return { ok: true };
+  }
+
+  /** отключение клиента от Wi-Fi */
+  wifiDisassociate(clientId: string): { ok: boolean; reason?: string } {
+    const client = this.nodes.get(clientId);
+    if (!client) return { ok: false, reason: "клиент не найден" };
+    const linkId = this.wifiLinkIdOf(clientId);
+    if (!linkId) return { ok: false, reason: "клиент не подключён к Wi-Fi" };
+    const link = this.links.get(linkId);
+    const apId = link ? (link.a.node === clientId ? link.b.node : link.a.node) : undefined;
+    this.removeLink(linkId);
+    if (apId) {
+      const ap = this.nodes.get(apId);
+      if (ap instanceof AccessPoint) ap.releaseVi(clientId);
+    }
+    if (client instanceof Host) {
+      client.wifiApIdRef = null;
+      client.cfg.interfaces = client.cfg.interfaces.filter((i) => i.name !== "wlan0");
+      client.dhcpClient.stop(true);
+      client.hasDhcpLease = false;
+      const wlan = client.port("wlan0");
+      if (wlan) { (wlan as any).ip = undefined; (wlan as any).prefix = undefined; (wlan as any).gateway = undefined; }
+      client.ports.delete("wlan0");
+      client.recalcOper();
+    }
+    this.log("info", `${client.cfg.hostname}: Wi-Fi отключён`, clientId);
+    this.recomputeStp();
+    this.topoDirty = true;
+    return { ok: true };
+  }
+
+  /** id точки доступа, к которой подключён клиент (или null) */
+  wifiApOf(clientId: string): string | null {
+    const linkId = this.wifiLinkIdOf(clientId);
+    if (!linkId) return null;
+    const l = this.links.get(linkId);
+    if (!l) return null;
+    return l.a.node === clientId ? l.b.node : l.a.node;
+  }
+
+  private wifiLinkIdOf(clientId: string): string | null {
+    for (const l of this.links.values()) {
+      if (!l.air) continue;
+      if (l.a.node === clientId || l.b.node === clientId) return l.id;
+    }
+    return null;
+  }
+
+  /** создание скрытого air-линка AP↔клиент (Vi-порт уже создан у AP) */
+  private wifiMaterializeLink(apId: string, clientId: string, vi: string): void {
+    const ap = this.nodes.get(apId);
+    const client = this.nodes.get(clientId);
+    if (!ap || !client) return;
+    const linkId = `wifi-${apId}-${clientId}`;
+    // wlan0 у клиента
+    if (client instanceof Host && !client.ports.has("wlan0")) {
+      const mk = mkPort({ name: "wlan0", connector: "virtual", maxMbps: 300, kind: "eth" });
+      client.ports.set("wlan0", mk);
+    }
+    const apPort = ap.port(vi);
+    const clPort = client.port("wlan0");
+    if (!apPort || !clPort) return;
+    apPort.linkId = linkId; apPort.peer = { node: clientId, port: "wlan0" };
+    clPort.linkId = linkId; clPort.peer = { node: apId, port: vi };
+    if (client instanceof Host) client.wifiApIdRef = apId;
+    this.links.set(linkId, {
+      id: linkId, from: `${apId}:${vi}`, to: `${clientId}:wlan0`,
+      a: { node: apId, port: vi }, b: { node: clientId, port: "wlan0" },
+      up: true, length: 0, cable: "wifi-air", speedMbps: 300, hidden: false, air: true,
+    });
+    ap.recalcOper();
+    if (client instanceof Host) client.recalcOper();
+  }
+
   /* ---------------- представления для UI ---------------- */
 
   topoView(): { nodes: TopoNodeView[]; links: TopoLinkView[] } {
@@ -936,11 +1081,16 @@ export class Engine {
         guests: dev.type === "proxmox"
           ? ((dev.cfg.guests || []) as GuestCfg[]).map((g) => ({ vmid: g.vmid, kind: g.kind, name: g.name, state: g.state, osKind: g.osKind }))
           : undefined,
+        ssid: dev instanceof AccessPoint ? dev.wlan.ssid : undefined,
+        wlanClients: dev instanceof AccessPoint ? dev.wlan.clients.length : undefined,
+        wifiAp: dev instanceof Host && this.wifiApOf(id)
+          ? this.nodes.get(this.wifiApOf(id)!)?.cfg.hostname
+          : undefined,
       });
     }
     const links: TopoLinkView[] = [];
     for (const l of this.links.values()) {
-      if (l.hidden) continue;
+      if (l.hidden && !l.air) continue;
       const da = this.nodes.get(l.a.node)!, db = this.nodes.get(l.b.node)!;
       const pa = da.port(l.a.port)!, pb = db.port(l.b.port)!;
       // питание/консоль: линк жив, пока оба устройства под напряжением (operUp есть только у eth)
@@ -954,6 +1104,7 @@ export class Engine {
         type: l.type || "copper", length: l.length ?? 5,
         cable: l.cable, speedMbps: l.speedMbps,
         hidden: l.hidden,
+        air: l.air,
       });
     }
     return { nodes, links };
@@ -967,13 +1118,13 @@ export class Engine {
     return undefined;
   }
 
-  /** L3-путь от узла к IP: hops по таблицам маршрутизации (детерминированный обход) */
+  /** L3-путь от узла к IP: hops по таблицам маршрутизации + аннотации обработки на каждом узле */
   findPath(fromId: string, dstIp: string): {
-    hops: { node: string; hostname: string; type: string; iface?: string; via?: string }[];
+    hops: { node: string; hostname: string; type: string; iface?: string; via?: string; detail?: string[] }[];
     complete: boolean;
     reason?: string;
   } {
-    const hops: { node: string; hostname: string; type: string; iface?: string; via?: string }[] = [];
+    const hops: { node: string; hostname: string; type: string; iface?: string; via?: string; detail?: string[] }[] = [];
     const target = this.nodeByIp(dstIp);
     if (!target) return { hops, complete: false, reason: `Устройство с адресом ${dstIp} не найдено` };
     const visited = new Set<string>([fromId]);
@@ -981,8 +1132,12 @@ export class Engine {
     for (let step = 0; step < 14; step++) {
       const dev = this.nodes.get(cur);
       if (!dev) return { hops, complete: false, reason: "Устройство не найдено" };
-      hops.push({ node: dev.id, hostname: dev.hostname, type: dev.type });
-      if (cur === target.id) return { hops, complete: true };
+      const detail: string[] = [];
+      hops.push({ node: dev.id, hostname: dev.hostname, type: dev.type, detail });
+      if (cur === target.id) {
+        detail.push("кадр доставлен: обработка на приёмнике");
+        return { hops, complete: true };
+      }
 
       let next: string | undefined;
       let iface: string | undefined;
@@ -994,15 +1149,35 @@ export class Engine {
         const ip = p ? (p as any).ip : undefined;
         const pref = p ? (p as any).prefix : undefined;
         if (!ip || !pref) return { hops, complete: false, reason: `${dev.hostname}: нет IP-адреса` };
-        const hop = inSubnet(dstIp, ip, pref) ? dstIp : gw;
+        detail.push(`IP ${ip}/${pref} на ${p?.name}`);
+        if (dev.dhcpClient.bound) detail.push("адрес получен по DHCP (аренда активна)");
+        const inSub = inSubnet(dstIp, ip, pref);
+        const hop = inSub ? dstIp : gw;
         if (!hop) return { hops, complete: false, reason: `${dev.hostname}: нет маршрута (нет шлюза)` };
+        detail.push(inSub ? "цель в локальной подсети → ARP напрямую"
+          : `за пределами подсети → через шлюз ${gw}`);
         const target2 = this.nodeByIp(hop);
         if (!target2) return { hops, complete: false, reason: `шлюз ${hop} недостижим` };
         next = target2.id; via = hop;
+        detail.push(`ARP ${hop}: ${dev.arpLookup(hop) ? "есть в кэше" : "будет запрос who-has"}`);
       } else if (dev instanceof Router || (dev instanceof SwitchL3 && dev.cfg.ipRouting)) {
         const r = (dev as Router).lookup(dstIp);
         if (!r) return { hops, complete: false, reason: `${dev.hostname}: нет маршрута к ${dstIp}` };
         iface = r.iface;
+        const adLabel = r.type === "C" ? "connected" : r.type === "L" ? "local" : r.type === "S" ? "static" : `OSPF (AD ${r.ad ?? 110})`;
+        detail.push(`маршрут: ${r.type} ${r.net}/${r.prefix} via ${r.nextHop || "—"} (${adLabel})`);
+        if (r.iface) {
+          const outPort = dev.port(r.iface);
+          if (outPort) {
+            const aclOut = (dev as Router).aclForIface(outPort, "out");
+            if (aclOut) detail.push(`ACL ${aclOut.num} (out) применяется к ${r.iface}`);
+            const nat = (dev.cfg as any).natOverload as { acl: number; outsideIf: string } | undefined;
+            if (nat && nat.outsideIf === r.iface) detail.push(`NAT overload: src-адрес транслируется в адрес ${r.iface}`);
+            for (const st of (dev.cfg as any).natStatic || []) detail.push(`NAT static: ${st.local} ↔ ${st.global}`);
+          }
+        } else {
+          detail.push("интерфейс вывода определяется по next-hop (рекурсивный маршрут)");
+        }
         if (r.type === "C" || r.type === "L") {
           // цель в этой сети: ищем порт-пир
           const p = dev.port(r.iface!);
@@ -1016,6 +1191,7 @@ export class Engine {
           if (!targetDev) return { hops, complete: false, reason: `${dev.hostname}: next-hop ${r.nextHop} недостижим` };
           next = targetDev.id; via = r.nextHop;
         }
+        if (dev instanceof Firewall) detail.push("зоны WAN/LAN/DMZ: трафик проверен политиками зон");
       } else if (dev instanceof SwitchL2) {
         // L2-коммутатор: следуем по своим портам в сторону цели (первый переход по линку)
         const peers = dev.portList().filter((p) => p.peer && p.operUp && p.stpState === "forwarding");
@@ -1036,6 +1212,8 @@ export class Engine {
           }
         }
         if (!next) return { hops, complete: false, reason: `${dev.hostname}: L2-сегмент без пути к цели` };
+        detail.push(`VLAN ${iface ? (dev.port(iface)?.vlan || 1) : 1}, STP: forwarding`);
+        detail.push("MAC-таблица: если адрес неизвестен — flooding на все порты VLAN");
       }
 
       if (!next) return { hops, complete: false, reason: "Путь не найден" };
@@ -1644,6 +1822,42 @@ export function defaultCfg(type: string, hostname: string): any {
     return {
       hostname: host,
       interfaces: [],
+    };
+  }
+  if (type === "printer") {
+    return {
+      hostname: host,
+      interfaces: [{ name: "eth0", up: true }],
+    };
+  }
+  if (type === "ap") {
+    return {
+      hostname: host,
+      vlans: [{ id: 1, name: "default" }],
+      interfaces: [],
+      wlan: { ssid: "SA-Labs-WiFi", wpa2: "salabs2024", channel: 6, clients: [] },
+    };
+  }
+  if (type === "cloud") {
+    return {
+      hostname: host,
+      interfaces: [
+        { name: "Gi0/0", up: true, ip: "100.64.0.1", prefix: 10 },
+        { name: "Gi0/1", up: false },
+        { name: "Gi0/2", up: false },
+        { name: "Gi0/3", up: false },
+      ],
+      routes: [],
+      dhcpPools: [{
+        id: "subscriber",
+        network: "100.64.0.0",
+        mask: "255.192.0.0",
+        defaultRouter: "100.64.0.1",
+        dnsServer: "8.8.8.8",
+        start: "100.64.10.10",
+        end: "100.64.10.200",
+        leaseMin: 60,
+      }],
     };
   }
   // хосты: порты из спецификации аппаратуры

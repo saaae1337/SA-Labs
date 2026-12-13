@@ -230,7 +230,7 @@ const CMD: CmdDef[] = [
   /* ---- user exec ---- */
   { words: "enable", modes: ["user"], help: "Войти в привилегированный режим", exec: (d) => { d.cli.mode = "priv"; return []; } },
   { words: "ping <dst>", modes: ["user", "priv"], help: "Отправить ICMP-запросы", exec: execPing },
-  { words: "traceroute <dst>", modes: ["user", "priv"], kinds: ["router"], help: "Трассировка пути по TTL", exec: execTraceroute },
+  { words: "traceroute <dst>", modes: ["user", "priv"], kinds: ["router", "cloud"], help: "Трассировка пути по TTL", exec: execTraceroute },
   { words: "exit", modes: ["user"], help: "Завершить сессию", exec: () => ["exit"] },
 
   /* ---- privileged exec ---- */
@@ -257,42 +257,42 @@ const CMD: CmdDef[] = [
     } },
   { words: "show running-config", modes: ["priv"], help: "Текущая конфигурация", exec: execShowRun },
   { words: "show startup-config", modes: ["priv"], help: "Сохранённая конфигурация", exec: execShowStartup },
-  { words: "show ip route", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "Таблица маршрутизации", exec: execShowRoute },
+  { words: "show ip route", modes: ["priv", "user"], kinds: ["router", "switch-l3", "cloud"], help: "Таблица маршрутизации", exec: execShowRoute },
   { words: "show ip interface brief", modes: ["priv", "user"], help: "Краткое состояние интерфейсов", exec: execShowIpIntBrief },
   { words: "show interfaces [<sif>]", modes: ["priv", "user"], help: "Подробное состояние интерфейсов", exec: execShowInterfaces },
-  { words: "show interfaces status", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3"], help: "Таблица портов: порт, разъём, согласование, VLAN, статус", exec: execShowIfStatus },
+  { words: "show interfaces status", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Таблица портов: порт, разъём, согласование, VLAN, статус", exec: execShowIfStatus },
   { words: "show cdp neighbors [detail]", modes: ["priv", "user"], help: "Соседи по CDP (по физическим кабелям)", exec: execShowCdp },
   { words: "show cdp neighbors", modes: ["priv", "user"], help: "Соседи по CDP", exec: execShowCdp },
-  { words: "show arp", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "ARP-таблица", exec: execShowArp },
-  { words: "show mac address-table", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3"], help: "Таблица MAC-адресов", exec: execShowMac },
-  { words: "show vlan brief", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3"], help: "Список VLAN", exec: execShowVlan },
-  { words: "show spanning-tree", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3"], help: "Состояние STP", exec: execShowStp },
-  { words: "show access-lists", modes: ["priv", "user"], kinds: ["router"], help: "Списки ACL", exec: execShowAcls },
-  { words: "show ip ospf", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "Состояние OSPF-процесса", exec: execShowOspf },
-  { words: "show ip ospf neighbor", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "Соседи OSPF и их состояния", exec: execShowOspfNeighbor },
-  { words: "show ip ospf interface [<word>]", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "OSPF на интерфейсах (brief)", exec: execShowOspfIfaces },
-  { words: "show ip ospf database", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "LSDB: база данных Router-LSA", exec: execShowOspfDb },
-  { words: "show ip protocols", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "Активные протоколы маршрутизации", exec: execShowIpProtocols },
-  { words: "show ip nat translations", modes: ["priv", "user"], kinds: ["router"], help: "Таблица трансляций NAT", exec: execShowNat },
-  { words: "show ip nat statistics", modes: ["priv", "user"], kinds: ["router"], help: "Статистика NAT", exec: execShowNatStat },
-  { words: "show ip dhcp binding", modes: ["priv", "user"], kinds: ["router"], help: "Аренды DHCP-сервера", exec: execShowDhcpBinding },
-  { words: "show ip dhcp pool", modes: ["priv", "user"], kinds: ["router"], help: "Пулы DHCP-сервера", exec: execShowDhcpPool },
+  { words: "show arp", modes: ["priv", "user"], kinds: ["router", "switch-l3", "cloud"], help: "ARP-таблица", exec: execShowArp },
+  { words: "show mac address-table", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Таблица MAC-адресов", exec: execShowMac },
+  { words: "show vlan brief", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Список VLAN", exec: execShowVlan },
+  { words: "show spanning-tree", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Состояние STP", exec: execShowStp },
+  { words: "show access-lists", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Списки ACL", exec: execShowAcls },
+  { words: "show ip ospf", modes: ["priv", "user"], kinds: ["router", "switch-l3", "cloud"], help: "Состояние OSPF-процесса", exec: execShowOspf },
+  { words: "show ip ospf neighbor", modes: ["priv", "user"], kinds: ["router", "switch-l3", "cloud"], help: "Соседи OSPF и их состояния", exec: execShowOspfNeighbor },
+  { words: "show ip ospf interface [<word>]", modes: ["priv", "user"], kinds: ["router", "switch-l3", "cloud"], help: "OSPF на интерфейсах (brief)", exec: execShowOspfIfaces },
+  { words: "show ip ospf database", modes: ["priv", "user"], kinds: ["router", "switch-l3", "cloud"], help: "LSDB: база данных Router-LSA", exec: execShowOspfDb },
+  { words: "show ip protocols", modes: ["priv", "user"], kinds: ["router", "switch-l3", "cloud"], help: "Активные протоколы маршрутизации", exec: execShowIpProtocols },
+  { words: "show ip nat translations", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Таблица трансляций NAT", exec: execShowNat },
+  { words: "show ip nat statistics", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Статистика NAT", exec: execShowNatStat },
+  { words: "show ip dhcp binding", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Аренды DHCP-сервера", exec: execShowDhcpBinding },
+  { words: "show ip dhcp pool", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Пулы DHCP-сервера", exec: execShowDhcpPool },
   { words: "show version", modes: ["priv", "user"], help: "Версия IOS", exec: execShowVersion },
   { words: "show clock", modes: ["priv", "user"], help: "Виртуальное время симуляции", exec: (d) => [fmtClockOf(d)] },
-  { words: "clear mac address-table", modes: ["priv"], kinds: ["switch-l2", "switch-l3"], help: "Очистить MAC-таблицу", exec: (d) => { d.macTable?.clear(); return []; } },
-  { words: "clear arp", modes: ["priv"], kinds: ["router", "switch-l3"], help: "Очистить ARP-таблицу", exec: (d) => { d.arp.clear(); return []; } },
-  { words: "clear ip nat translation *", modes: ["priv"], kinds: ["router"], help: "Очистить таблицу NAT", exec: (d) => { d.natTable?.clear(); return ["Таблица трансляций NAT очищена"]; } },
-  { words: "clear ip dhcp binding *", modes: ["priv"], kinds: ["router"], help: "Очистить аренды DHCP", exec: (d) => { d.dhcpLeases?.clear(); return ["Аренды DHCP удалены"]; } },
+  { words: "clear mac address-table", modes: ["priv"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Очистить MAC-таблицу", exec: (d) => { d.macTable?.clear(); return []; } },
+  { words: "clear arp", modes: ["priv"], kinds: ["router", "switch-l3", "cloud"], help: "Очистить ARP-таблицу", exec: (d) => { d.arp.clear(); return []; } },
+  { words: "clear ip nat translation *", modes: ["priv"], kinds: ["router", "cloud"], help: "Очистить таблицу NAT", exec: (d) => { d.natTable?.clear(); return ["Таблица трансляций NAT очищена"]; } },
+  { words: "clear ip dhcp binding *", modes: ["priv"], kinds: ["router", "cloud"], help: "Очистить аренды DHCP", exec: (d) => { d.dhcpLeases?.clear(); return ["Аренды DHCP удалены"]; } },
 
   /* ---- global config ---- */
   { words: "hostname <word>", modes: ["conf"], help: "Имя устройства", exec: (d, a) => { d.cfg.hostname = a.word; return []; } },
-  { words: "interface <if>", modes: ["conf", "if"], kinds: ["router"], help: "Настройка интерфейса", exec: (d, a) => {
+  { words: "interface <if>", modes: ["conf", "if"], kinds: ["router", "cloud"], help: "Настройка интерфейса", exec: (d, a) => {
       const canon = normalizeIfName(a["if"]);
       if (!canon || !d.ports.has(canon)) return [`% Invalid interface type or number`];
       d.cli.ifSel = canon; d.cli.mode = "if";
       return [];
     } },
-  { words: "interface <sif>", modes: ["conf", "if"], kinds: ["switch-l2"], help: "Настройка порта", exec: (d, a) => {
+  { words: "interface <sif>", modes: ["conf", "if"], kinds: ["switch-l2", "ap"], help: "Настройка порта", exec: (d, a) => {
       const canon = normalizeIfName(a.sif);
       if (!canon || !d.ports.has(canon)) return [`% Invalid interface type or number`];
       d.cli.ifSel = canon; d.cli.mode = "if";
@@ -304,10 +304,10 @@ const CMD: CmdDef[] = [
       d.cli.ifSel = canon; d.cli.mode = "if";
       return [];
     } },
-  { words: "ip route <net> <mask> <nexthop> [<dist>]", modes: ["conf"], kinds: ["router"], help: "Статический маршрут", exec: execIpRoute },
-  { words: "no ip route <net> <mask> <nexthop>", modes: ["conf"], kinds: ["router"], help: "Удалить статический маршрут", exec: execNoIpRoute },
-  { words: "router ospf <pid>", modes: ["conf"], kinds: ["router", "switch-l3"], help: "Запустить процесс OSPF (config-router)", exec: execRouterOspf },
-  { words: "no router ospf <pid>", modes: ["conf"], kinds: ["router", "switch-l3"], help: "Удалить процесс OSPF", exec: execNoRouterOspf },
+  { words: "ip route <net> <mask> <nexthop> [<dist>]", modes: ["conf"], kinds: ["router", "cloud"], help: "Статический маршрут", exec: execIpRoute },
+  { words: "no ip route <net> <mask> <nexthop>", modes: ["conf"], kinds: ["router", "cloud"], help: "Удалить статический маршрут", exec: execNoIpRoute },
+  { words: "router ospf <pid>", modes: ["conf"], kinds: ["router", "switch-l3", "cloud"], help: "Запустить процесс OSPF (config-router)", exec: execRouterOspf },
+  { words: "no router ospf <pid>", modes: ["conf"], kinds: ["router", "switch-l3", "cloud"], help: "Удалить процесс OSPF", exec: execNoRouterOspf },
   { words: "ip routing", modes: ["conf"], kinds: ["switch-l3"], help: "Включить маршрутизацию между SVI", exec: (d) => {
       if (d.cfg.ipRouting) return ["% IP routing уже включена"];
       d.cfg.ipRouting = true;
@@ -320,14 +320,14 @@ const CMD: CmdDef[] = [
       (d as any).recomputeConnected?.();
       return [];
     } },
-  { words: "vlan <vlan>", modes: ["conf"], kinds: ["switch-l2", "switch-l3"], help: "Создать VLAN и войти в config-vlan", exec: (d, a) => {
+  { words: "vlan <vlan>", modes: ["conf"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Создать VLAN и войти в config-vlan", exec: (d, a) => {
       const id = +a.vlan;
       d.cfg.vlans = d.cfg.vlans || [];
       if (!d.cfg.vlans.some((v: any) => v.id === id)) d.cfg.vlans.push({ id, name: `VLAN00${id}` });
       d.cli.vlanSel = id; d.cli.mode = "vlan";
       return [];
     } },
-  { words: "no vlan <vlan>", modes: ["conf"], kinds: ["switch-l2", "switch-l3"], help: "Удалить VLAN", exec: (d, a) => {
+  { words: "no vlan <vlan>", modes: ["conf"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Удалить VLAN", exec: (d, a) => {
       const id = +a.vlan;
       if (id === 1) return ["Default VLAN 1 may not be deleted."];
       d.cfg.vlans = (d.cfg.vlans || []).filter((v: any) => v.id !== id);
@@ -352,17 +352,17 @@ const CMD: CmdDef[] = [
     } },
 
   /* ---- global config: NAT ---- */
-  { words: "ip nat inside source static <ip> <ip>", modes: ["conf"], kinds: ["router"], help: "Статическая трансляция NAT", exec: execNatStatic },
-  { words: "ip nat inside source list <num> interface <if> overload", modes: ["conf"], kinds: ["router"], help: "PAT: перегрузка по ACL к интерфейсу", exec: execNatOverload },
-  { words: "no ip nat inside source static <ip> <ip>", modes: ["conf"], kinds: ["router"], help: "Удалить статическую трансляцию", exec: execNoNatStatic },
-  { words: "no ip nat inside source list <num>", modes: ["conf"], kinds: ["router"], help: "Удалить PAT-правило", exec: execNoNatOverload },
+  { words: "ip nat inside source static <ip> <ip>", modes: ["conf"], kinds: ["router", "cloud"], help: "Статическая трансляция NAT", exec: execNatStatic },
+  { words: "ip nat inside source list <num> interface <if> overload", modes: ["conf"], kinds: ["router", "cloud"], help: "PAT: перегрузка по ACL к интерфейсу", exec: execNatOverload },
+  { words: "no ip nat inside source static <ip> <ip>", modes: ["conf"], kinds: ["router", "cloud"], help: "Удалить статическую трансляцию", exec: execNoNatStatic },
+  { words: "no ip nat inside source list <num>", modes: ["conf"], kinds: ["router", "cloud"], help: "Удалить PAT-правило", exec: execNoNatOverload },
 
   /* ---- global config: ACL ---- */
-  { words: "access-list <num> <act> <rest>", modes: ["conf"], kinds: ["router"], help: "Строка ACL (standard/extended)", exec: execAclLine },
-  { words: "no access-list <num>", modes: ["conf"], kinds: ["router"], help: "Удалить весь ACL с номером", exec: execNoAcl },
+  { words: "access-list <num> <act> <rest>", modes: ["conf"], kinds: ["router", "cloud"], help: "Строка ACL (standard/extended)", exec: execAclLine },
+  { words: "no access-list <num>", modes: ["conf"], kinds: ["router", "cloud"], help: "Удалить весь ACL с номером", exec: execNoAcl },
 
   /* ---- global config: DHCP-пулы ---- */
-  { words: "ip dhcp pool <word>", modes: ["conf"], kinds: ["router"], help: "Создать/править пул DHCP", exec: (d, a) => {
+  { words: "ip dhcp pool <word>", modes: ["conf"], kinds: ["router", "cloud"], help: "Создать/править пул DHCP", exec: (d, a) => {
       d.cfg.dhcpPools = d.cfg.dhcpPools || [];
       let pool = d.cfg.dhcpPools.find((x: any) => x.id === a.word);
       if (!pool) { pool = { id: a.word, network: "", mask: "255.255.255.0" }; d.cfg.dhcpPools.push(pool); }
@@ -370,37 +370,37 @@ const CMD: CmdDef[] = [
       d.cli.mode = "dhcp";
       return [];
     } },
-  { words: "no ip dhcp pool <word>", modes: ["conf"], kinds: ["router"], help: "Удалить пул DHCP", exec: (d, a) => {
+  { words: "no ip dhcp pool <word>", modes: ["conf"], kinds: ["router", "cloud"], help: "Удалить пул DHCP", exec: (d, a) => {
       d.cfg.dhcpPools = (d.cfg.dhcpPools || []).filter((x: any) => x.id !== a.word);
       return [];
     } },
 
   /* ---- config-dhcp ---- */
-  { words: "network <ip> <mask>", modes: ["dhcp"], kinds: ["router"], help: "Сеть пула DHCP", exec: (d, a) => {      const pool = dhcpPool(d);
+  { words: "network <ip> <mask>", modes: ["dhcp"], kinds: ["router", "cloud"], help: "Сеть пула DHCP", exec: (d, a) => {      const pool = dhcpPool(d);
       if (!pool) return ["% No pool selected"];
       pool.network = a.ip; pool.mask = a.mask;
       return [];
     } },
-  { words: "default-router <ip>", modes: ["dhcp"], kinds: ["router"], help: "Шлюз для клиентов", exec: (d, a) => {
+  { words: "default-router <ip>", modes: ["dhcp"], kinds: ["router", "cloud"], help: "Шлюз для клиентов", exec: (d, a) => {
       const pool = dhcpPool(d);
       if (!pool) return ["% No pool selected"];
       pool.defaultRouter = a.ip;
       return [];
     } },
-  { words: "dns-server <ip>", modes: ["dhcp"], kinds: ["router"], help: "DNS-сервер для клиентов", exec: (d, a) => {
+  { words: "dns-server <ip>", modes: ["dhcp"], kinds: ["router", "cloud"], help: "DNS-сервер для клиентов", exec: (d, a) => {
       const pool = dhcpPool(d);
       if (!pool) return ["% No pool selected"];
       pool.dnsServer = a.ip;
       return [];
     } },
-  { words: "range <ip> <ip>", modes: ["dhcp"], kinds: ["router"], help: "Диапазон выдаваемых адресов", exec: (d, a) => {
+  { words: "range <ip> <ip>", modes: ["dhcp"], kinds: ["router", "cloud"], help: "Диапазон выдаваемых адресов", exec: (d, a) => {
       const pool = dhcpPool(d);
       if (!pool) return ["% No pool selected"];
       const first = Object.values(a)[0], second = Object.values(a)[1];
       pool.start = first; pool.end = second;
       return [];
     } },
-  { words: "lease <dist>", modes: ["dhcp"], kinds: ["router"], help: "Срок аренды, минут", exec: (d, a) => {
+  { words: "lease <dist>", modes: ["dhcp"], kinds: ["router", "cloud"], help: "Срок аренды, минут", exec: (d, a) => {
       const pool = dhcpPool(d);
       if (!pool) return ["% No pool selected"];
       pool.leaseMin = +Object.values(a)[0];
@@ -431,7 +431,7 @@ const CMD: CmdDef[] = [
     } },
 
   /* ---- interface config: роутер ---- */
-  { words: "ip address <ip> <mask>", modes: ["if"], kinds: ["router", "switch-l3"], help: "Назначить IPv4-адрес", exec: (d, a) => {
+  { words: "ip address <ip> <mask>", modes: ["if"], kinds: ["router", "switch-l3", "cloud"], help: "Назначить IPv4-адрес", exec: (d, a) => {
       if (d.type === "switch-l3" && !d.cli.ifSel!.startsWith("Vl")) return ["% IP address не назначается на switchport — используйте interface vlan <n>"];
       const p = d.ports.get(d.cli.ifSel!)!;
       const prefix = prefixOfMask(a.mask);
@@ -442,7 +442,7 @@ const CMD: CmdDef[] = [
       d.recomputeConnected?.();
       return [];
     } },
-  { words: "no ip address", modes: ["if"], kinds: ["router", "switch-l3"], help: "Удалить IPv4-адрес", exec: (d) => {
+  { words: "no ip address", modes: ["if"], kinds: ["router", "switch-l3", "cloud"], help: "Удалить IPv4-адрес", exec: (d) => {
       const p = d.ports.get(d.cli.ifSel!)!;
       (p as any).ip = undefined;
       (p as any).prefix = undefined;
@@ -450,31 +450,31 @@ const CMD: CmdDef[] = [
       d.recomputeConnected?.();
       return [];
     } },
-  { words: "ip address dhcp", modes: ["if"], kinds: ["router"], help: "Получить адрес по DHCP", exec: (d) => {
+  { words: "ip address dhcp", modes: ["if"], kinds: ["router", "cloud"], help: "Получить адрес по DHCP", exec: (d) => {
       const name = d.cli.ifSel!;
       upsertIfaceCfg(d, name, { ip: undefined, prefix: undefined, dhcp: true });
       if (d.startDhcpClient) d.startDhcpClient(name);
       return [];
     } },
-  { words: "no ip address dhcp", modes: ["if"], kinds: ["router"], help: "Отключить DHCP-клиент", exec: (d) => {
+  { words: "no ip address dhcp", modes: ["if"], kinds: ["router", "cloud"], help: "Отключить DHCP-клиент", exec: (d) => {
       const name = d.cli.ifSel!;
       upsertIfaceCfg(d, name, { dhcp: undefined });
       if (d.stopDhcpClient) d.stopDhcpClient(name);
       return [];
     } },
-  { words: "ip nat inside|outside", modes: ["if"], kinds: ["router"], help: "Роль интерфейса в NAT", exec: (d, a) => {
+  { words: "ip nat inside|outside", modes: ["if"], kinds: ["router", "cloud"], help: "Роль интерфейса в NAT", exec: (d, a) => {
       const role = Object.values(a).find((v) => v === "inside" || v === "outside") as string;
       const ic = ifaceCfg(d, d.cli.ifSel!);
       ic.nat = role === "outside" ? "outside" : "inside";
       return [`% Интерфейс ${fullIfName(d.cli.ifSel!)} помечен как NAT ${ic.nat}`];
     } },
-  { words: "no ip nat inside|outside", modes: ["if"], kinds: ["router"], help: "Убрать роль NAT", exec: (d) => {
+  { words: "no ip nat inside|outside", modes: ["if"], kinds: ["router", "cloud"], help: "Убрать роль NAT", exec: (d) => {
       const ic = ifaceCfg(d, d.cli.ifSel!);
       ic.nat = undefined;
       delete ic.nat;
       return [];
     } },
-  { words: "ip access-group <num> in|out", modes: ["if"], kinds: ["router"], help: "Применить ACL к интерфейсу", exec: (d, a) => {
+  { words: "ip access-group <num> in|out", modes: ["if"], kinds: ["router", "cloud"], help: "Применить ACL к интерфейсу", exec: (d, a) => {
       const num = +a.num;
       const dir = Object.values(a).find((v) => v === "in" || v === "out") as string;
       const ic = ifaceCfg(d, d.cli.ifSel!);
@@ -482,7 +482,7 @@ const CMD: CmdDef[] = [
       d.syncNatAcl?.();
       return [];
     } },
-  { words: "no ip access-group <num> in|out", modes: ["if"], kinds: ["router"], help: "Убрать ACL с интерфейса", exec: (d, a) => {
+  { words: "no ip access-group <num> in|out", modes: ["if"], kinds: ["router", "cloud"], help: "Убрать ACL с интерфейса", exec: (d, a) => {
       const dir = Object.values(a).find((v) => v === "in" || v === "out") as string;
       const ic = ifaceCfg(d, d.cli.ifSel!);
       if (dir === "in") { ic.aclIn = undefined; delete ic.aclIn; } else { ic.aclOut = undefined; delete ic.aclOut; }
@@ -491,7 +491,7 @@ const CMD: CmdDef[] = [
     } },
 
   /* ---- interface config: коммутатор ---- */
-  { words: "switchport mode access|trunk", modes: ["if"], kinds: ["switch-l2", "switch-l3"], help: "Режим порта", exec: (d, a) => {
+  { words: "switchport mode access|trunk", modes: ["if"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Режим порта", exec: (d, a) => {
       const p = d.ports.get(d.cli.ifSel!)!;
       const mode = Object.values(a).find((v) => v === "access" || v === "trunk") as string;
       p.mode = mode === "trunk" ? "trunk" : "access";
@@ -500,7 +500,7 @@ const CMD: CmdDef[] = [
       upsertIfaceCfg(d, p.name, { mode, vlan: mode === "access" ? p.vlan : undefined, allowedVlans: mode === "trunk" ? [] : undefined });
       return [];
     } },
-  { words: "switchport access vlan <vlan>", modes: ["if"], kinds: ["switch-l2", "switch-l3"], help: "Access VLAN порта", exec: (d, a) => {
+  { words: "switchport access vlan <vlan>", modes: ["if"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Access VLAN порта", exec: (d, a) => {
       const p = d.ports.get(d.cli.ifSel!)!;
       const id = +a.vlan;
       if (!(d.cfg.vlans || []).some((v: any) => v.id === id)) {
@@ -511,7 +511,7 @@ const CMD: CmdDef[] = [
       upsertIfaceCfg(d, p.name, { mode: "access", vlan: id });
       return [];
     } },
-  { words: "switchport trunk allowed vlan <list>", modes: ["if"], kinds: ["switch-l2", "switch-l3"], help: "Разрешённые VLAN транка", exec: (d, a) => {
+  { words: "switchport trunk allowed vlan <list>", modes: ["if"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Разрешённые VLAN транка", exec: (d, a) => {
       const p = d.ports.get(d.cli.ifSel!)!;
       p.mode = "trunk";
       if (a.list === "all") { p.trunkAllowed = "all"; upsertIfaceCfg(d, p.name, { mode: "trunk", allowedVlans: [] }); return []; }
@@ -521,13 +521,13 @@ const CMD: CmdDef[] = [
       upsertIfaceCfg(d, p.name, { mode: "trunk", allowedVlans: vlans });
       return [];
     } },
-  { words: "spanning-tree portfast", modes: ["if"], kinds: ["switch-l2", "switch-l3"], help: "Быстрый переход в forwarding (edge)", exec: (d) => {
+  { words: "spanning-tree portfast", modes: ["if"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Быстрый переход в forwarding (edge)", exec: (d) => {
       const p = d.ports.get(d.cli.ifSel!)!;
       p.stpPortfast = true;
       upsertIfaceCfg(d, p.name, { portfast: true });
       return ["%Warning: portfast should only be enabled on ports connected to a single host"];
     } },
-  { words: "no spanning-tree portfast", modes: ["if"], kinds: ["switch-l2", "switch-l3"], help: "Отключить portfast", exec: (d) => {
+  { words: "no spanning-tree portfast", modes: ["if"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Отключить portfast", exec: (d) => {
       const p = d.ports.get(d.cli.ifSel!)!;
       p.stpPortfast = false;
       upsertIfaceCfg(d, p.name, { portfast: false });
@@ -535,7 +535,7 @@ const CMD: CmdDef[] = [
     } },
 
   /* ---- config-vlan ---- */
-  { words: "name <word>", modes: ["vlan"], kinds: ["switch-l2"], help: "Имя VLAN", exec: (d, a) => {
+  { words: "name <word>", modes: ["vlan"], kinds: ["switch-l2", "ap"], help: "Имя VLAN", exec: (d, a) => {
       const v = (d.cfg.vlans || []).find((x: any) => x.id === d.cli.vlanSel);
       if (v) v.name = a.word;
       return [];

@@ -24,6 +24,8 @@ export type UiToWorker =
   | { t: "guestState"; parentId: string; vmid: number; state: "stopped" | "running" }
   | { t: "guestSnapshot"; parentId: string; vmid: number; name: string }
   | { t: "guestRollback"; parentId: string; vmid: number; name: string; reqId: number }
+  | { t: "wifiConnect"; nodeId: string; apId: string; password?: string }
+  | { t: "wifiDisconnect"; nodeId: string }
   | { t: "nodeTables"; nodeId: string; reqId: number }
   | { t: "missions"; reqId: number }
   | { t: "export"; reqId: number }
@@ -87,6 +89,6 @@ export type WorkerToUi =
   | { t: "missionsResult"; reqId: number; missions: { id: string; title: string; allPass: boolean; checks: { desc: string; pass: boolean; detail: string }[] }[] }
   | { t: "exportResult"; reqId: number; doc: LabDoc | null }
   | { t: "faultsResult"; reqId: number; applied: string[] }
-  | { t: "pathResult"; reqId: number; hops: { node: string; hostname: string; type: string; iface?: string; via?: string }[]; complete: boolean; reason?: string }
+  | { t: "pathResult"; reqId: number; hops: { node: string; hostname: string; type: string; iface?: string; via?: string; detail?: string[] }[]; complete: boolean; reason?: string }
   | { t: "configsResult"; reqId: number; text: string }
   | { t: "log"; severity: LogRecord["severity"]; text: string; node?: string };

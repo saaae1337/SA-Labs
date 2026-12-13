@@ -22,14 +22,14 @@ function linkEndpoints(nodes: TopoNodeView[], link: TopoLinkView): { x1: number;
 }
 
 const PKT_COLORS: Record<string, string> = {
-  arp: "#FFB224",
-  dhcp: "#8FB6C0",
-  dns: "#C88A4E",
-  http: "#67C97C",
-  tcp: "#8FB6C0",
-  "icmp-echo": "#FFB224",
-  "icmp-reply": "#67C97C",
-  "icmp-err": "#E5584E",
+  arp: "#E8A857",
+  dhcp: "#9FB8CC",
+  dns: "#C99B77",
+  http: "#8FBF8B",
+  tcp: "#9FB8CC",
+  "icmp-echo": "#E8A857",
+  "icmp-reply": "#8FBF8B",
+  "icmp-err": "#D97E6C",
 };
 
 const OS_BADGE: Record<string, string> = {
@@ -276,13 +276,14 @@ export default function TopologyCanvas() {
 
   const cableStyleOf = (l: TopoLinkView): { stroke: string; width: number; dash?: string } => {
     const spec = cableById(l.cable || "utp-cat5e");
-    if (!l.up) return { stroke: "#6E2B26", width: 2, dash: "5 4" };
+    if (!l.up) return { stroke: "#7D5A4A", width: 2, dash: "5 4" };
+    if (l.air) return { stroke: "#9FB8CC", width: 1.8, dash: "3 5" };
     switch (spec?.style) {
-      case "fiber": return { stroke: "#C88A4E", width: 2.4, dash: "10 3" };
-      case "twinax": return { stroke: "#8FB6C0", width: 4 };
-      case "console": return { stroke: "#C88A4E", width: 1.4, dash: "2 3" };
-      case "power": return { stroke: "#E5584E", width: 1.8, dash: "9 2 2 2" };
-      default: return { stroke: "#3E443A", width: 2 };
+      case "fiber": return { stroke: "#C99B77", width: 2.4, dash: "10 3" };
+      case "twinax": return { stroke: "#9FB8CC", width: 4 };
+      case "console": return { stroke: "#C99B77", width: 1.4, dash: "2 3" };
+      case "power": return { stroke: "#D97E6C", width: 1.8, dash: "9 2 2 2" };
+      default: return { stroke: "#55503F", width: 2 };
     }
   };
 
@@ -336,7 +337,7 @@ export default function TopologyCanvas() {
       >
         <defs>
           <pattern id="dotgrid" width="26" height="26" patternUnits="userSpaceOnUse">
-            <circle cx="1.2" cy="1.2" r="1.2" fill="#23271F" />
+            <circle cx="1.2" cy="1.2" r="1.2" fill="#2E2517" />
           </pattern>
         </defs>
         <rect className="grid-rect" width="100%" height="100%" fill={settings.grid ? "url(#dotgrid)" : "none"} />
@@ -349,12 +350,13 @@ export default function TopologyCanvas() {
             const onPath = pathLinkIds.has(l.id);
             const traffic = trafficByLink.get(l.id) || 0;
             const trafficW = Math.min(6, 2 + traffic * 0.8);
-            const trafficColor = traffic === 0 ? "#3E443A" : traffic < 3 ? "#8FB6C0" : traffic < 6 ? "#FFB224" : "#E5584E";
+            const trafficColor = traffic === 0 ? "#55503F" : traffic < 3 ? "#9FB8CC" : traffic < 6 ? "#E8A857" : "#D97E6C";
             const base = cableStyleOf(l);
-            const stroke = onPath ? "#FFB224" : sel ? "#FFB224" : canvasMode === "traffic" ? trafficColor : base.stroke;
+            const stroke = onPath ? "#E8A857" : sel ? "#E8A857" : canvasMode === "traffic" ? trafficColor : base.stroke;
             const width = onPath ? 3.5 : canvasMode === "traffic" ? trafficW : sel ? 3 : base.width;
             const dash = onPath ? undefined : !l.up ? "5 4" : base.dash;
             const isConsole = l.cable === "console";
+            const isAir = !!(l as any).air;
             const spec = cableById(l.cable || "utp-cat5e");
             return (
               <g key={l.id}>
@@ -364,7 +366,7 @@ export default function TopologyCanvas() {
                   strokeWidth={width}
                   strokeDasharray={dash}
                   strokeLinecap="square"
-                  className="link-line"
+                  className={isAir ? "link-line link-air" : "link-line"}
                   style={{ cursor: "pointer" }}
                   onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
                   onContextMenu={(e) => linkContext(e, l)}
@@ -372,15 +374,31 @@ export default function TopologyCanvas() {
                 <line className="link-hit" x1={ep.x1} y1={ep.y1} x2={ep.x2} y2={ep.y2} strokeWidth={14}
                   style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
                   onContextMenu={(e) => linkContext(e, l)} />
-                <rect className={`link-port ${l.aOper ? "up" : "down"}`} x={ep.x1 - 3.5} y={ep.y1 - 3.5} width={7} height={7} />
-                <rect className={`link-port ${l.bOper ? "up" : "down"}`} x={ep.x2 - 3.5} y={ep.y2 - 3.5} width={7} height={7} />
+                {!isAir && <rect className={`link-port ${l.aOper ? "up" : "down"}`} x={ep.x1 - 3.5} y={ep.y1 - 3.5} width={7} height={7} />}
+                {!isAir && <rect className={`link-port ${l.bOper ? "up" : "down"}`} x={ep.x2 - 3.5} y={ep.y2 - 3.5} width={7} height={7} />}
+                {isAir && (() => {
+                  // радио-глиф в середине воздух-линка + SSID
+                  const mx = (ep.x1 + ep.x2) / 2, my = (ep.y1 + ep.y2) / 2;
+                  const apNode = links.find((x) => x.id === l.id);
+                  const ssid = apNode ? undefined : undefined;
+                  void ssid;
+                  return (
+                    <g style={{ pointerEvents: "none" }}>
+                      <circle cx={mx} cy={my} r={5.5} className="air-glyph" />
+                      <path d={`M${mx - 3.6},${my + 1.4} a5.2 5.2 0 0 1 7.2 0`} stroke="#9FB8CC" strokeWidth="1.1" fill="none" transform={`rotate(180 ${mx} ${my + 1.4})`} />
+                      <circle cx={mx} cy={my + 2.4} r={1.15} fill="#9FB8CC" />
+                    </g>
+                  );
+                })()}
                 {!isConsole && (
                   <text x={(ep.x1 + ep.x2) / 2} y={(ep.y1 + ep.y2) / 2 - 7} textAnchor="middle" className="link-label">
-                    {canvasMode === "xray"
-                      ? `${linkEndLabel(l.fromNode, l.fromPort)} ⇄ ${linkEndLabel(l.toNode, l.toPort)}`
-                      : canvasMode === "traffic"
-                        ? (traffic > 0 ? `${traffic} кадр/3с` : "")
-                        : `${cableShort(l.cable || "utp-cat5e")} · ${l.length} м${l.speedMbps ? ` · ${l.speedMbps >= 1000 ? `${l.speedMbps / 1000}G` : `${l.speedMbps}M`}` : ""}`}
+                    {isAir
+                      ? (canvasMode === "traffic" ? (traffic > 0 ? `${traffic} кадр/3с` : "wi-fi") : "wi-fi")
+                      : canvasMode === "xray"
+                        ? `${linkEndLabel(l.fromNode, l.fromPort)} ⇄ ${linkEndLabel(l.toNode, l.toPort)}`
+                        : canvasMode === "traffic"
+                          ? (traffic > 0 ? `${traffic} кадр/3с` : "")
+                          : `${cableShort(l.cable || "utp-cat5e")} · ${l.length} м${l.speedMbps ? ` · ${l.speedMbps >= 1000 ? `${l.speedMbps / 1000}G` : `${l.speedMbps}M`}` : ""}`}
                   </text>
                 )}
                 {isConsole && (
@@ -405,9 +423,50 @@ export default function TopologyCanvas() {
             const p = a.dir === 1
               ? { x: ep.x1 + (ep.x2 - ep.x1) * t, y: ep.y1 + (ep.y2 - ep.y1) * t }
               : { x: ep.x2 + (ep.x1 - ep.x2) * t, y: ep.y2 + (ep.y1 - ep.y2) * t };
-            const color = PKT_COLORS[a.kind] || "#FFB224";
+            const color = PKT_COLORS[a.kind] || "#E8A857";
             return <rect key={a.id} className="pkt" x={p.x - 3.5} y={p.y - 3.5} width={7} height={7} fill={color} opacity={raw > 1 ? 0 : 0.95} />;
           })}
+
+          {/* анимация трассировки пути: пакет идёт по найденному маршруту от и до */}
+          {canvasMode === "routes" && pathResult?.complete && settings.anims && (() => {
+            const pts: { x: number; y: number }[] = [];
+            for (const h of pathResult.hops) {
+              const n = visibleNodes.find((x) => x.id === h.node);
+              const p = n ? (positions[n.id] || n.position) : null;
+              if (p) pts.push({ x: p.x + NODE_W / 2, y: p.y + NODE_H / 2 - 8 });
+            }
+            if (pts.length < 2) return null;
+            // суммарная длина + позиция бегунка (цикл ~3.2 c)
+            const segs: number[] = [];
+            let total = 0;
+            for (let i = 0; i + 1 < pts.length; i++) {
+              const d = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+              segs.push(d); total += d;
+            }
+            const cycle = 3200;
+            const rawT = ((performance.now() % cycle) / cycle);
+            let dist = rawT * total;
+            let cur = pts[0];
+            let curIdx = 0;
+            for (let i = 0; i < segs.length; i++) {
+              if (dist <= segs[i]) {
+                const t = segs[i] ? dist / segs[i] : 0;
+                cur = { x: pts[i].x + (pts[i + 1].x - pts[i].x) * t, y: pts[i].y + (pts[i + 1].y - pts[i].y) * t };
+                curIdx = i;
+                break;
+              }
+              dist -= segs[i];
+              curIdx = i + 1;
+              cur = pts[i + 1];
+            }
+            void curIdx;
+            return (
+              <g style={{ pointerEvents: "none" }}>
+                <circle cx={cur.x} cy={cur.y} r={6.5} fill="#E8A857" opacity={0.28} />
+                <rect x={cur.x - 4.5} y={cur.y - 4.5} width={9} height={9} className="trace-runner" />
+              </g>
+            );
+          })()}
 
           {/* устройства */}
           {visibleNodes.map((n) => {
@@ -415,8 +474,11 @@ export default function TopologyCanvas() {
             const sel = selectedNodeId === n.id;
             const linkCandidate = linkMode && linkFrom === n.id;
             const allUp = n.ports.every((pt) => !pt.connected || pt.operUp);
-            const statusColor = !n.powered ? "#6E7363" : allUp ? "#67C97C" : "#E8A13C";
+            const statusColor = !n.powered ? "#7E735A" : allUp ? "#8FBF8B" : "#D9A441";
             const isBare = n.osState !== undefined && n.osState !== "ready";
+            const hopIdx = canvasMode === "routes" && pathResult?.complete
+              ? pathResult.hops.findIndex((h) => h.node === n.id)
+              : -1;
             return (
               <g
                 key={n.id}
@@ -435,7 +497,7 @@ export default function TopologyCanvas() {
                 ].map((d, i) => (
                   <path key={i} d={d} className="node-corner" />
                 ))}
-                {sel && <rect width={NODE_W} height={NODE_H} fill="none" stroke="#FFB224" strokeWidth="1.4" />}
+                {sel && <rect width={NODE_W} height={NODE_H} fill="none" stroke="#E8A857" strokeWidth="1.4" />}
                 <g transform={`translate(${(NODE_W - 44) / 2}, 5)`} style={{ pointerEvents: "none" }}>
                   {deviceIcon(n.type, 44)}
                 </g>
@@ -465,6 +527,12 @@ export default function TopologyCanvas() {
                 )}
                 <rect x={8} y={8} width={6} height={6} fill={statusColor} />
                 {n.configDirty && <text x={NODE_W - 12} y={16} textAnchor="middle" className="node-dirty">*</text>}
+                {hopIdx >= 0 && (
+                  <g style={{ pointerEvents: "none" }}>
+                    <circle cx={NODE_W - 9} cy={NODE_H - 9} r={8} className="trace-badge" />
+                    <text x={NODE_W - 9} y={NODE_H - 5.5} textAnchor="middle" className="trace-badge-num">{hopIdx + 1}</text>
+                  </g>
+                )}
                 {/* LED-полоска физических портов: зелёный — link up, янтарный — кабель без линка, серый — свободен */}
                 {(() => {
                   const phys = n.ports.filter((pt) => pt.connector && pt.connector !== "virtual" && !pt.name.startsWith("tap") && !pt.name.startsWith("vmbr"));
@@ -473,10 +541,10 @@ export default function TopologyCanvas() {
                   return (
                     <g style={{ pointerEvents: "none" }}>
                       {phys.map((pt, i) => {
-                        const led = !n.powered ? "#2E332B"
-                          : pt.operUp ? "#67C97C"
-                          : pt.connected ? "#FFB224"
-                          : pt.adminUp ? "#4A5043" : "#2E332B";
+                        const led = !n.powered ? "#3A3123"
+                          : pt.operUp ? "#8FBF8B"
+                          : pt.connected ? "#E8A857"
+                          : pt.adminUp ? "#5B5140" : "#3A3123";
                         return <rect key={i} x={6 + i * step} y={NODE_H - 5.5} width={Math.max(2.4, step - 1.6)} height={2.6} rx={0.6} fill={led} />;
                       })}
                     </g>
@@ -612,7 +680,19 @@ export default function TopologyCanvas() {
             <div className={`path-result ${pathResult.complete ? "ok" : "err"}`}>
               {pathResult.complete
                 ? pathResult.hops.map((h, i) => (
-                    <span key={i} className="path-hop">{i > 0 ? " → " : ""}{h.hostname}{h.iface ? <small> ·{h.iface}</small> : null}</span>
+                    <div key={i} className={`trace-hop ${h.detail?.length ? "expandable" : ""}`}>
+                      <div className="trace-hop-row">
+                        <span className="trace-hop-num">{i + 1}</span>
+                        <span className="trace-hop-name">{h.hostname}</span>
+                        {h.iface && <span className="mono dim"> · {h.iface}</span>}
+                        {h.via && <span className="mono dim"> via {h.via}</span>}
+                      </div>
+                      {h.detail?.length ? (
+                        <div className="trace-hop-detail">
+                          {h.detail.map((d, j) => <div key={j} className="trace-detail-line">{d}</div>)}
+                        </div>
+                      ) : null}
+                    </div>
                   ))
                 : `Путь не найден: ${pathResult.reason}`}
             </div>
