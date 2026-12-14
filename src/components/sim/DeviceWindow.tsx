@@ -267,7 +267,7 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
   };
 
   return (
-    <div className="dw" style={geom as any} ref={boxRef} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
+    <div className={`dw ${win.maximized ? "max" : ""}`} style={geom as any} ref={boxRef} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
       <div className="dw-head" onPointerDown={onPointerDown("move")}>
         <span className="dw-icon">{deviceIcon(node.type, 20)}</span>
         <b>{node.hostname}</b>
@@ -275,7 +275,7 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
         <span className="tb-spacer" />
         {!node.powered && <span className="dw-off">ОТКЛЮЧЕНО ОТ ПИТАНИЯ</span>}
         <button className="dw-btn" onClick={() => toggleMax(nodeId)} title="Развернуть/вернуть">▢</button>
-        <button className="dw-btn" onClick={() => closeDeviceWindow(nodeId)} title="Закрыть">×</button>
+        <button className="dw-btn close" onClick={() => closeDeviceWindow(nodeId)} title="Закрыть">×</button>
       </div>
 
       <div className="dw-tabs">

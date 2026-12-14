@@ -338,7 +338,7 @@ export default function TopologyCanvas() {
       >
         <defs>
           <pattern id="dotgrid" width="26" height="26" patternUnits="userSpaceOnUse">
-            <circle cx="1.2" cy="1.2" r="1.2" fill="#332A1B" />
+            <circle cx="1.25" cy="1.25" r="1.25" fill="#3A301E" />
           </pattern>
         </defs>
         <rect className="grid-rect" width="100%" height="100%" fill={settings.grid ? "url(#dotgrid)" : "none"} />
