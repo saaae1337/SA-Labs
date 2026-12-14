@@ -7,17 +7,17 @@ import { CaptureRecord, fmtClock, fmtCapTime } from "@/lib/sim/core";
 import type { NodeTables } from "@/lib/protocol";
 
 const PROTO_COLORS: Record<string, string> = {
-  ARP: "#E8A857", DHCP: "#9FB8CC", DNS: "#C99B77", HTTP: "#8FBF8B", TCP: "#9FB8CC", UDP: "#9FB8CC",
-  ICMP: "#E8A857", "ICMP Echo": "#E8A857", "ICMP Reply": "#8FBF8B",
-  "ICMP Unreachable": "#D97E6C", "ICMP TimeExceeded": "#D97E6C", STP: "#AB9E86",
+  ARP: "#E9AC62", DHCP: "#A7BDCF", DNS: "#CFA183", HTTP: "#96C294", TCP: "#A7BDCF", UDP: "#A7BDCF",
+  ICMP: "#E9AC62", "ICMP Echo": "#E9AC62", "ICMP Reply": "#96C294",
+  "ICMP Unreachable": "#DC8471", "ICMP TimeExceeded": "#DC8471", STP: "#AB9E86",
   IPv4: "#AB9E86", Ethernet: "#7E735A",
 };
 
 function protoColor(p: string): string {
   if (PROTO_COLORS[p]) return PROTO_COLORS[p];
-  if (p.startsWith("ICMP")) return "#E8A857";
-  if (p.startsWith("DHCP")) return "#9FB8CC";
-  if (p.startsWith("DNS")) return "#C99B77";
+  if (p.startsWith("ICMP")) return "#E9AC62";
+  if (p.startsWith("DHCP")) return "#A7BDCF";
+  if (p.startsWith("DNS")) return "#CFA183";
   return "#AB9E86";
 }
 

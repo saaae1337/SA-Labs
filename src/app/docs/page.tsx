@@ -13,7 +13,7 @@ export default function Docs() {
     <div className="docs">
       <Link href="/" className="back">← на главную</Link>
       <h1>Документация SA Labs</h1>
-      <p className="doc-meta">СИМУЛЯТОР СЕТЕЙ · РЕВИЗИЯ 4.0 · ФОРМАТ ЛАБОРАТОРИИ JSON v1.2</p>
+      <p className="doc-meta">СИМУЛЯТОР СЕТЕЙ · РЕВИЗИЯ 6.0 · ФОРМАТ ЛАБОРАТОРИИ JSON v1.2</p>
 
       <div className="toc">
         <a href="#start"><span className="toc-no">1</span>Быстрый старт</a>

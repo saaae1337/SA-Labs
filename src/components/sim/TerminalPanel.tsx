@@ -24,14 +24,14 @@ async function loadXterm() {
 
 /* тёплая палитра терминала — под дизайн-систему */
 const TERM_THEME = {
-  background: "#171210",
-  foreground: "#E4D9C4",
-  cursor: "#E8A857",
-  cursorAccent: "#171210",
+  background: "#16110A",
+  foreground: "#EFE7D5",
+  cursor: "#E9AC62",
+  cursorAccent: "#16110A",
   selectionBackground: "#463B2A",
-  black: "#171210", brightBlack: "#7D7563",
-  green: "#8FBF8B", yellow: "#E8A857", red: "#D97E6C", cyan: "#9FC0B8",
-  blue: "#9FB8CC", magenta: "#C99B77", white: "#E4D9C4",
+  black: "#16110A", brightBlack: "#7D7563",
+  green: "#96C294", yellow: "#E9AC62", red: "#DC8471", cyan: "#9FC0B8",
+  blue: "#A7BDCF", magenta: "#CFA183", white: "#EFE7D5",
 };
 
 function TerminalView({ nodeId }: { nodeId: string }) {

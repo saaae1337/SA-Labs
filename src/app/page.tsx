@@ -12,25 +12,25 @@ function HeroScheme() {
       </defs>
       {/* сетка */}
       {Array.from({ length: 21 }, (_, i) => (
-        <line key={`v${i}`} x1={i * 55} y1="0" x2={i * 55} y2="300" stroke="#D6D0C0" strokeWidth="0.6" />
+        <line key={`v${i}`} x1={i * 55} y1="0" x2={i * 55} y2="300" stroke="#D9D3C1" strokeWidth="0.6" />
       ))}
       {Array.from({ length: 6 }, (_, i) => (
-        <line key={`h${i}`} x1="0" y1={i * 60} x2="1100" y2={i * 60} stroke="#D6D0C0" strokeWidth="0.6" />
+        <line key={`h${i}`} x1="0" y1={i * 60} x2="1100" y2={i * 60} stroke="#D9D3C1" strokeWidth="0.6" />
       ))}
       {/* линки */}
-      <line x1="150" y1="150" x2="380" y2="150" stroke="#1C1A13" strokeWidth="2" />
-      <line x1="470" y1="150" x2="690" y2="150" stroke="#1C1A13" strokeWidth="2" />
-      <line x1="780" y1="150" x2="950" y2="150" stroke="#1C1A13" strokeWidth="2" />
-      <line x1="380" y1="230" x2="380" y2="238" stroke="#D6D0C0" strokeWidth="1.4" />
-      <line x1="690" y1="230" x2="690" y2="238" stroke="#D6D0C0" strokeWidth="1.4" />
+      <line x1="150" y1="150" x2="380" y2="150" stroke="#201D14" strokeWidth="2" />
+      <line x1="470" y1="150" x2="690" y2="150" stroke="#201D14" strokeWidth="2" />
+      <line x1="780" y1="150" x2="950" y2="150" stroke="#201D14" strokeWidth="2" />
+      <line x1="380" y1="230" x2="380" y2="238" stroke="#D9D3C1" strokeWidth="1.4" />
+      <line x1="690" y1="230" x2="690" y2="238" stroke="#D9D3C1" strokeWidth="1.4" />
       {/* пакеты */}
       <rect x="240" y="145" width="10" height="10" fill="#9C5B00">
         <animate attributeName="x" values="150;380;150" dur="4s" repeatCount="indefinite" />
       </rect>
-      <rect x="540" y="145" width="10" height="10" fill="#2B6B40">
+      <rect x="540" y="145" width="10" height="10" fill="#2E6D42">
         <animate attributeName="x" values="470;690;470" dur="3.2s" repeatCount="indefinite" />
       </rect>
-      <rect x="830" y="145" width="10" height="10" fill="#1C1A13">
+      <rect x="830" y="145" width="10" height="10" fill="#201D14">
         <animate attributeName="x" values="780;950;780" dur="3.6s" repeatCount="indefinite" />
       </rect>
       {/* узлы */}
@@ -41,19 +41,19 @@ function HeroScheme() {
         { x: 860, y: 120, w: 130, h: 60, t: "PVE-1", s: "proxmox ve · vm/ct" },
       ].map((n, i) => (
         <g key={i}>
-          <rect x={n.x} y={n.y} width={n.w} height={n.h} fill="#F9F7F0" stroke="#1C1A13" strokeWidth="1.6" />
+          <rect x={n.x} y={n.y} width={n.w} height={n.h} fill="#FAF8F1" stroke="#201D14" strokeWidth="1.6" />
           <path d={`M${n.x} ${n.y + 8}V${n.y}H${n.x + 8}`} stroke="#9C5B00" strokeWidth="1.6" fill="none" />
           <path d={`M${n.x + n.w - 8} ${n.y}H${n.x + n.w}V${n.y + 8}`} stroke="#9C5B00" strokeWidth="1.6" fill="none" />
-          <rect x={n.x + 8} y={n.y + 8} width="6" height="6" fill="#2B6B40" />
-          <text x={n.x + n.w / 2} y={n.y + 32} textAnchor="middle" style={{ font: "600 13px Archivo, sans-serif", fill: "#1C1A13" }}>{n.t}</text>
-          <text x={n.x + n.w / 2} y={n.y + 48} textAnchor="middle" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#6F6B5D", letterSpacing: "0.08em" }}>{n.s}</text>
+          <rect x={n.x + 8} y={n.y + 8} width="6" height="6" fill="#2E6D42" />
+          <text x={n.x + n.w / 2} y={n.y + 32} textAnchor="middle" style={{ font: "600 13px 'IBM Plex Sans', sans-serif", fill: "#201D14" }}>{n.t}</text>
+          <text x={n.x + n.w / 2} y={n.y + 48} textAnchor="middle" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#6E6957", letterSpacing: "0.08em" }}>{n.s}</text>
         </g>
       ))}
       {/* аннотации */}
       <text x="150" y="105" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#9C5B00", letterSpacing: "0.1em" }}>ETH0 · DHCP</text>
       <text x="470" y="105" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#9C5B00", letterSpacing: "0.1em" }}>TRUNK VLAN 10,20</text>
       <text x="780" y="105" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#9C5B00", letterSpacing: "0.1em" }}>MASQUERADE · WAN DHCP</text>
-      <text x="905" y="215" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#6F6B5D", letterSpacing: "0.1em" }}>FIG. 01 — ЛАБОРАТОРНЫЙ СТЕНД</text>
+      <text x="905" y="215" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#6E6957", letterSpacing: "0.1em" }}>FIG. 01 — ЛАБОРАТОРНЫЙ СТЕНД</text>
     </svg>
   );
 }
@@ -154,7 +154,7 @@ export default function Landing() {
     <div className="landing">
       <header className="landing-header">
         <Link href="/" className="logo"><span className="logo-mark paper">SA</span> SA Labs</Link>
-        <span className="doc-id">SPEC · NL-SIM-2026 · REV 5.0</span>
+        <span className="doc-id">SPEC · NL-SIM-2026 · REV 6.0</span>
         <nav>
           <Link href="/docs">Документация</Link>
           <a href="#spec">Спецификация</a>
@@ -166,7 +166,7 @@ export default function Landing() {
 
       <section className="hero">
         <div className="hero-inner">
-          <div className="hero-tag">Открытый веб-симулятор сетей · ревизия 5.0</div>
+          <div className="hero-tag">Открытый веб-симулятор сетей · ревизия 6.0</div>
           <h1>
             От первого кабеля<br />
             <span className="amber">до Proxmox и RouterOS</span> —<br />
@@ -254,7 +254,7 @@ export default function Landing() {
       </section>
 
       <footer className="landing-footer">
-        <span><b>SA Labs</b> · открытый симулятор сетей · ревизия 5.0</span>
+        <span><b>SA Labs</b> · открытый симулятор сетей · ревизия 6.0</span>
         <span>MIT / AGPL / CC-BY-4.0 · формат лабораторий — открытый JSON</span>
         <span>2026</span>
       </footer>
