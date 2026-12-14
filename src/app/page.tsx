@@ -1,5 +1,5 @@
 /* SA Labs — лендинг «техпаспорт»: инженерная бумага, чертёжная схема сети,
-   моноширинные подписи, без градиентов и стоковых hero-баннеров. */
+   моноширинные подписи, без градиентов и стоковых hero-баннеров. Ревизия 5.0. */
 import Link from "next/link";
 
 function HeroScheme() {
@@ -37,8 +37,8 @@ function HeroScheme() {
       {[
         { x: 105, y: 120, w: 90, h: 60, t: "PC-Вася", s: "linux" },
         { x: 335, y: 120, w: 90, h: 60, t: "SW-1", s: "vlan·stp" },
-        { x: 645, y: 120, w: 90, h: 60, t: "R-1", s: "nat·acl" },
-        { x: 905, y: 120, w: 90, h: 60, t: "SRV-1", s: "dhcp·dns" },
+        { x: 595, y: 120, w: 130, h: 60, t: "MT-1 · hEX", s: "routeros 7 · nat" },
+        { x: 860, y: 120, w: 130, h: 60, t: "PVE-1", s: "proxmox ve · vm/ct" },
       ].map((n, i) => (
         <g key={i}>
           <rect x={n.x} y={n.y} width={n.w} height={n.h} fill="#F9F7F0" stroke="#1C1A13" strokeWidth="1.6" />
@@ -52,7 +52,7 @@ function HeroScheme() {
       {/* аннотации */}
       <text x="150" y="105" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#9C5B00", letterSpacing: "0.1em" }}>ETH0 · DHCP</text>
       <text x="470" y="105" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#9C5B00", letterSpacing: "0.1em" }}>TRUNK VLAN 10,20</text>
-      <text x="780" y="105" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#9C5B00", letterSpacing: "0.1em" }}>NAT OVERLOAD</text>
+      <text x="780" y="105" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#9C5B00", letterSpacing: "0.1em" }}>MASQUERADE · WAN DHCP</text>
       <text x="905" y="215" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#6F6B5D", letterSpacing: "0.1em" }}>FIG. 01 — ЛАБОРАТОРНЫЙ СТЕНД</text>
     </svg>
   );
@@ -61,45 +61,45 @@ function HeroScheme() {
 const FEATURES = [
   {
     no: "01",
-    title: "Реализм CLI",
-    text: "Cisco IOS 15.x-стиль: режимы user/priv/config, префиксные сокращения (conf t, sh ip int br), Tab и «?», история, % Invalid input с кареткой. Linux-узлы живут в iproute2: ip, dhclient, dig, curl, traceroute, systemctl.",
-    meta: "CLI-команд: 130+",
+    title: "Реализм CLI — три мира",
+    text: "Cisco IOS 15.x: режимы user/priv/config, сокращения (conf t, sh ip int br), Tab и «?». MikroTik RouterOS 7: дерево меню (/ip address print), переходы «..» и «/», ping в фирменном формате, /export. Linux: iproute2, systemctl, ethtool, tcpdump, iperf3. Windows 11 и Android — свои оболочки и ошибки.",
+    meta: "CLI-команд: 200+ · три оболочки · история и дополнение",
   },
   {
     no: "02",
     title: "Полный стек протоколов",
-    text: "Ethernet, ARP, IPv4/ICMP, VLAN 802.1Q, STP с таймерами, DHCP (полный DORA), DNS-запросы, NAT/PAT со статикой и перегрузкой, ACL standard/extended, OSPFv2 (hello → LSDB → SPF), TCP-handshake и HTTP, traceroute по TTL.",
-    meta: "протоколов: 14 · все считаются по-настоящему",
+    text: "Ethernet, ARP, IPv4/ICMP, VLAN 802.1Q, STP с таймерами, DHCP (полный DORA), DNS, NAT/PAT с masquerade, ACL standard/extended, OSPFv2 (hello → LSDB → SPF), TCP-handshake и HTTP, traceroute по TTL. Всё считается по-настоящему в DES-ядре, а не рисуется.",
+    meta: "протоколов: 14 · детерминированное ядро",
   },
   {
     no: "03",
-    title: "DES-ядро в Web Worker",
-    text: "Дискретно-событийная симуляция: min-heap событий, виртуальное время, seed и полная детерминированность. Один JSON + одни действия = один результат. UI не блокируется ни при каком масштабе.",
-    meta: "скорость: 1x / 5x / 10x · пауза · шаг",
+    title: "Железо и кабельный цех",
+    text: "19 настоящих кабелей: Cat5…Cat8.1, кроссовер, SMF/MMF LC, DAC 10/25/40G, AOC, консольные RJ45→USB, USB-C→Ethernet, шнур IEC C13→C14 к розеткам PDU. Разъём не встанет в чужой порт, длина проверяется по среде, скорость согласуется по слабейшему звену.",
+    meta: "разъёмы: RJ45 · SFP+ · QSFP+ · USB · IEC · console",
   },
   {
     no: "04",
-    title: "Инспектор пакетов",
-    text: "Wireshark-подобный список кадров: разбор Ethernet → VLAN → IP → ICMP/UDP/DHCP/DNS/TCP/HTTP/OSPF, фильтры по протоколам и отброшенным пакетам, причи­ны дропов: ACL, STP, VLAN mismatch, TTL.",
-    meta: "захват: в реальном времени",
+    title: "Операционные системы",
+    text: "Устройства приходят без ОС: UEFI → установка Debian/Ubuntu/Windows 11/Proxmox VE/Android/DSM/OMV/OpenWrt прямо в терминале. Гипервизор PVE: qm/pct, ВМ и LXC-контейнеры — полноценные узлы сети со своим терминалом и службами.",
+    meta: "дистрибутивов: 10 · ВМ и контейнеры живут в сети",
   },
   {
     no: "05",
-    title: "Педагогический движок",
-    text: "24 миссии в 11 лабораториях с автопроверкой конечного состояния сети — не последовательности команд. Подсказки, эталонные решения, режим экзамена с таймером и генератор случайных неисправностей (включая OSPF).",
-    meta: "автогрейдер · экзамен · поломки",
+    title: "Веб-интерфейсы устройств",
+    text: "Плавающий браузер оператора: Proxmox VE на :8006 (самоподписанный сертификат — как в жизни), Synology DSM :5000, OpenMediaVault, MikroTik WebFig, LuCI OpenWrt, страницы роутеров/файрвола/камеры/принтера, nginx-сайты. Честные ошибки: timeout, connection refused, «порт закрыт».",
+    meta: "браузер открывает только то, что реально слушает порт",
   },
   {
     no: "06",
-    title: "Журнал и снимки",
-    text: "Каждая команда попадает в журнал. Снимки состояния (автоматически и вручную) сравниваются диффом по узлам — как git diff, а откат возвращает лабораторию к любому снимку. Экспорт JSON и всех running-config.",
-    meta: "диффы · откат · экспорт",
+    title: "Трассировка пакета от и до",
+    text: "Путь пакета анимируется по настоящим кабелям: dwell-обработка на каждом хопе — ARP-запрос, решение L2/L3, NAT-трансляция, проверка ACL. Отчёт трассировки показывает полную цепочку с действиями каждого узла и вердиктом «пакет прошёл от и до».",
+    meta: "каждый хоп виден · инспектор кадров Wireshark-стиль",
   },
   {
     no: "07",
-    title: "Открытый формат",
-    text: "Лаборатория — обычный JSON: узлы, связи, конфиги, OSPF, службы, миссии, seed. Сохранение в браузере (IndexedDB), экспорт/импорт файлов, PWA работает офлайн. Ничего проприетарного.",
-    meta: "формат v1.2 · MIT / AGPL / CC-BY",
+    title: "Педагогический движок",
+    text: "43 миссии в 12 лабораториях с автопроверкой конечного состояния сети. Режим экзамена с таймером, генератор случайных неисправностей, журнал команд, снимки состояния с диффом и откатом — как git для вашей сети.",
+    meta: "автогрейдер · экзамен · поломки · диффы",
   },
 ];
 
@@ -108,15 +108,17 @@ const CLI_MATRIX = [
   { area: "Адресация", items: "статический IP, DHCP-клиент (DORA), DHCP-сервер и пулы, аренды", status: ["ok", "готово"] },
   { area: "Маршрутизация", items: "connected/static, AD, маршрут по умолчанию, longest-prefix match", status: ["ok", "готово"] },
   { area: "OSPFv2", items: "hello/смежность, Router-LSA и лавина, SPF-Дейкстра, show ip ospf neighbor/database", status: ["ok", "готово"] },
-  { area: "Коммутатор L3", items: "SVI (interface vlan N), ip routing, маршрутизация между VLAN", status: ["ok", "готово"] },
-  { area: "Сервисы", items: "DNS (bind9), DHCP (isc-dhcp-server), HTTP (nginx), SSH", status: ["ok", "готово"] },
-  { area: "NAT/PAT", items: "static, overload по ACL, таблица трансляций, proxy-ARP", status: ["ok", "готово"] },
-  { area: "Безопасность", items: "standard/extended ACL, wildcard, ip access-group in/out", status: ["ok", "готово"] },
-  { area: "Диагностика", items: "ping, traceroute, dig/nslookup, ssh/telnet, tcpdump на любом хосте, show-команды, режимы канваса", status: ["ok", "готово"] },
+  { area: "RouterOS 7", items: "дерево меню /ip /interface /system, masquerade, dhcp-client add-default-route, /export, ping RouterOS", status: ["ok", "готово"] },
+  { area: "OpenWrt 23.05", items: "установка на Raspberry Pi, uci show/set/commit, LuCI на :80", status: ["ok", "готово"] },
+  { area: "Proxmox VE 8.2", items: "qm/pct, ВМ и LXC — узлы сети, vmbr0 VLAN-aware, снимки, vzdump, pvesm/pvecm", status: ["ok", "готово"] },
+  { area: "Сервисы", items: "DNS (bind9), DHCP (isc-dhcp-server), HTTP (nginx), SSH, SMB/NFS на NAS", status: ["ok", "готово"] },
+  { area: "NAT/PAT", items: "static, overload по ACL, masquerade, таблица трансляций, proxy-ARP", status: ["ok", "готово"] },
+  { area: "Безопасность", items: "standard/extended ACL, wildcard, ip access-group in/out, зоны WAN/LAN/DMZ", status: ["ok", "готово"] },
+  { area: "Диагностика", items: "ping, traceroute, dig/nslookup, ssh/telnet, tcpdump, ethtool, iperf3, режимы канваса", status: ["ok", "готово"] },
   { area: "Wi-Fi", items: "точка доступа (SSID, WPA2, до 6 клиентов), nmcli на клиентах, воздух-линки на канвасе", status: ["ok", "готово"] },
-  { area: "Веб-интерфейсы", items: "браузер оператора: Proxmox VE (:8006), страницы роутеров/файрвола, nginx, JetDirect принтера, честные ошибки сети", status: ["ok", "готово"] },
-  { area: "Внешний мир", items: "облако провайдера: DHCP абонентам, DNS 8.8.8.8, HTTP-хосты, NAT-транзит", status: ["ok", "готово"] },
-  { area: "EIGRP / BGP", items: "DUAL, AS-path, атрибуты", status: ["later", "фаза 3–4"] },
+  { area: "Кабельный цех", items: "19 кабелей, разъёмы RJ45/SFP+/QSFP+/USB/IEC, длины по среде, согласование скорости, PDU", status: ["ok", "готово"] },
+  { area: "Трассировка", items: "анимация пакета по хопам, dwell-обработка, отчёт от и до", status: ["ok", "готово"] },
+  { area: "EIGRP / BGP", items: "DUAL, AS-path, атрибуты", status: ["later", "фаза 4"] },
   { area: "IPv6 / IPsec / VXLAN", items: "SLAAC, туннели, overlay дата-центра", status: ["later", "фаза 4"] },
 ];
 
@@ -136,8 +138,8 @@ const PHASES = [
   {
     tag: "Фаза 3 · v1.5",
     status: "выполнено",
-    title: "Динамическая маршрутизация",
-    items: ["OSPFv2: hello → LSDB → SPF", "коммутатор L3: SVI и меж-VLAN", "11 лабораторий, 24 миссии", "журнал, снимки, диффы", "экспорт конфигов"],
+    title: "Офис и филиал",
+    items: ["OSPFv2: hello → LSDB → SPF", "коммутатор L3: SVI и меж-VLAN", "журнал, снимки, диффы", "экспорт конфигов"],
   },
   {
     tag: "Фаза 4 · v2.0",
@@ -152,7 +154,7 @@ export default function Landing() {
     <div className="landing">
       <header className="landing-header">
         <Link href="/" className="logo"><span className="logo-mark paper">SA</span> SA Labs</Link>
-        <span className="doc-id">SPEC · NL-SIM-2026 · REV 3.0</span>
+        <span className="doc-id">SPEC · NL-SIM-2026 · REV 5.0</span>
         <nav>
           <Link href="/docs">Документация</Link>
           <a href="#spec">Спецификация</a>
@@ -164,16 +166,17 @@ export default function Landing() {
 
       <section className="hero">
         <div className="hero-inner">
-          <div className="hero-tag">Открытый веб-симулятор сетей · ревизия 3.0</div>
+          <div className="hero-tag">Открытый веб-симулятор сетей · ревизия 5.0</div>
           <h1>
             От первого кабеля<br />
-            <span className="amber">до OSPF и дата-центра</span> —<br />
+            <span className="amber">до Proxmox и RouterOS</span> —<br />
             в одном браузере
           </h1>
           <p className="lead">
-            SA Labs — симулятор компьютерных сетей с реалистичным CLI Cisco IOS и Linux,
-            дискретно-событийным ядром и автоматической проверкой лабораторных.
-            DHCP, DNS, NAT, ACL, VLAN, STP, OSPF и HTTP считаются по-настоящему, а не рисуются.
+            SA Labs — симулятор компьютерных сетей с реалистичным CLI Cisco IOS, MikroTik RouterOS
+            и Linux, дискретно-событийным ядром и автоматической проверкой лабораторных.
+            Ставьте ОС на голое железо, превращайте сервер в гипервизор Proxmox с ВМ и контейнерами,
+            подключайте 19 видов настоящих кабелей и смотрите, как пакет идёт от и до.
             Без установки, без платных образов — просто откройте вкладку.
           </p>
           <div className="hero-cta">
@@ -188,18 +191,19 @@ export default function Landing() {
       </section>
 
       <div className="spec-row" id="spec">
-        <div className="spec-cell"><div className="v">150<small>+</small></div><div className="k">CLI-команд</div></div>
+        <div className="spec-cell"><div className="v">200<small>+</small></div><div className="k">CLI-команд</div></div>
         <div className="spec-cell"><div className="v">14</div><div className="k">протоколов</div></div>
-        <div className="spec-cell"><div className="v">12</div><div className="k">типов устройств</div></div>
-        <div className="spec-cell"><div className="v">11</div><div className="k">лабораторий</div></div>
-        <div className="spec-cell"><div className="v">24</div><div className="k">миссии с автопроверкой</div></div>
-        <div className="spec-cell"><div className="v">0</div><div className="k">установок требуется</div></div>
+        <div className="spec-cell"><div className="v">17</div><div className="k">типов устройств</div></div>
+        <div className="spec-cell"><div className="v">19</div><div className="k">кабелей в каталоге</div></div>
+        <div className="spec-cell"><div className="v">10</div><div className="k">ОС для установки</div></div>
+        <div className="spec-cell"><div className="v">43</div><div className="k">миссии с автопроверкой</div></div>
+        <div className="spec-cell"><div className="v">268</div><div className="k">проверок ядра — 0 падений</div></div>
       </div>
 
       <section className="section" id="features">
         <div className="section-head"><span className="no">01 /</span><h2>Спецификация</h2></div>
         <p className="section-sub">
-          Каждая функция проверяется интеграционным тестом ядра (99 проверок) и сценариями в браузере.
+          Каждая функция покрыта интеграционным тестом ядра (268 проверок) и сценариями в браузере.
           Никаких «псевдо»-возможностей: если команда напечатана — она выполнена.
         </p>
         <div className="grid-3">
@@ -235,7 +239,7 @@ export default function Landing() {
 
       <section className="section" id="roadmap">
         <div className="section-head"><span className="no">03 /</span><h2>Дорожная карта</h2></div>
-        <p className="section-sub">18 месяцев от MVP до дата-центра по исходному плану разработки. Фазы 1–2 выполнены.</p>
+        <p className="section-sub">18 месяцев от MVP до дата-центра по исходному плану разработки. Фазы 1–3 выполнены.</p>
         <div className="phases">
           {PHASES.map((p, i) => (
             <div key={i} className={`phase-card ${p.status === "выполнено" ? "done" : ""}`}>
@@ -250,7 +254,7 @@ export default function Landing() {
       </section>
 
       <footer className="landing-footer">
-        <span><b>SA Labs</b> · открытый симулятор сетей · ревизия 2.0</span>
+        <span><b>SA Labs</b> · открытый симулятор сетей · ревизия 5.0</span>
         <span>MIT / AGPL / CC-BY-4.0 · формат лабораторий — открытый JSON</span>
         <span>2026</span>
       </footer>

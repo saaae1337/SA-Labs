@@ -614,15 +614,15 @@ export const useSim = create<SimState>((set, get) => {
     addNode(type, osPreset) {
       const st = get();
       const names: Record<NodeType, string> = {
-        pc: "PC", server: "SRV", laptop: "LT", phone: "PH", "switch-l2": "SW", "switch-l3": "SW-L3", router: "R", firewall: "FW", proxmox: "PVE", pdu: "PDU",
-        printer: "PRN", ap: "AP", cloud: "ISP", nas: "NAS",
+        pc: "PC", server: "SRV", laptop: "LT", phone: "PH", pi: "PI", "switch-l2": "SW", "switch-l3": "SW-L3", router: "R", firewall: "FW", proxmox: "PVE", pdu: "PDU",
+        printer: "PRN", ap: "AP", cloud: "ISP", nas: "NAS", camera: "CAM", mikrotik: "MT",
       };
       const count = st.nodes.filter((n) => n.type === type).length + 1;
       const id = uid(type.split("-")[0]);
       const label = `${names[type]}-${count}`;
       const x = 260 + Math.round(Math.random() * 260);
       const y = 200 + Math.round(Math.random() * 180);
-      const os = osPreset ?? (type === "pc" || type === "laptop" || type === "phone" || type === "server" ? "none" : undefined);
+      const os = osPreset ?? (type === "pc" || type === "laptop" || type === "phone" || type === "server" || type === "pi" ? "none" : undefined);
       sim?.post({ t: "addNode", id, type, label, x, y, os });
       set({ labDirty: true });
       if (os === "none") {

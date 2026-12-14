@@ -22,6 +22,7 @@ const TYPE_TITLE: Record<string, string> = {
   pc: "ПК", server: "Сервер", laptop: "Ноутбук", phone: "Телефон", nas: "NAS-хранилище",
   "switch-l2": "Коммутатор L2", "switch-l3": "Коммутатор L3",
   router: "Роутер", firewall: "Файрвол", proxmox: "Proxmox VE", pdu: "PDU стойки",
+  mikrotik: "MikroTik hEX",
 };
 
 function fmtSpeed(m?: number): string {
@@ -257,7 +258,7 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
 
   const visibleTabs = TABS.filter((t) => {
     if (t.id === "proxmox") return node.type === "proxmox";
-    if (t.id === "services") return !!node.services || node.type === "server" || node.type === "nas" || node.type === "proxmox";
+    if (t.id === "services") return !!node.services || node.type === "server" || node.type === "nas" || node.type === "pi" || node.type === "proxmox";
     return true;
   });
 
@@ -290,7 +291,7 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
               <div className="dw-block-head">Аппаратура</div>
               <div className="kv"><span>Платформа</span><code>{hw?.platform || "—"}</code></div>
               <div className="kv"><span>CPU / RAM / Диск</span><code>{hw ? `${hw.cores} ядер · ${hw.ramMiB >= 1024 ? `${hw.ramMiB / 1024} ГБ` : `${hw.ramMiB} МБ`} · ${hw.diskGiB} ГБ` : "—"}</code></div>
-              <div className="kv"><span>ОС</span><code>{osCfg ? `${osCfg.distro} (${osCfg.state === "ready" ? "установлена" : osCfg.state === "installing" ? "установка…" : "нет"})` : "IOS"}</code></div>
+              <div className="kv"><span>ОС</span><code>{osCfg ? `${osCfg.distro} (${osCfg.state === "ready" ? "установлена" : osCfg.state === "installing" ? "установка…" : "нет"})` : "—"}</code></div>
               {node.ospf && <div className="kv"><span>OSPF</span><code>pid {node.ospf.pid}, соседей: {node.ospf.neighbors}</code></div>}
               {node.ipRouting && <div className="kv"><span>IP routing</span><code>включена</code></div>}
               {node.guests && <div className="kv"><span>Гости</span><code>{node.guests.length}</code></div>}
@@ -421,6 +422,15 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
                     {(OS_CATALOG[node.type] || OS_CATALOG.pc).map((o) => (
                       <button key={o.distro} className="btn small primary" disabled={osCfg.state === "installing"} onClick={() => installOs(nodeId, o.distro)}>
                         Установить {o.distro}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {osCfg.state === "ready" && (OS_CATALOG[node.type] || []).filter((o) => o.distro !== osCfg.distro).length > 0 && (
+                  <div className="dw-actions">
+                    {(OS_CATALOG[node.type] || []).filter((o) => o.distro !== osCfg.distro).map((o) => (
+                      <button key={o.distro} className="btn small" disabled={osCfg.state === "installing"} onClick={() => installOs(nodeId, o.distro)} title="Переустановка: данные конфигурации ОС будут перезаписаны">
+                        Переставить на {o.distro}
                       </button>
                     ))}
                   </div>

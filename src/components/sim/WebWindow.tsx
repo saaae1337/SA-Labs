@@ -41,12 +41,31 @@ function serviceOnPort(n: TopoNodeView, port: number): { ok: boolean; why?: stri
   }
   const nas = t === "nas";
   if (nas) {
+    if (n.os.toLowerCase().includes("openmedia")) {
+      // OpenMediaVault: веб-морда на :80
+      if (port === 80) return { ok: true };
+      if (port === 5000) return { ok: false, why: "этот NAS работает на OpenMediaVault — веб-интерфейс на порту 80, а не 5000" };
+      return { ok: false, why: "OMV слушает 80 (HTTP) и 443 (HTTPS)" };
+    }
     if (port === 5000) return { ok: true }; // DSM web-морда
     if (port === 80) return { ok: false, why: "порт 80 отдаёт редирект на :5000 — откройте http://ip:5000" };
     return { ok: false, why: "DSM слушает только 5000 (HTTP) и 5001 (HTTPS)" };
   }
+  if (t === "mikrotik") {
+    if (port === 80) return { ok: true };  // WebFig
+    if (port === 443) return { ok: false, why: "WebFig на HTTPS не настроен — RouterOS по умолчанию слушает только :80" };
+    if (port === 8291) return { ok: false, why: "8291 — порт WinBox (пroprietary-протокол), не HTTP-страница" };
+    return { ok: false, why: "RouterOS из коробки слушает 80 (WebFig), 22 (SSH), 8291 (WinBox)" };
+  }
+  if (t === "camera") {
+    if (port === 80) return { ok: true }; // веб-морда прошивки
+    if (port === 554) return { ok: false, why: "554 — порт RTSP: видео-поток, не HTTP-страница" };
+    if (port === 8899) return { ok: false, why: "8899 — ONVIF SOAP-служба, не HTTP-страница" };
+    return { ok: false, why: "прошивка камеры слушает 80 (HTTP), 554 (RTSP), 8899 (ONVIF)" };
+  }
   if (port === 80 || port === 8080) {
-    if (t === "server" || t === "pc" || t === "laptop" || t === "phone") {
+    if (t === "server" || t === "pi" || t === "pc" || t === "laptop" || t === "phone") {
+      if (t === "pi" && n.os.toLowerCase().includes("openwrt")) return { ok: true }; // LuCI (uhttpd)
       const nginx = n.services?.includes("nginx");
       if (nginx) return { ok: true };
       return { ok: false, why: "веб-сервер не запущен — nginx inactive" };
@@ -280,14 +299,161 @@ function DevicePage({ node, tables, url, simClock }: { node: TopoNodeView; table
   switch (node.type) {
     case "proxmox": return <PvePage node={node} tables={tables} url={url} simClock={simClock} />;
     case "router": case "switch-l2": case "switch-l3": return <NetDevicePage node={node} tables={tables} />;
+    case "mikrotik": return <WebFigPage node={node} tables={tables} />;
     case "firewall": return <FirewallPage node={node} tables={tables} />;
     case "printer": return <PrinterPage node={node} tables={tables} />;
     case "cloud": return <CloudPage node={node} tables={tables} />;
-    case "nas": return <NasPage node={node} tables={tables} />;
+    case "nas": return (node.os.toLowerCase().includes("openmedia")
+      ? <OmvPage node={node} tables={tables} />
+      : <NasPage node={node} tables={tables} />);
+    case "camera": return <CameraPage node={node} tables={tables} simClock={simClock} />;
+    case "pi": return node.os.toLowerCase().includes("openwrt") ? <LuciPage node={node} tables={tables} /> : <NginxPage node={node} />;
     case "server": case "pc": case "laptop": case "phone": return <NginxPage node={node} />;
     case "ap": return <ApPage node={node} tables={tables} />;
     default: return <NginxPage node={node} />;
   }
+}
+
+
+/* ---------- MikroTik WebFig (:80) ---------- */
+
+const WFIG_MENU = [
+  { g: "Quick Set", item: "quickset" },
+  { g: "System", item: "system" },
+  { g: "IP", item: "ip" },
+  { g: "Bridge", item: "bridge" },
+  { g: "Wireless", item: "wireless" },
+  { g: "Firewall", item: "firewall" },
+  { g: "Files", item: "files" },
+  { g: "Log", item: "log" },
+];
+
+function WebFigPage({ node, tables }: { node: TopoNodeView; tables: NodeTables | null }) {
+  const [sec, setSec] = useState("ip");
+  const ifaces = (tables?.interfaces || []).filter((p) => p.portKind === "eth");
+  const os = tables?.os;
+  return (
+    <div className="wfig">
+      <div className="wfig-top">
+        <b>RouterOS WebFig</b>
+        <span>{node.hostname}</span>
+        <span className="tb-spacer" />
+        <span className="wfig-ver">{os?.distro || "RouterOS 7.14.3"}</span>
+      </div>
+      <div className="wfig-main">
+        <aside className="wfig-menu">
+          {WFIG_MENU.map((m) => (
+            <button key={m.item} className={`wfig-mi ${sec === m.item ? "act" : ""}`} onClick={() => setSec(m.item)}>
+              {m.g}
+            </button>
+          ))}
+          <div className="wfig-logout">Logout</div>
+        </aside>
+        <div className="wfig-body">
+          {sec === "ip" && (
+            <>
+              <h3>Address List</h3>
+              <table className="wfig-table">
+                <thead><tr><th>#</th><th>ADDRESS</th><th>INTERFACE</th><th>NETWORK</th></tr></thead>
+                <tbody>
+                  {ifaces.filter((p) => p.ip).map((p, i) => (
+                    <tr key={p.name}>
+                      <td>{i}</td><td className="mono">{p.ip}/{p.prefix ?? 24}</td>
+                      <td className="mono">{p.name}</td>
+                      <td className="mono dim">{p.ip?.replace(/\.\d+$/, ".0")}</td>
+                    </tr>
+                  ))}
+                  {!ifaces.some((p) => p.ip) && <tr><td colSpan={4} className="dim">no addresses</td></tr>}
+                </tbody>
+              </table>
+              <h3>Routes</h3>
+              <table className="wfig-table">
+                <thead><tr><th>DST-ADDRESS</th><th>GATEWAY</th><th>DISTANCE</th></tr></thead>
+                <tbody>
+                  {(tables?.routes || []).slice(0, 10).map((r: any, i: number) => (
+                    <tr key={i}><td className="mono">{r.net}/{r.prefix}</td><td className="mono">{r.nextHop || (r.iface || "direct")}</td><td className="mono dim">{r.ad ?? 0}</td></tr>
+                  ))}
+                  {!(tables?.routes || []).length && <tr><td colSpan={3} className="dim">no routes</td></tr>}
+                </tbody>
+              </table>
+            </>
+          )}
+          {sec === "system" && (
+            <>
+              <h3>System</h3>
+              <table className="wfig-table">
+                <tbody>
+                  <tr><td>board-name</td><td className="mono">{tables?.hardware?.platform || "RB750Gr3"}</td></tr>
+                  <tr><td>version</td><td className="mono">7.14.3 (stable)</td></tr>
+                  <tr><td>uptime</td><td className="mono">see /system resource print</td></tr>
+                  <tr><td>cpu</td><td className="mono">{tables?.hardware?.cores || 2} core · 880 MHz</td></tr>
+                  <tr><td>memory</td><td className="mono">{tables?.hardware?.ramMiB || 256} MiB</td></tr>
+                </tbody>
+              </table>
+            </>
+          )}
+          {sec === "quickset" && (
+            <div className="wfig-note dim">
+              Quick Set: WAN {ifaces[0]?.operUp ? "up" : "down"} (DHCP-клиент), LAN 192.168.88.0/24.
+              Полную настройку выполняйте в CLI RouterOS: /ip address, /ip firewall nat.
+            </div>
+          )}
+          {!["ip", "system", "quickset"].includes(sec) && (
+            <div className="wfig-note dim">
+              Раздел «{sec}» в этой симуляции открывается через CLI: /{sec} … — терминал устройства.
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- OpenWRT LuCI (:80) ---------- */
+
+function LuciPage({ node, tables }: { node: TopoNodeView; tables: NodeTables | null }) {
+  const ifaces = (tables?.interfaces || []).filter((p) => p.portKind === "eth");
+  return (
+    <div className="luci">
+      <div className="luci-head">
+        <b>OpenWrt</b>
+        <span>— LuCI</span>
+        <span className="tb-spacer" />
+        <span className="dim mono">{node.hostname}</span>
+      </div>
+      <div className="luci-sub">
+        <span className="act">Status</span><span>System</span><span>Network</span><span>NAS</span>
+      </div>
+      <div className="luci-body">
+        <h3>System</h3>
+        <table className="wfig-table">
+          <tbody>
+            <tr><td>Hostname</td><td className="mono">{node.hostname}</td></tr>
+            <tr><td>Model</td><td className="mono">Raspberry Pi 5</td></tr>
+            <tr><td>Firmware</td><td className="mono">OpenWrt 23.05.3</td></tr>
+            <tr><td>Kernel</td><td className="mono">5.15.137</td></tr>
+          </tbody>
+        </table>
+        <h3>Network</h3>
+        <table className="wfig-table">
+          <thead><tr><th>Interface</th><th>Protocol</th><th>Address</th></tr></thead>
+          <tbody>
+            {ifaces.filter((p) => p.ip).map((p) => (
+              <tr key={p.name}>
+                <td className="mono">{p.name}</td>
+                <td>static</td>
+                <td className="mono">{p.ip}/{p.prefix ?? 24}</td>
+              </tr>
+            ))}
+            {!ifaces.some((p) => p.ip) && <tr><td colSpan={3} className="dim">interfaces without addresses</td></tr>}
+          </tbody>
+        </table>
+        <div className="dim luci-note">
+          Конфигурация — /etc/config/network: смотрите cat /etc/config/network и команды uci в терминале.
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /* ---------- Proxmox VE ---------- */
@@ -823,6 +989,261 @@ function NasPage({ node, tables }: { node: TopoNodeView; tables: NodeTables | nu
               <p className="dsm-note dim">Управление службами — SSH-терминал устройства: systemctl start|stop &lt;unit&gt;. Веб-помощник DSM остановить нельзя.</p>
             </>
           )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- NAS: OpenMediaVault 7 ---------- */
+
+const OMV_MENU = [
+  ["main", "Обзор", "◫"],
+  ["storage", "Хранилище", "▤"],
+  ["services", "Службы", "☰"],
+  ["users", "Пользователи", "◎"],
+] as const;
+
+function OmvPage({ node, tables }: { node: TopoNodeView; tables: NodeTables | null }) {
+  const hw = tables?.hardware;
+  const os = tables?.os;
+  const ip = primaryIpOf(node);
+  const [tab, setTab] = useState<(typeof OMV_MENU)[number][0]>("main");
+  const seedChar = node.hostname.split("").reduce((s, c) => s + c.charCodeAt(0), 0);
+  const usedPct = 19 + (seedChar % 26);
+  const disks = Array.from({ length: 4 }, (_, i) => {
+    const temp = 30 + ((seedChar + i * 11) % 7);
+    const health = (seedChar + i * 3) % 19 === 0 ? "Внимание" : "Здоров";
+    return { id: `/dev/sd${String.fromCharCode(97 + i)}`, model: i % 2 ? "Toshiba N300 2 ТБ" : "Seagate IronWolf 2 ТБ", temp, health };
+  });
+  const runningSvc = tables?.services?.filter((s) => s.running).map((s) => s.unit) || [];
+  const hasSvc = (name: string) => runningSvc.some((u) => u.startsWith(name));
+  const totalTb = hw ? (hw.diskGiB / 1024).toFixed(1).replace(".", ",") : "8,0";
+  const usedTb = hw ? ((hw.diskGiB / 1024) * usedPct / 100).toFixed(2).replace(".", ",") : "—";
+  const ramPct = hw ? Math.min(88, 22 + (seedChar % 19)) : 0;
+  const cpuPct = hw ? 3 + (seedChar % 14) : 0;
+  const shares = [
+    { name: "media", size: "1,1 ТБ", perm: "admin · RW" },
+    { name: "backup", size: "402 ГБ", perm: "admin · RW" },
+    { name: "surveillance", size: "98 ГБ", perm: "cam · RW" },
+    { name: "public", size: "18 ГБ", perm: "все · RW" },
+  ];
+  const users = [
+    { name: "admin", groups: "sudo, users", shell: "/bin/bash" },
+    { name: "cam", groups: "surveillance", shell: "/usr/sbin/nologin" },
+    { name: "backup", groups: "backup", shell: "/usr/sbin/nologin" },
+  ];
+  const svcRows = [
+    { name: "SMB / CIFS", port: 445, run: hasSvc("nginx") || hasSvc("smb") },
+    { name: "NFS", port: 2049, run: hasSvc("nginx") },
+    { name: "SSH", port: 22, run: hasSvc("sshd") },
+    { name: "Веб-интерфейс OMV", port: 80, run: true },
+  ];
+
+  return (
+    <div className="omv">
+      <div className="omv-top">
+        <span className="omv-logo"><span className="omv-logo-mark">▙</span> openmediavault</span>
+        <span className="omv-host mono">{node.hostname}</span>
+        <span className="tb-spacer" />
+        <span className="omv-ip mono">{ip || "нет адреса"}</span>
+      </div>
+      <div className="omv-shell">
+        <div className="omv-menu">
+          {OMV_MENU.map(([id, label, glyph]) => (
+            <button key={id} className={`omv-item ${tab === id ? "sel" : ""}`} onClick={() => setTab(id)}>
+              <span className="omv-glyph">{glyph}</span>{label}
+            </button>
+          ))}
+          <div className="omv-menu-note dim">OMV 7.4.4-2 (Sandworm)</div>
+        </div>
+        <div className="omv-content">
+          {tab === "main" && (
+            <>
+              <h3>Обзор</h3>
+              <div className="omv-cards">
+                <div className="omv-card"><small>ЦП</small><b>{cpuPct}%</b><div className="omv-bar"><div style={{ width: `${cpuPct}%` }} /></div></div>
+                <div className="omv-card"><small>ОЗУ</small><b>{ramPct}%</b><div className="omv-bar"><div style={{ width: `${ramPct}%` }} /></div></div>
+                <div className="omv-card ok"><small>Том data</small><b>Healthy</b></div>
+                <div className="omv-card"><small>Аптайм</small><b className="mono">{os?.state === "ready" ? "up" : "down"}</b></div>
+              </div>
+              <table className="omv-table">
+                <tbody>
+                  <tr><td>Платформа</td><td className="mono">{hw?.platform || "NAS Appliance 4-bay"}</td></tr>
+                  <tr><td>ОС</td><td className="mono">{os?.distro || "OpenMediaVault 7"}</td></tr>
+                  <tr><td>Ядро</td><td className="mono">6.1.0-18-amd64</td></tr>
+                  <tr><td>ЦП / ОЗУ</td><td className="mono">{hw?.cores || 4} ядра · {(hw?.ramMiB || 8192) / 1024} ГБ</td></tr>
+                  <tr><td>Службы</td><td className="mono">{runningSvc.length ? runningSvc.join(", ") : "—"}</td></tr>
+                </tbody>
+              </table>
+              <p className="omv-note dim">OMV не использует RAID «из коробки»: соберите его вручную — Хранилище → RAID, либо используйте диски по отдельности.</p>
+            </>
+          )}
+          {tab === "storage" && (
+            <>
+              <h3>Хранилище · диски и том data</h3>
+              <div className="omv-vol">
+                <div className="omv-vol-head">
+                  <b>Том «data»</b><span className="dim">ext4 · {usedPct}% занято</span>
+                  <span className="tb-spacer" />
+                  <span className="mono">{usedTb} / {totalTb} ТБ</span>
+                </div>
+                <div className="omv-bar big"><div style={{ width: `${usedPct}%` }} /></div>
+              </div>
+              <table className="omv-table">
+                <thead><tr><th>Устройство</th><th>Модель</th><th>Темп.</th><th>SMART</th></tr></thead>
+                <tbody>
+                  {disks.map((d) => (
+                    <tr key={d.id}>
+                      <td className="mono">{d.id}</td>
+                      <td className="mono dim">{d.model}</td>
+                      <td className="mono">{d.temp}°C</td>
+                      <td className={d.health === "Здоров" ? "omv-ok" : "omv-warn"}>{d.health}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+          {tab === "services" && (
+            <>
+              <h3>Службы</h3>
+              <table className="omv-table">
+                <thead><tr><th>Служба</th><th>Порт</th><th>Состояние</th></tr></thead>
+                <tbody>
+                  {svcRows.map((r) => (
+                    <tr key={r.name}>
+                      <td>{r.name}</td>
+                      <td className="mono">{r.port}</td>
+                      <td className={r.run ? "omv-ok" : "omv-warn"}>{r.run ? "работает" : "остановлена"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="omv-note dim">Включение служб — вкладка «Службы» → выбрать → переключатель, либо systemctl в SSH-терминале.</p>
+            </>
+          )}
+          {tab === "users" && (
+            <>
+              <h3>Пользователи</h3>
+              <table className="omv-table">
+                <thead><tr><th>Имя</th><th>Группы</th><th>Shell</th></tr></thead>
+                <tbody>
+                  {users.map((u) => (
+                    <tr key={u.name}>
+                      <td className="mono">{u.name}</td>
+                      <td className="mono dim">{u.groups}</td>
+                      <td className="mono dim">{u.shell}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="omv-note dim">Общие папки: {shares.map((s) => s.name).join(", ")}. Права настраиваются на каждую папку (ACL SMB/NFS).</p>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- IP-камера: веб-морда прошивки ---------- */
+
+function CameraPage({ node, tables, simClock }: { node: TopoNodeView; tables: NodeTables | null; simClock: number }) {
+  const ip = primaryIpOf(node);
+  const [profile, setProfile] = useState<"main" | "sub">("main");
+  const [motion, setMotion] = useState(true);
+  const seedChar = node.hostname.split("").reduce((s, c) => s + c.charCodeAt(0), 0);
+  const bitrate = profile === "main" ? 4 + (seedChar % 3) : 1;
+  const res = profile === "main" ? "1920×1080 @ 25 fps" : "1280×720 @ 15 fps";
+  const sdUsed = 6 + (seedChar % 14);
+  const events = 8 + (seedChar % 40);
+  // «живой» кадр: светлая сцена с изменяющейся меткой времени
+  const sec = Math.floor(simClock / 1000);
+  const stamp = `${String(Math.floor(sec / 3600) % 24).padStart(2, "0")}:${String(Math.floor(sec / 60) % 60).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+  const day = Math.floor(sec / 3600) % 24;
+  const night = day < 7 || day >= 20;
+  const svcRows = [
+    { name: "HTTP (веб-морда)", port: 80, run: true },
+    { name: "RTSP-поток /stream1", port: 554, run: true },
+    { name: "ONVIF Profile S/T", port: 8899, run: true },
+  ];
+
+  return (
+    <div className="cam">
+      <div className="cam-top">
+        <span className="cam-logo">◉ {node.hostname} · IPCAM 4.36</span>
+        <span className="tb-spacer" />
+        <span className="cam-ip mono">{ip ? `http://${ip}` : "нет адреса"}</span>
+      </div>
+      <div className="cam-shell">
+        <div className="cam-viewer">
+          <svg viewBox="0 0 320 180" className="cam-frame" data-night={night ? "1" : "0"}>
+            {/* стилизованная сцена наблюдения */}
+            <rect x="0" y="0" width="320" height="180" className="cam-sky" />
+            <rect x="0" y="140" width="320" height="40" className="cam-ground" />
+            <rect x="36" y="70" width="60" height="70" className="cam-build" />
+            <rect x="42" y="80" width="10" height="12" className="cam-win" />
+            <rect x="60" y="80" width="10" height="12" className="cam-win" />
+            <rect x="42" y="102" width="10" height="12" className="cam-win" />
+            <rect x="60" y="102" width="10" height="12" className="cam-win" />
+            <rect x="150" y="96" width="86" height="44" className="cam-build2" />
+            <rect x="158" y="104" width="12" height="14" className="cam-win" />
+            <rect x="180" y="104" width="12" height="14" className="cam-win" />
+            <rect x="202" y="104" width="12" height="14" className="cam-win" />
+            <circle cx="272" cy="30" r="14" className={night ? "cam-moon" : "cam-sun"} />
+            {/* движущийся силуэт (пешеход) */}
+            <g className="cam-ped" style={{ transform: `translateX(${(sec * 8) % 400 - 40}px)` }}>
+              <circle cx="0" cy="132" r="5" className="cam-ped-body" />
+              <rect x="-3" y="136" width="6" height="16" rx="2" className="cam-ped-body" />
+            </g>
+            {/* сетка наложения и метки */}
+            <line x1="0" y1="90" x2="320" y2="90" className="cam-grid" />
+            <line x1="160" y1="0" x2="160" y2="180" className="cam-grid" />
+            <text x="8" y="16" className="cam-stamp mono">{stamp}</text>
+            <text x="8" y="30" className="cam-stamp mono">{res}</text>
+            {motion && <text x="238" y="16" className="cam-stamp cam-rec mono">● REC</text>}
+            <text x="250" y="170" className="cam-stamp mono dim">{profile === "main" ? "MAIN" : "SUB"}</text>
+          </svg>
+          <div className="cam-controls">
+            <span className="microlabel">Профиль потока</span>
+            <button className={`btn tiny ${profile === "main" ? "warning" : ""}`} onClick={() => setProfile("main")}>Main · 1080p25</button>
+            <button className={`btn tiny ${profile === "sub" ? "warning" : ""}`} onClick={() => setProfile("sub")}>Sub · 720p15</button>
+            <button className={`btn tiny ${motion ? "success" : "ghost"}`} onClick={() => setMotion((m) => !m)} title="Детекция движения">
+              {motion ? "Детекция: вкл" : "Детекция: выкл"}
+            </button>
+            <span className="tb-spacer" />
+            <span className="mono dim">{bitrate} Мбит/с · H.264</span>
+          </div>
+        </div>
+        <div className="cam-side">
+          <h3>Состояние</h3>
+          <table className="cam-table">
+            <tbody>
+              <tr><td>Модель</td><td className="mono">{tables?.hardware?.platform || "IP Dome Camera (ONVIF)"}</td></tr>
+              <tr><td>Прошивка</td><td className="mono">4.36 build 240911</td></tr>
+              <tr><td>Детекция движения</td><td className={motion ? "cam-ok" : "cam-warn"}>{motion ? "вкл · 3 зоны" : "выкл"}</td></tr>
+              <tr><td>SD-карта</td><td className="mono">32 ГБ · занято {sdUsed} ГБ</td></tr>
+              <tr><td>События движения</td><td className="mono">{events} за сутки</td></tr>
+            </tbody>
+          </table>
+          <h3>Службы</h3>
+          <table className="cam-table">
+            <thead><tr><th>Служба</th><th>Порт</th><th>Состояние</th></tr></thead>
+            <tbody>
+              {svcRows.map((r) => (
+                <tr key={r.name}>
+                  <td>{r.name}</td>
+                  <td className="mono">{r.port}</td>
+                  <td className="cam-ok">работает</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="cam-note dim">
+            RTSP: <span className="mono">rtsp://{ip || "&lt;ip&gt;"}/stream{profile === "main" ? "1" : "2"}</span> — URL для VLC/NVR.
+            Управление прошивкой: CLI камеры (ping, rtsp, motion, sdcard).
+          </div>
         </div>
       </div>
     </div>

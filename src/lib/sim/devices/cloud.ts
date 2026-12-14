@@ -54,10 +54,11 @@ export class Cloud extends Router {
     p.counters.rx += 1;
     const replyIp = ip.srcIp;
 
-    /* ICMP: служебные адреса отвечают на echo */
+    /* ICMP: служебные адреса отвечают на echo — ОТ имени служебного адреса
+       (ping 8.8.8.8 → reply src 8.8.8.8, иначе обратный NAT у абонента не сматчится) */
     if (ip.icmp?.type === "echo") {
       this.ctx.scheduleLocal(0.6, this.id, () => {
-        if (p.operUp) this.sendIcmp(inPortName, replyIp, { type: "echo-reply", id: ip.icmp!.id, seq: ip.icmp!.seq, size: ip.icmp!.size });
+        if (p.operUp) this.sendIcmp(inPortName, replyIp, { type: "echo-reply", id: ip.icmp!.id, seq: ip.icmp!.seq, size: ip.icmp!.size }, 255, ip.dstIp);
       });
       return;
     }

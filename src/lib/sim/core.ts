@@ -4,11 +4,13 @@
 /* ---------- Формат лаборатории (открытый JSON, раздел 13 плана) ---------- */
 
 export type NodeType =
-  | "pc" | "server" | "laptop" | "phone"
+  | "pc" | "server" | "laptop" | "phone" | "pi"
   | "switch-l2" | "switch-l3" | "router" | "firewall" | "proxmox"
   | "pdu"
   | "printer" | "ap" | "cloud"
-  | "nas";
+  | "nas"
+  | "camera"
+  | "mikrotik";
 
 /* ---------- Операционные системы хостов ---------- */
 
@@ -43,10 +45,16 @@ export const OS_CATALOG: Record<string, { distro: string; kind: OsKind }[]> = {
     { distro: "Synology DSM 7.2", kind: "linux" },
     { distro: "OpenMediaVault 7", kind: "linux" },
   ],
+  pi: [
+    { distro: "Raspberry Pi OS 12", kind: "linux" },
+    { distro: "Ubuntu Server 24.04 (ARM64)", kind: "linux" },
+    { distro: "OpenWrt 23.05.3", kind: "linux" },
+  ],
+  camera: [],   // прошивка, не меняется
 };
 
 export const defaultOsOf = (type: string): OsCfg => {
-  const first = (OS_CATALOG[type] || OS_CATALOG.pc)[0];
+  const first = (OS_CATALOG[type] || OS_CATALOG.pc)[0] || OS_CATALOG.pc[0];
   return { kind: first.kind, state: "ready", distro: first.distro, user: type === "phone" ? "u0_a" : "user" };
 };
 

@@ -66,6 +66,10 @@ export interface DeviceCtx {
   setPower(nodeId: string, on: boolean): void;
   /** узел на другом конце консольного кабеля (USB-UART → console-порт), если он есть */
   deviceConsolePeer(nodeId: string): string | null;
+  /** iperf3: слушает ли узел порт 5201 (серверный режим) */
+  deviceIperfServer(nodeId: string): boolean;
+  /** пропускная способность реального пути между узлами (узкое место, Мбит/с; 0 — пути нет) */
+  pathBandwidth(fromNode: string, toNode: string): number;
   /** физические параметры линка: кабель, согласованная скорость, длина, пир */
   linkInfoOf(nodeId: string, port: string): { cableName: string; cableId?: string; speedMbps: number; length: number; peer?: string; peerPort?: string } | null;
   /** создать/удалить/запустить гостя Proxmox */

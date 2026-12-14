@@ -57,6 +57,23 @@ export function IconRouter({ size = 44 }: { size?: number }) {
   );
 }
 
+
+export function IconMikrotik({ size = 44 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
+      <rect x="7" y="15" width="34" height="18" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
+      <path d="M7 20.5h34" stroke={STROKE} strokeWidth="1" opacity="0.55" />
+      {[11, 16, 21, 26, 31].map((x, i) => (
+        <g key={i}>
+          <rect x={x} y={23.5} width="3" height="6" fill="#1B150C" stroke={STROKE} strokeWidth="1" />
+          <circle cx={x + 1.5} cy={22.4} r="1" fill={i === 0 ? "#8FBF8B" : "#E8A857"} />
+        </g>
+      ))}
+      <text x="24" y="40" textAnchor="middle" style={{ font: "700 7px 'IBM Plex Mono', monospace", fill: "#E8A857", letterSpacing: "0.1em" }}>MT</text>
+    </svg>
+  );
+}
+
 export function IconLaptop({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
@@ -298,6 +315,36 @@ export function IconNas({ size = 44 }: { size?: number }) {
   );
 }
 
+export function IconCamera({ size = 44 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
+      <circle cx="24" cy="22" r="13" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
+      <circle cx="24" cy="22" r="8.5" fill="none" stroke={STROKE} strokeWidth="1.1" opacity="0.8" />
+      <circle cx="24" cy="22" r="4.5" fill="none" stroke="#E8A857" strokeWidth="1.2" />
+      <circle cx="24" cy="22" r="1.8" fill="#E8A857" />
+      <path d="M37 13l6-4v22l-6-4" fill="none" stroke={STROKE} strokeWidth="1.4" />
+      <path d="M18 41h12M24 35v6" stroke={STROKE} strokeWidth="1.6" />
+      <path d="M20 9.5c1.5-1.8 6.5-1.8 8 0" stroke="#8FBF8B" strokeWidth="1.1" opacity="0.85" />
+    </svg>
+  );
+}
+
+export function IconPi({ size = 44 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
+      <rect x="9" y="14" width="30" height="24" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
+      {[14.5, 20, 25.5, 31].map((x, i) => (
+        <rect key={i} x={x} y="17.5" width="3" height="5.5" fill="none" stroke={STROKE} strokeWidth="0.9" opacity="0.8" />
+      ))}
+      <rect x="26" y="24" width="9" height="8" fill="none" stroke="#E8A857" strokeWidth="1" opacity="0.85" />
+      <path d="M28 26h5M28 28.5h5M28 31h3" stroke="#E8A857" strokeWidth="0.8" opacity="0.7" />
+      <rect x="13" y="28" width="9" height="6" fill="none" stroke="#9FB8CC" strokeWidth="1" opacity="0.8" />
+      <path d="M15 30h5M15 32h5" stroke="#9FB8CC" strokeWidth="0.8" opacity="0.7" />
+      <circle cx="36.5" cy="34.5" r="1.5" fill="#8FBF8B" />
+    </svg>
+  );
+}
+
 export function deviceIcon(type: string, size = 44) {
   switch (type) {
     case "router": return <IconRouter size={size} />;
@@ -305,6 +352,8 @@ export function deviceIcon(type: string, size = 44) {
     case "switch-l3": return <IconSwitchL3 size={size} />;
     case "server": return <IconServer size={size} />;
     case "nas": return <IconNas size={size} />;
+    case "camera": return <IconCamera size={size} />;
+    case "pi": return <IconPi size={size} />;
     case "laptop": return <IconLaptop size={size} />;
     case "phone": return <IconPhone size={size} />;
     case "firewall": return <IconFirewall size={size} />;
@@ -313,6 +362,7 @@ export function deviceIcon(type: string, size = 44) {
     case "printer": return <IconPrinter size={size} />;
     case "ap": return <IconAP size={size} />;
     case "cloud": return <IconCloud size={size} />;
+    case "mikrotik": return <IconMikrotik size={size} />;
     default: return <IconPC size={size} />;
   }
 }

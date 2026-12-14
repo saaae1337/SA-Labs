@@ -9,12 +9,14 @@ import {
 import { DeviceCtx, Port, SimDevice, mkPort } from "./devices/base";
 import { Host } from "./devices/host";
 import { Router } from "./devices/router";
+import { Mikrotik } from "./devices/mikrotik";
 import { SwitchL2 } from "./devices/switch";
 import { SwitchL3 } from "./devices/switch3";
 import { Firewall } from "./devices/firewall";
 import { Proxmox } from "./devices/proxmox";
 import { Pdu } from "./devices/pdu";
 import { Printer } from "./devices/printer";
+import { Camera } from "./devices/camera";
 import { AccessPoint } from "./devices/ap";
 import { Cloud } from "./devices/cloud";
 import { cableById, checkCableConnect, lengthFromCanvas, specOf, ethPortsOf } from "./hardware";
@@ -126,12 +128,14 @@ export class Engine {
   createDevice(id: string, type: string, label: string, cfg: any): SimDevice {
     const dev =
       type === "router" ? new Router(id, type as any, label, cfg) :
+      type === "mikrotik" ? new Mikrotik(id, type as any, label, cfg) :
       type === "firewall" ? new Firewall(id, type as any, label, cfg) :
       type === "proxmox" ? new Proxmox(id, type as any, label, cfg) :
       type === "switch-l3" ? new SwitchL3(id, type as any, label, cfg) :
       type === "switch-l2" ? new SwitchL2(id, type as any, label, cfg) :
       type === "pdu" ? new Pdu(id, type as any, label, cfg) :
       type === "printer" ? new Printer(id, type as any, label, cfg) :
+      type === "camera" ? new Camera(id, type as any, label, cfg) :
       type === "ap" ? new AccessPoint(id, type as any, label, cfg) :
       type === "cloud" ? new Cloud(id, type as any, label, cfg) :
       new Host(id, type as any, label, cfg);
@@ -200,6 +204,11 @@ export class Engine {
         if (t) t.setPower(on);
       },
       deviceConsolePeer: (nodeId) => this.consolePeerOf(nodeId),
+      deviceIperfServer: (nodeId) => {
+        const d = this.nodes.get(nodeId);
+        return d instanceof Host ? (d as Host).iperfServer : false;
+      },
+      pathBandwidth: (fromNode, toNode) => this.pathBandwidth(fromNode, toNode),
       linkInfoOf: (nodeId, port) => this.linkInfoOf(nodeId, port),
       guestCreate: (parentId, g) => this.addGuest(parentId, g),
       guestRemove: (parentId, vmid) => this.removeGuest(parentId, vmid),
@@ -228,6 +237,45 @@ export class Engine {
       if (myPort.connector === "console" && (otherPort.connector === "usba" || otherPort.connector === "usbc")) return other.node;
     }
     return null;
+  }
+
+  /** пропускная способность узкого места реального пути между узлами (L2-обход по живым линкам) */
+  pathBandwidth(fromNode: string, toNode: string): number {
+    if (!this.nodes.has(fromNode) || !this.nodes.has(toNode)) return 0;
+    // смежность по живым линкам (физический up + порты operUp у обеих сторон)
+    const adj = new Map<string, { to: string; speed: number }[]>();
+    const addEdge = (a: string, b: string, speed: number) => {
+      if (!adj.has(a)) adj.set(a, []);
+      adj.get(a)!.push({ to: b, speed });
+    };
+    for (const l of this.links.values()) {
+      if (l.hidden) continue;
+      if (!l.up) continue;
+      const da = this.nodes.get(l.a.node), db = this.nodes.get(l.b.node);
+      const pa = da?.port(l.a.port), pb = db?.port(l.b.port);
+      if (!da?.powered || !db?.powered || !pa || !pb) continue;
+      if (!pa.operUp || !pb.operUp) continue;
+      const speed = l.speedMbps > 0 ? l.speedMbps : (l.air ? 300 : 0);
+      if (speed <= 0) continue;
+      addEdge(l.a.node, l.b.node, speed);
+      addEdge(l.b.node, l.a.node, speed);
+    }
+    // BFS по максимальному узкому месту (Dijkstra «максимизация минимума»)
+    const best = new Map<string, number>([[fromNode, Infinity]]);
+    const visited = new Set<string>();
+    for (;;) {
+      // выбрать непосещённый узел с максимальной оценкой
+      let cur: string | null = null, curBw = -1;
+      for (const [n, bw] of best) if (!visited.has(n) && bw > curBw) { cur = n; curBw = bw; }
+      if (cur === null) break;
+      visited.add(cur);
+      if (cur === toNode) return curBw === Infinity ? 0 : curBw;
+      for (const e of adj.get(cur) || []) {
+        const bw = Math.min(curBw, e.speed);
+        if (bw > (best.get(e.to) ?? -1)) best.set(e.to, bw);
+      }
+    }
+    return 0;
   }
 
   /** физические параметры линка для ethtool / show interfaces status */
@@ -575,6 +623,7 @@ export class Engine {
     }
     const dev = this.createDevice(id, type, label, cfg);
     for (const p of dev.portList()) if (!p.mac) p.mac = this.genMac();
+    if (dev instanceof Host) void dev.os;   // материализовать cfg.os (дистрибутив по умолчанию) — для таблиц и установки ОС
     (dev as any)._position = position;
     this.nodes.set(id, dev);
     this.recomputeStp();
@@ -604,7 +653,8 @@ export class Engine {
     os.kind = kind as any;
     os.state = "installing";
     os.distro = distro;
-    os.user = kind === "proxmox" ? "root" : kind === "windows" ? undefined : "user";
+    os.user = kind === "proxmox" || distro.toLowerCase().includes("openwrt") ? "root"
+      : kind === "windows" ? undefined : "user";
     dev.osInstallProgress = 0;
     if (kind === "proxmox") {
       // установка Proxmox превращает сервер в гипервизор PVE
@@ -1059,7 +1109,7 @@ export class Engine {
     const nodes: TopoNodeView[] = [];
     for (const [id, dev] of this.nodes.entries()) {
       const isHost = dev instanceof Host;
-      const svc = dev.type === "server" || dev.type === "nas" ? (dev as Host).svcRunning : undefined;
+      const svc = dev.type === "server" || dev.type === "nas" || dev.type === "pi" ? (dev as Host).svcRunning : undefined;
       const ospfP = (dev as any).ospf as { active: boolean; pid: number; routerId: string; neighbors: Map<string, unknown>; passive: Set<string> } | undefined;
       const os = (dev.cfg as any).os;
       const vmid = dev.guestOf?.vmid;
@@ -1299,7 +1349,7 @@ export class Engine {
       }
       case "service-state": {
         const dev = this.nodes.get(c.node!);
-        if (!dev || dev.type !== "server") return { pass: false, detail: "Сервер не найден" };
+        if (!dev || (dev.type !== "server" && dev.type !== "pi" && dev.type !== "nas")) return { pass: false, detail: "Сервер не найден" };
         const running = (dev as any).svcRunning?.has(c.service) ?? false;
         const pass = c.state === "running" ? running : !running;
         return { pass, detail: `${dev.hostname}: ${c.service} ${running ? "running" : "stopped"} (ожидалось ${c.state})` };
@@ -1795,6 +1845,22 @@ function stpRootId(_e: Engine, dev: SimDevice): string {
 
 export function defaultCfg(type: string, hostname: string): any {
   const host = hostname.replace(/\s+/g, "-");
+  if (type === "mikrotik") {
+    // заводская конфигурация RouterOS: ether1 — WAN с DHCP-клиентом, LAN 192.168.88.1/24
+    return {
+      hostname: host,
+      interfaces: [
+        { name: "ether1", up: true, dhcp: true },
+        { name: "ether2", up: true, ip: "192.168.88.1", prefix: 24 },
+        { name: "ether3", up: true },
+        { name: "ether4", up: true },
+        { name: "ether5", up: true },
+      ],
+      routes: [],
+      dnsServers: [],
+      dhcpClientIfs: ["ether1"],
+    };
+  }
   if (type === "router" || type === "firewall") {
     return {
       hostname: host,

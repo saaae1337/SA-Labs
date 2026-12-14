@@ -179,6 +179,9 @@ export class Router extends IosPingDevice {
     this.ospf.syncNow();
   }
 
+  /** хук подклассов (MikroTik: default route от DHCP-клиента) */
+  protected onDhcpLease(_iface: string, _lease: DhcpLease): void {}
+
   recomputeConnected(): void {
     this.routes = this.routes.filter((r) => r.type === "S");
     for (const p of this.ports.values()) {
@@ -237,6 +240,7 @@ export class Router extends IosPingDevice {
         const ic = this.cfg.interfaces.find((x) => x.name === iface);
         if (ic) { ic.ip = lease.ip; ic.prefix = lease.prefix; ic.dhcp = true; }
         this.ctx.log("success", `${this.cfg.hostname}: интерфейс ${iface} получил ${lease.ip}/${lease.prefix} по DHCP`, this.id);
+        this.onDhcpLease(iface, lease);
         this.recomputeConnected();
         this.ctx.onTopologyChange();
       },
@@ -318,10 +322,10 @@ export class Router extends IosPingDevice {
     }
   }
 
-  protected sendIcmp(fromPortName: string, dstIp: string, icmp: IcmpPacket, ttl = 255): void {
+  protected sendIcmp(fromPortName: string, dstIp: string, icmp: IcmpPacket, ttl = 255, srcOverride?: string): void {
     const fromPort = this.ports.get(fromPortName);
     if (!fromPort) return;
-    let srcIp = (fromPort as any).ip;
+    let srcIp = srcOverride || (fromPort as any).ip;
     let egress = fromPort;
     if (!srcIp) {
       const r = this.lookup(dstIp);

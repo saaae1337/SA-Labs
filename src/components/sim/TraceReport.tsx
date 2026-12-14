@@ -9,7 +9,7 @@ const TYPE_RU: Record<string, string> = {
   pc: "ПК", server: "сервер", laptop: "ноутбук", phone: "телефон",
   "switch-l2": "коммутатор L2", "switch-l3": "коммутатор L3", router: "роутер",
   firewall: "файрвол", proxmox: "гипервизор", nas: "NAS", pdu: "PDU",
-  printer: "принтер", ap: "точка доступа", cloud: "облако ISP",
+  printer: "принтер", ap: "точка доступа", cloud: "облако ISP", mikrotik: "MikroTik hEX",
 };
 
 export default function TraceReport() {

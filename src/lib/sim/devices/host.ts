@@ -108,6 +108,9 @@ export class Host extends SimDevice {
   svcRunning = new Set<string>();
   dhcpLeases = new Map<string, { ip: string; hostname?: string; expires: number }>(); // server dhcpd
 
+  /* iperf3: серверный режим (порт 5201) */
+  iperfServer = false;
+
   /* ОС */
   osInstallProgress = 0;   // % установки для панели
 
@@ -139,6 +142,7 @@ export class Host extends SimDevice {
     this.trace = null;
     this.tcp = null;
     this.remoteCli = null;
+    this.iperfServer = false;
     this.dnsCache.clear();
     this.dnsPending.clear();
     this.dhcpLeases.clear();
@@ -190,7 +194,7 @@ export class Host extends SimDevice {
 
   private initServices(): void {
     this.svcRunning.clear();
-    if (this.type !== "server" && this.type !== "nas") return;
+    if (this.type !== "server" && this.type !== "nas" && this.type !== "pi") return;
     const s = this.cfg.services || (this.cfg.services = {} as any);
     const get = (u: "sshd" | "nginx" | "named" | "dhcpd", def: boolean) => {
       if (!s[u]) (s as any)[u] = { running: def, ...(u === "nginx" ? { index: defaultIndex(this.cfg.hostname) } : {}), ...(u === "named" ? { records: {} } : {}), ...(u === "dhcpd" ? { interface: "eth0", start: "", end: "", prefix: 24, gateway: "" } : {}) };
@@ -209,7 +213,7 @@ export class Host extends SimDevice {
     }
   }
 
-  get isServer(): boolean { return this.type === "server"; }
+  get isServer(): boolean { return this.type === "server" || this.type === "pi"; }
 
   linkMsg(p: Port, up: boolean): string | null {
     return up ? `${p.name}: link becomes ready` : null;
@@ -989,6 +993,7 @@ export class Host extends SimDevice {
     const k = this.os.kind;
     if (k === "windows") return "C:\\Users\Admin> ";
     if (k === "android") return `u0_a@${this.cfg.hostname}:/ $ `;
+    if (this.os.user === "root") return `root@${this.cfg.hostname}:~# `;
     return `${this.os.user || "user"}@${this.cfg.hostname}:~$ `;
   }
 
@@ -1069,6 +1074,14 @@ export class Host extends SimDevice {
     if (c === "tcpdump") return this.cmdTcpdump(argv);
     if (c === "lspci") return this.cmdLspci(argv);
     if (c === "ss") return this.cmdSs(argv);
+    if (c === "iperf3") return this.cmdIperf(argv);
+    if (c === "ps") return this.cmdPs(argv);
+    if (c === "journalctl") return this.cmdJournal(argv);
+    if (c === "hostnamectl") return this.cmdHostnamectl(argv);
+    if (c === "timedatectl") return this.cmdTimedatectl();
+    if (c === "uci") return this.cmdUci(argv);
+    if (c === "whoami") return [this.os.user || "user"];
+    if (c === "ls") return this.cmdLs(argv);
     if (c === "lscpu") return this.cmdLscpu();
     if (c === "free") return this.cmdFree(argv);
     if (c === "uptime") return this.cmdUptime();
@@ -1126,8 +1139,11 @@ export class Host extends SimDevice {
       );
     }
     out.push("  hostname [имя]               — показать/сменить имя узла");
+    out.push("  hostnamectl                  — сведения ОС; set-hostname <имя>");
     out.push("  lspci                        — периферия платформы (NIC, USB, SATA)");
     out.push("  ethtool [eth0]               — физический линк: скорость, кабель, длина");
+    out.push("  iperf3 -s | -c <адрес>       — тест пропускной способности (порт 5201)");
+    out.push("  ps · journalctl [-u юнит] · timedatectl · whoami · ls — система и логи");
     out.push("  uname · date · lsblk · df · free · lscpu · ss · uptime — система и диски");
     out.push("  clear                        — очистить экран");
     return out;
@@ -1539,6 +1555,7 @@ export class Host extends SimDevice {
     if (this.svcRunning.has("nginx")) listen.push(["tcp", 80, "0.0.0.0:http"]);
     if (this.svcRunning.has("named")) listen.push(["udp", 53, "0.0.0.0:domain"]);
     if (this.svcRunning.has("dhcpd")) listen.push(["udp", 67, "0.0.0.0:bootps"]);
+    if (this.iperfServer) listen.push(["tcp", 5201, "0.0.0.0:iperf3"]);
     for (const [netid, port, addr] of listen) {
       out.push(`${netid}   LISTEN  0       128              ${addr.padEnd(20)}  *:${port}`);
     }
@@ -1546,10 +1563,270 @@ export class Host extends SimDevice {
     return out;
   }
 
+  /* ---------------- iperf3 / ps / journalctl / hostnamectl / timedatectl / ls ---------------- */
+
+  private cmdIperf(argv: string[]): string[] {
+    const out: string[] = [];
+    const isServerMode = argv.includes("-s");
+    const cIdx = argv.indexOf("-c");
+    if (!isServerMode && cIdx < 0) {
+      out.push("Usage: iperf3 -s | iperf3 -c <ip|имя> [-t сек]");
+      out.push("  сначала запустите сервер: iperf3 -s (порт 5201), затем с другого узла: iperf3 -c <его адрес>");
+      return out;
+    }
+    if (isServerMode) {
+      if (this.iperfServer) { out.push("iperf3: error - unable to start server: port 5201 уже занят (сервер уже запущен)"); return out; }
+      this.iperfServer = true;
+      out.push("-----------------------------------------------------------");
+      out.push("Server listening on 5201 (test duration 10 s) — Ctrl+C чтобы остановить");
+      out.push("-----------------------------------------------------------");
+      this.ctx.log("info", "iperf3: сервер запущен на порту 5201", this.id);
+      return out;
+    }
+    // клиент
+    const target = argv[cIdx + 1];
+    if (!target) { out.push("iperf3: error - указан -c без адреса сервера"); return out; }
+    const tSec = (() => { const i = argv.indexOf("-t"); const v = i >= 0 ? parseInt(argv[i + 1], 10) : NaN; return v > 0 && v <= 60 ? v : 3; })();
+    this.resolveDns(target, (ip, err) => {
+      if (!ip) {
+        out.push(err === "timeout" ? `iperf3: error - unable to resolve: ${target} (таймаут DNS)` : `iperf3: error - unable to resolve: ${target}`);
+        this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+        return;
+      }
+      const probe = this.ctx.deviceProbe(this.id, ip);
+      if (!probe.ok || !probe.deviceId) {
+        out.push(`iperf3: error - unable to connect to server: ${probe.reason === "no-route" ? "No route to host" : probe.reason === "down" ? "Connection refused (узел обесточен)" : "Connection refused"}`);
+        this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+        return;
+      }
+      if (!this.ctx.deviceIperfServer(probe.deviceId)) {
+        out.push(`iperf3: error - unable to connect to server: Connection refused (на ${target} нет iperf3-сервера — запустите там "iperf3 -s")`);
+        this.ctx.log("warning", `iperf3: отказ подключения ${ip}:5201`, this.id);
+        this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+        return;
+      }
+      const bw = this.ctx.pathBandwidth(this.id, probe.deviceId);
+      if (bw <= 0) {
+        out.push("iperf3: error - путь до сервера не найден (проверьте линковку и адресацию)");
+        this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+        return;
+      }
+      // реальные скорости среды ниже шины (ACK, накладные расходы)
+      const eff = Math.round(bw * (bw >= 1000 ? 0.94 : bw >= 100 ? 0.92 : 0.85));
+      const t0 = this.ctx.now();
+      const mbits = eff;
+      const transferMiB = (mbits * tSec / 8 / 1024).toFixed(1).replace(".", ",");
+      out.push(`Connecting to host ${ip}, port 5201`);
+      const localIp = (this.mainPort as any)?.ip || "0.0.0.0";
+      const localPort = 40000 + Math.floor(this.ctx.rng() * 20000);
+      out.push(`[  5] local ${localIp} port ${localPort} connected to ${ip} port 5201`);
+      out.push("[ ID] Interval           Transfer     Bitrate         Retr");
+      this.ctx.consoleOut(this.id, out.join("\n"), true);
+      this.ctx.log("info", `iperf3: тест ${localIp} → ${ip}, путь ${bw} Мбит/с`, this.id);
+      this.ctx.scheduleLocal(Math.max(600, tSec * 0.9), this.id, () => {
+        const done = [
+          `[  5]   0.00-${String(tSec).padStart(2, "0")}.00   sec  ${transferMiB.padStart(9)} MBytes  ${String(mbits).padStart(6)} Mbits/sec    0   sender`,
+          `[  5]   0.00-${String(tSec).padStart(2, "0")}.00   sec  ${transferMiB.padStart(9)} MBytes  ${String(mbits).padStart(6)} Mbits/sec           receiver`,
+          "iperf Done.",
+          `(узкое место пути: ${this.bwName(bw)})`,
+        ];
+        this.ctx.consoleOut(this.id, done.join("\n"), true);
+        this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+      }, `iperf:${this.id}`);
+    });
+    return out;
+  }
+
+  private bwName(bw: number): string {
+    if (bw >= 40000) return "40G QSFP+ линк";
+    if (bw >= 25000) return "25G SFP28 линк";
+    if (bw >= 10000) return "10G SFP+ линк";
+    if (bw >= 1000) return "1G медный линк";
+    if (bw >= 100) return "100 Мбит/с (FastEthernet — вероятно Cat5 или старый порт)";
+    if (bw >= 300) return "Wi-Fi радио-линк 300 Мбит/с";
+    return bw > 0 ? `${bw} Мбит/с` : "линк не найден";
+  }
+
+  private cmdPs(argv: string[]): string[] {
+    void argv;
+    const out = ["    PID TTY          TIME CMD"];
+    let pid = 1;
+    out.push(`${String(pid++).padStart(6)} ?        00:00:02 systemd`);
+    out.push(`${String(pid++).padStart(6)} ?        00:00:00 [kthreadd]`);
+    out.push(`${String(pid++).padStart(6)} ?        00:00:03 systemd-journald`);
+    out.push(`${String(pid++).padStart(6)} ?        00:00:01 systemd-udevd`);
+    out.push(`${String(pid++).padStart(6)} ?        00:00:00 dbus-daemon`);
+    out.push(`${String(pid++).padStart(6)} ?        00:00:01 NetworkManager`);
+    if (this.svcRunning.has("sshd")) out.push(`${String(pid++).padStart(6)} ?        00:00:00 sshd: /usr/sbin/sshd [listener]`);
+    if (this.svcRunning.has("nginx")) out.push(`${String(pid++).padStart(6)} ?        00:00:01 nginx: master process nginx`);
+    if (this.svcRunning.has("nginx")) out.push(`${String(pid++).padStart(6)} ?        00:00:00 nginx: worker process`);
+    if (this.svcRunning.has("named")) out.push(`${String(pid++).padStart(6)} ?        00:00:04 /usr/sbin/named -f -u bind`);
+    if (this.svcRunning.has("dhcpd")) out.push(`${String(pid++).padStart(6)} ?        00:00:00 dhcpd -user dhcpd`);
+    if (this.iperfServer) out.push(`${String(pid++).padStart(6)} pts/0    00:00:00 iperf3 -s`);
+    if (this.arp.size > 0) out.push(`${String(pid++).padStart(6)} pts/0    00:00:00 -bash`);
+    return out;
+  }
+
+  private cmdJournal(argv: string[]): string[] {
+    const out: string[] = [];
+    const uIdx = argv.indexOf("-u");
+    const unit = uIdx >= 0 ? argv[uIdx + 1] : undefined;
+    const running = unit ? this.svcRunning.has(this.unitAlias(unit)) : undefined;
+    const bootLine = `-- Boot ${Math.max(1, Math.round(this.ctx.now() / 600000))} --`;
+    if (unit) {
+      const u = this.unitAlias(unit);
+      if (!(u in SERVICE_UNITS)) { out.push(`journalctl: unit ${unit} не найдена (юниты: sshd, nginx, named, dhcpd)`); return out; }
+      out.push(bootLine);
+      out.push(`${this.tstamp()} ${this.cfg.hostname} systemd[1]: Starting ${SERVICE_UNITS[u]} - ${SERVICE_DESC[u]}...`);
+      if (running) {
+        out.push(`${this.tstamp()} ${this.cfg.hostname} systemd[1]: Started ${SERVICE_UNITS[u]} - ${SERVICE_DESC[u]}.`);
+        if (u === "nginx") out.push(`${this.tstamp()} ${this.cfg.hostname} nginx[812]: nginx: configuration file /etc/nginx/nginx.conf syntax is ok`);
+        if (u === "dhcpd") out.push(`${this.tstamp()} ${this.cfg.hostname} dhcpd[940]: Wrote ${this.dhcpLeases.size} leases to leases file.`);
+        if (u === "sshd") out.push(`${this.tstamp()} ${this.cfg.hostname} sshd[830]: Server listening on 0.0.0.0 port 22.`);
+      } else {
+        out.push(`${this.tstamp()} ${this.cfg.hostname} systemd[1]: Stopped ${SERVICE_UNITS[u]} - ${SERVICE_DESC[u]}.`);
+        out.push("(последние записи: служба остановлена — systemctl start " + u + ")");
+      }
+      return out;
+    }
+    out.push(bootLine);
+    out.push(`${this.tstamp()} ${this.cfg.hostname} systemd[1]: Detected architecture ${this.type === "phone" || this.type === "pi" ? "arm64" : "x86-64"}.`);
+    out.push(`${this.tstamp()} ${this.cfg.hostname} systemd[1]: Reached target Basic System.`);
+    out.push(`${this.tstamp()} ${this.cfg.hostname} kernel: ${this.spec.platform}, ${this.spec.cores} ядра, ${Math.round(this.spec.ramMiB / 1024)} GiB RAM`);
+    for (const u of ["sshd", "nginx", "named", "dhcpd"]) {
+      if (this.svcRunning.has(u)) out.push(`${this.tstamp()} ${this.cfg.hostname} systemd[1]: Started ${SERVICE_UNITS[u]}.`);
+    }
+    if (this.iperfServer) out.push(`${this.tstamp()} ${this.cfg.hostname} iperf3[1501]: Server listening on 5201`);
+    out.push(`${this.tstamp()} ${this.cfg.hostname} systemd[1]: Startup finished in 1.2s.`);
+    return out;
+  }
+
+  private unitAlias(u: string): string {
+    const map: Record<string, string> = { ssh: "sshd", "openssh-server": "sshd", "bind9": "named", bind: "named", "isc-dhcp-server": "dhcpd", web: "nginx", httpd: "nginx" };
+    return map[u] || u;
+  }
+
+  private tstamp(): string {
+    const now = new Date();
+    return `${now.toLocaleDateString("ru-RU", { day: "2-digit", month: "short" })} ${now.toLocaleTimeString("ru-RU", { hour12: false })}`;
+  }
+
+  private cmdUci(argv: string[]): string[] {
+    const isOpenWrt = (this.os.distro || "").toLowerCase().includes("openwrt");
+    if (!isOpenWrt) {
+      return ["uci: command not found — эта утилита есть в OpenWrt; на " + (this.os.distro || "этой ОС") + " используйте ip/hostnamectl"];
+    }
+    const sub = argv[1] || "help";
+    if (sub === "show") {
+      const sec = argv[2] || "network";
+      if (sec !== "network") return [`${sec}: section не найдена в /etc/config/${sec} (симуляция хранит network)`];
+      const p = this.port("eth0");
+      const ic = this.cfg.interfaces.find((x) => x.name === "eth0");
+      const ip = (p as any).ip, pref = (p as any).prefix ?? 24;
+      return [
+        "network.loopback=interface",
+        "network.loopback.device='lo'",
+        "network.loopback.proto='static'",
+        "network.loopback.ipaddr='127.0.0.1'",
+        "network.loopback.netmask='255.0.0.0'",
+        "network.lan=interface",
+        "network.lan.device='eth0'",
+        `network.lan.proto='${this.dhcpClient.bound || ic?.dhcp ? "dhcp" : "static"}'`,
+        `network.lan.ipaddr='${ip || ""}'`,
+        `network.lan.netmask='${pref === 24 ? "255.255.255.0" : "255.255.0.0"}'`,
+      ];
+    }
+    if (sub === "set") {
+      const kv = argv[2] || "";
+      const m = kv.match(/^(network\.lan)\.(ipaddr|netmask|proto)=(.+)$/);
+      if (!m) return ["uci: Invalid argument: " + kv];
+      const pending = ((this.cfg as any).uciPending ||= {}) as Record<string, string>;
+      pending[m[2]] = m[3];
+      return [];
+    }
+    if (sub === "changes") {
+      const pending = (this.cfg as any).uciPending as Record<string, string> | undefined;
+      if (!pending || !Object.keys(pending).length) return ["(нет неприменённых изменений)"];
+      return Object.entries(pending).map(([k, v]) => `network.lan.${k}='${v}'`);
+    }
+    if (sub === "commit") {
+      const pending = (this.cfg as any).uciPending as Record<string, string> | undefined;
+      if (!pending || !Object.keys(pending).length) return [];
+      const p = this.port("eth0");
+      if (!p) return ["uci: eth0 отсутствует"];
+      if (pending.ipaddr) (p as any).ip = pending.ipaddr;
+      if (pending.netmask) {
+        const maskToPref = (n: number) => { let c = 0, v = n >>> 0; while (v & 0x80000000) { c++; v = (v << 1) >>> 0; } return c; };
+        const num = pending.netmask.split(".").reduce((a, o) => (a << 8) + (parseInt(o, 10) & 255), 0) >>> 0;
+        (p as any).prefix = maskToPref(num);
+      }
+      if (pending.proto === "dhcp") { (p as any).ip = undefined; (p as any).prefix = undefined; this.cmdDhclient(["eth0"]); }
+      delete (this.cfg as any).uciPending;
+      const ic = this.cfg.interfaces.find((x) => x.name === "eth0");
+      if (ic) { ic.ip = (p as any).ip; ic.prefix = (p as any).prefix; }
+      this.recalcOper();
+      this.ctx.log("info", `${this.cfg.hostname}: uci commit — network.lan применён`, this.id);
+      this.ctx.onTopologyChange();
+      return [];
+    }
+    return ["uci help: uci show [section] · uci set network.lan.ipaddr=… · uci changes · uci commit"];
+  }
+
+  private cmdHostnamectl(argv: string[]): string[] {
+    const out: string[] = [];
+    const setIdx = argv.indexOf("set-hostname");
+    if (setIdx >= 0) {
+      const name = argv[setIdx + 1];
+      if (!name || !isValidHostname(name)) { out.push("Too many arguments or invalid hostname: укажите корректное имя (a-z, 0-9, точка, дефис)"); return out; }
+      this.cfg.hostname = name;
+      out.push("");
+      return out;
+    }
+    const d = new Date();
+    out.push(` Static hostname: ${this.cfg.hostname}`);
+    out.push(`       Icon name: ${this.type === "pi" ? "computer" : this.type === "server" || this.type === "nas" ? "computer-server" : "computer-laptop"}`);
+    out.push(`Operating System: ${this.os.distro}`);
+    out.push(`      CPE OS Name: cpe:2.3:o:debian:debian_linux:12:generic`);
+    out.push(`           Kernel: Linux 6.1.0-18-${this.type === "pi" || this.type === "phone" ? "arm64" : "amd64"}`);
+    out.push(`     Architecture: ${this.type === "pi" || this.type === "phone" ? "arm64" : "x86-64"}`);
+    out.push(`Hardware Model: ${this.spec.platform}`);
+    void d;
+    return out;
+  }
+
+  private cmdTimedatectl(): string[] {
+    const d = new Date();
+    return [
+      `               Local time: ${d.toLocaleString("ru-RU", { weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })}`,
+      `           Universal time: ${d.toISOString().replace("T", " ").slice(0, 19)} UTC`,
+      `                 RTC time: ${Math.floor(d.getTime() / 1000)}`,
+      `                Time zone: Etc/UTC (UTC, +0000)`,
+      `System clock synchronized: yes`,
+      `              NTP service: active`,
+    ];
+  }
+
+  private cmdLs(argv: string[]): string[] {
+    const target = argv[1] || ".";
+    const dirs: Record<string, string[]> = {
+      ".": ["Documents", "Downloads", "Music", "Pictures", "Public", "Templates", "Videos"],
+      "~": ["Documents", "Downloads", "Music", "Pictures", "Public", "Templates", "Videos"],
+      "/etc": ["hostname", "hosts", "resolv.conf", "network", "ssh", "system"],
+      "/etc/network": ["interfaces", "if-up.d", "if-down.d"],
+      "/var/log": ["syslog", "auth.log", "kern.log", "daemon.log"],
+      "/": ["bin", "boot", "dev", "etc", "home", "lib", "media", "mnt", "opt", "proc", "root", "run", "sbin", "srv", "sys", "tmp", "usr", "var"],
+    };
+    const files = dirs[target] ?? dirs["."];
+    if (argv.includes("-l")) {
+      return files.map((f, i) => `${i % 3 === 0 ? "-rw-r--r--" : "drwxr-xr-x"} 1 user user ${(i + 1) * 128} Jan  1 10:00 ${f}`);
+    }
+    return [files.join("  ")];
+  }
+
   private cmdLscpu(): string[] {
     const s = this.spec;
     return [
-      `Architecture:        ${this.type === "phone" ? "aarch64" : "x86_64"}`,
+      `Architecture:        ${this.type === "phone" || this.type === "pi" ? "aarch64" : "x86_64"}`,
       `CPU(s):              ${s.cores}`,
       `Model name:          ${s.platform} CPU @ ${(s.cores >= 8 ? 3.4 : 2.6).toFixed(1)}GHz`,
       `Virtualization:      ${this.guestOf ? "KVM (гость)" : "VT-x"}`,
@@ -1920,8 +2197,8 @@ export class Host extends SimDevice {
 
   cliComplete(line: string): { completed?: string; lines?: string[] } {
     const CMDS = this.isServer
-      ? ["ip", "ping", "help", "clear", "hostname", "arp", "dig", "curl", "traceroute", "ssh", "telnet", "dhclient", "systemctl", "resolv", "cat", "named", "dhcpd", "nginx", "exit"]
-      : ["ip", "ping", "help", "clear", "hostname", "arp", "dig", "curl", "traceroute", "ssh", "telnet", "dhclient", "resolv", "cat", "exit"];
+      ? ["ip", "ping", "help", "clear", "hostname", "arp", "dig", "curl", "traceroute", "ssh", "telnet", "dhclient", "systemctl", "resolv", "cat", "named", "dhcpd", "nginx", "iperf3", "ss", "ps", "journalctl", "hostnamectl", "timedatectl", "exit"]
+      : ["ip", "ping", "help", "clear", "hostname", "arp", "dig", "curl", "traceroute", "ssh", "telnet", "dhclient", "resolv", "cat", "iperf3", "ss", "ps", "journalctl", "hostnamectl", "timedatectl", "uci", "exit"];
     const tokens = line.split(/\s+/);
     const last = (tokens[tokens.length - 1] ?? "").toLowerCase();
     if (tokens.length <= 1) {
@@ -2000,6 +2277,7 @@ export class Host extends SimDevice {
     if (tokens[0] === "dig") return ["dig <имя> [@сервер] — A-запрос к DNS"];
     if (tokens[0] === "curl") return ["curl <url> — GET-запрос, вывод статуса и тела ответа"];
     if (tokens[0] === "traceroute") return ["traceroute <ip|имя> — трассировка пути (TTL 1…8)"];
+    if (tokens[0] === "iperf3") return ["iperf3 -s — сервер (порт 5201) · iperf3 -c <ip|имя> [-t сек] — тест скорости по реальному пути"];
     if (tokens[0] === "ssh") return ["ssh [user@]<ip> — подключиться к CLI устройства"];
     if (tokens[0] === "systemctl") return [
       "systemctl [status|start|stop|restart|list-units] <unit>",

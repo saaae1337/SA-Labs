@@ -564,8 +564,12 @@ export default function TopologyCanvas() {
                       : n.type === "proxmox"
                         ? `PVE${n.guests?.length ? ` · ${n.guests.filter((g) => g.state === "running").length}/${n.guests.length} гост.` : ""}`
                         : n.type === "nas"
-                          ? "NAS · DSM"
-                          : n.services && n.services.length > 0
+                          ? (n.os.toLowerCase().includes("openmedia") ? "NAS · OMV" : "NAS · DSM")
+                          : n.type === "camera"
+                            ? "IP-CAM · RTSP"
+                            : n.type === "pi"
+                              ? n.services && n.services.length > 0 ? n.services.join(" ") : "Pi · Linux"
+                              : n.services && n.services.length > 0
                             ? n.services.join(" ")
                             : OS_BADGE[n.osKind || "linux"]}
                   </text>

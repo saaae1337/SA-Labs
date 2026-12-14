@@ -1367,4 +1367,159 @@ export const LAB_WIFI_OFFICE: LabDoc = {
   ],
 };
 
-export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE, LAB_WIFI_OFFICE];
+/* ---------- Лаборатория 12: Видеонаблюдение + Raspberry Pi ---------- */
+
+export const LAB_CAM_PI: LabDoc = {
+  version: "1.2",
+  meta: {
+    id: "lab-cam-pi",
+    title: "Видеонаблюдение и мини-сервер на Raspberry Pi",
+    author: "SA Labs",
+    description:
+      "Классика сисадмина: IP-камера и Raspberry Pi в одной сети. Камера приходит с прошивкой из коробки (HTTP 80, RTSP 554, ONVIF 8899), а Pi — чистая плата: установите Raspberry Pi OS, назначьте адрес, поднимите веб-сервер и проверьте каналы iperf3.",
+    difficulty: "intermediate",
+    tags: ["intermediate", "camera", "rtsp", "onvif", "pi", "linux", "iperf3", "nginx"],
+    examMinutes: 25,
+  },
+  simulation: { seed: 421, timeScale: 1 },
+  nodes: [
+    {
+      id: "pc-ops", type: "pc", os: "linux", label: "PC-оператор",
+      position: { x: 110, y: 210 },
+      config: {
+        hostname: "pc-ops",
+        interfaces: [{ name: "eth0", ip: "192.168.40.100", prefix: 24, gateway: "192.168.40.1", mac: "AA.BB.CC.40.00.10", up: true }],
+        dnsServers: [],
+      },
+    },
+    {
+      id: "sw-1", type: "switch-l2", os: "cisco-ios-15", label: "SW-1",
+      position: { x: 370, y: 210 },
+      config: { hostname: "SW-1", vlans: [{ id: 1, name: "default" }], interfaces: [] },
+    },
+    {
+      id: "r-1", type: "router", os: "cisco-ios-15", label: "R-1 (шлюз IoT)",
+      position: { x: 630, y: 210 },
+      config: {
+        hostname: "R-1",
+        interfaces: [
+          { name: "Gi0/0", ip: "192.168.40.1", prefix: 24, up: true },
+          { name: "Gi0/1", ip: "10.9.9.2", prefix: 30, up: true },
+        ],
+        routes: [],
+      },
+    },
+    {
+      id: "cam-1", type: "camera", os: "linux", label: "CAM-1 (ворота)",
+      position: { x: 370, y: 400 },
+      config: {
+        hostname: "cam-gate",
+        interfaces: [{ name: "eth0", ip: "192.168.40.71", prefix: 24, mac: "AA.BB.CC.40.00.71", up: true }],
+      },
+    },
+    {
+      id: "pi-1", type: "pi", os: "linux", label: "PI-1 (мини-сервер)",
+      position: { x: 640, y: 400 },
+      config: {
+        hostname: "pi-lab",
+        os: { kind: "linux", state: "none", distro: "—" },
+        interfaces: [{ name: "eth0", mac: "AA.BB.CC.40.00.05", up: true }],
+      },
+    },
+    {
+      id: "srv-uplink", type: "server", os: "linux", label: "srv-core (10.9.9.1)",
+      position: { x: 890, y: 210 },
+      config: {
+        hostname: "srv-core",
+        interfaces: [{ name: "eth0", ip: "10.9.9.1", prefix: 30, gateway: "10.9.9.2", mac: "AA.BB.CC.40.00.99", up: true }],
+        services: {
+          sshd: { running: true },
+          nginx: { running: false, index: "<!doctype html>\n<html><body><h1>srv-core</h1></body></html>" },
+          named: { running: false, records: {} },
+          dhcpd: { running: false, interface: "eth0", start: "", end: "", prefix: 24, gateway: "" },
+        },
+      },
+    },
+  ],
+  links: [
+    { id: "lc1", from: "pc-ops:eth0", to: "sw-1:Gi0/1", type: "copper", length: 4 },
+    { id: "lc2", from: "sw-1:Gi0/2", to: "r-1:Gi0/0", type: "copper", length: 3 },
+    { id: "lc3", from: "sw-1:Gi0/3", to: "cam-1:eth0", type: "copper", length: 55 },
+    { id: "lc4", from: "sw-1:Gi0/4", to: "pi-1:eth0", type: "copper", length: 2 },
+    { id: "lc5", from: "r-1:Gi0/1", to: "srv-core:eth0", type: "copper", length: 12 },
+  ],
+  missions: [
+    {
+      id: "cp1",
+      title: "Шаг 1. Установите Raspberry Pi OS и назначьте адрес",
+      description:
+        "PI-1 — чистая плата без ОС. Двойной клик по PI-1 → «Система» → установите Raspberry Pi OS 12. Затем в терминале Pi назначьте адрес 192.168.40.5/24 (ip addr add 192.168.40.5/24 dev eth0) и убедитесь, что шлюз 192.168.40.1 пингуется. Проверьте себя: hostnamectl покажет ОС, а ss — слушающие порты.",
+      difficulty: "beginner",
+      checks: [
+        { type: "os-installed", node: "pi-1", os: "Raspberry Pi OS 12", desc: "На PI-1 установлена Raspberry Pi OS 12" },
+        { type: "ip-in-subnet", node: "pi-1", subnet: "192.168.40.0", prefix: 24, desc: "На eth0 Pi назначен адрес из сети 192.168.40.0/24" },
+        { type: "ping", from: "pi-1", to: "192.168.40.1", desc: "Шлюз R-1 (192.168.40.1) отвечает Pi" },
+      ],
+      hints: [
+        "ОС ставится в панели устройства: двойной клик → Система → выбрать Raspberry Pi OS 12 → «Установить».",
+        "ip addr add 192.168.40.5/24 dev eth0 — статический адрес.",
+        "ping 192.168.40.1 проверит шлюз.",
+        "hostnamectl | grep Operating — убедиться, что ОС на месте.",
+      ],
+      solution: "двойной клик PI-1 → Система → Raspberry Pi OS 12 → установить → ip addr add 192.168.40.5/24 dev eth0 → ping 192.168.40.1",
+    },
+    {
+      id: "cp2",
+      title: "Шаг 2. Поднимите веб-сервер на Pi",
+      description:
+        "Теперь Pi — мини-сервер. Запустите nginx (systemctl start nginx) и откройте страницу с PC-оператора: curl http://192.168.40.5. Попробуйте и SSH: ssh admin@192.168.40.5 (сервис sshd на Pi включён по умолчанию).",
+      difficulty: "beginner",
+      checks: [
+        { type: "service-state", node: "pi-1", service: "nginx", state: "running", desc: "nginx на PI-1 запущен" },
+        { type: "http-ok", from: "pc-ops", host: "192.168.40.5", desc: "PC-оператор получает страницу с Pi (HTTP 200)" },
+      ],
+      hints: [
+        "Терминал PI-1 → systemctl start nginx.",
+        "Проверка: curl http://192.168.40.5 с PC-оператора (адрес PC уже настроен).",
+        "Правый клик по PI-1 → «Веб-интерфейс (браузер)» — увидите страницу nginx визуально.",
+      ],
+      solution: "systemctl start nginx на pi-1 → curl http://192.168.40.5 с pc-ops",
+    },
+    {
+      id: "cp3",
+      title: "Шаг 3. Камера на связи: HTTP и RTSP",
+      description:
+        "CAM-1 уже получила адрес 192.168.40.71 из прошивки. Проверьте ping с PC, откройте веб-морду (правый клик по CAM-1 → «Веб-интерфейс») и попробуйте curl http://192.168.40.71 — прошивка отвечает собственной страницей. В CLI камеры команда rtsp покажет URL потока для VLC/NVR.",
+      difficulty: "beginner",
+      checks: [
+        { type: "ping", from: "pc-ops", to: "192.168.40.71", desc: "PC-оператор видит камеру" },
+        { type: "http-ok", from: "pc-ops", host: "192.168.40.71", desc: "Веб-морда камеры отвечает HTTP 200" },
+      ],
+      hints: [
+        "ping 192.168.40.71 — камера должна ответить с первого раза (прошивка готова).",
+        "curl http://192.168.40.71 — страница IPCAM-HTTPD.",
+        "В терминале камеры: rtsp — URL вида rtsp://192.168.40.71/stream1.",
+      ],
+      solution: "ping 192.168.40.71 → curl http://192.168.40.71 → браузер: http://192.168.40.71 → rtsp в CLI камеры",
+    },
+    {
+      id: "cp4",
+      title: "Шаг 4. Проверьте каналы iperf3",
+      description:
+        "Убедитесь, что канал до Pi честный: на PI-1 запустите iperf3 -s, затем с PC-оператора iperf3 -c 192.168.40.5 — утилита покажет пропускную способность реального пути (гигабит на меди). Отметьте: если в пути окажется Cat5 или Wi-Fi, iperf3 это покажет.",
+      difficulty: "intermediate",
+      checks: [
+        { type: "service-state", node: "pi-1", service: "sshd", state: "running", desc: "SSH на Pi работает (для удалённого управления)" },
+        { type: "ping", from: "pc-ops", to: "192.168.40.5", desc: "Канал PC ↔ Pi жив" },
+      ],
+      hints: [
+        "Терминал PI-1 → iperf3 -s (сервер слушает 5201).",
+        "Терминал PC-оператора → iperf3 -c 192.168.40.5.",
+        "Затем то же с камерой: в CLI камеры iperf3 недоступен — прошивка лёгкая; проверьте ss на Pi: порт 5201 будет LISTEN.",
+      ],
+      solution: "iperf3 -s на pi-1 → iperf3 -c 192.168.40.5 на pc-ops → ~940 Мбит/с по гигабитной меди",
+    },
+  ],
+};
+
+export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE, LAB_WIFI_OFFICE, LAB_CAM_PI];

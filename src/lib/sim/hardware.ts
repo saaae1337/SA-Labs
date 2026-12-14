@@ -243,6 +243,14 @@ export const DEVICE_SPECS: Record<string, DeviceSpec> = {
     ports: [conRj("Gi0/0"), conRj("Gi0/1"), conRj("Gi0/2"), conRj("Gi0/3"), conConsole("Con0/0"), conC14()],
     desc: "Роутер: 4×1G RJ45 (Gi0/0…Gi0/3), console-порт и вход БП C14.",
   },
+  mikrotik: {
+    platform: "MikroTik hEX RB750Gr3", cores: 2, ramMiB: 256, diskGiB: 1,
+    ports: [
+      conRj("ether1"), conRj("ether2"), conRj("ether3"), conRj("ether4"), conRj("ether5"),
+      conUsba("usb1"),
+    ],
+    desc: "MikroTik hEX: 5×1G RJ45, USB. RouterOS 7 из коробки: ether1 — WAN с DHCP-клиентом, LAN 192.168.88.1/24 на ether2; CLI с деревом меню (/ip address…), ping в формате RouterOS, masquerade, /export, WebFig на порту 80. Питание — внешний БП.",
+  },
   firewall: {
     platform: "Firewall Appliance", cores: 4, ramMiB: 4096, diskGiB: 64,
     ports: [
@@ -268,6 +276,16 @@ export const DEVICE_SPECS: Record<string, DeviceSpec> = {
     platform: "NAS Appliance 4-bay (DSM)", cores: 4, ramMiB: 8192, diskGiB: 8192,
     ports: [conRj("eth0"), conRj("eth1"), conSfp("eth2"), conUsba("usb0"), conC14()],
     desc: "Сетевое хранилище: 2×1G RJ45 (link aggregation), 1×10G SFP+, USB, вход БП C14. Из коробки: DSM с веб-мордой на порту 5000, SMB/NFS.",
+  },
+  camera: {
+    platform: "IP Dome Camera (ONVIF)", cores: 1, ramMiB: 512, diskGiB: 32,
+    ports: [conRj("eth0"), conC14("psu")],
+    desc: "IP-камера: RJ45 (PoE/данные), вход блока питания. Прошивка из коробки: HTTP 80 (веб-морда), RTSP 554, ONVIF 8899, запись на SD-карту.",
+  },
+  pi: {
+    platform: "Raspberry Pi 5 (ARM64)", cores: 4, ramMiB: 8192, diskGiB: 64,
+    ports: [conRj("eth0"), conUsba("ttyUSB0")],
+    desc: "Одноплатный компьютер: Gigabit Ethernet, USB-UART, собственный БП (шнур не нужен). Ставьте ОС и превращайте в DNS/DHCP/веб-сервер или аналога Pi-hole.",
   },
   printer: {
     platform: "LaserJet Pro M404 (JetDirect)", cores: 1, ramMiB: 512, diskGiB: 2,

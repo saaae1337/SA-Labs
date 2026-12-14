@@ -57,6 +57,8 @@ export default function Docs() {
         <tbody>
           <tr><td>ПК (Linux)</td><td>iproute2-стиль</td><td>ip, ping, dhclient, dig, curl, traceroute, ssh, resolv, cat</td></tr>
           <tr><td>Сервер (Linux)</td><td>iproute2 + systemctl</td><td>всё как у ПК + службы: sshd, nginx, bind9 (named), dhcpd</td></tr>
+          <tr><td>Raspberry Pi 5 (Linux)</td><td>iproute2 + systemctl</td><td>ставьте Raspberry Pi OS / Ubuntu ARM64 — полноценный мини-сервер: службы, SSH, nginx, аналог Pi-hole через bind9</td></tr>
+          <tr><td>IP-камера (ONVIF)</td><td>busybox прошивки</td><td>из коробки: HTTP 80 (веб-морда с живым кадром), RTSP 554, ONVIF 8899, ip/dhclient, motion, sdcard</td></tr>
           <tr><td>Коммутатор L2 (Cisco IOS)</td><td>IOS</td><td>VLAN 802.1Q, access/trunk, STP, MAC-таблица, portfast</td></tr>
           <tr><td>Коммутатор L3 (Cisco IOS)</td><td>IOS</td><td>всё из L2 + SVI (interface vlan N), ip routing, маршрутизация между VLAN, OSPF на SVI, 2×40G QSFP+</td></tr>
           <tr><td>Роутер (Cisco IOS)</td><td>IOS</td><td>интерфейсы, статика, OSPFv2, DHCP-пулы, NAT/PAT, ACL, traceroute</td></tr>
@@ -66,6 +68,7 @@ export default function Docs() {
           <tr><td>Сетевой принтер</td><td>JetDirect (ограниченный)</td><td>прошивка всегда готова, HTTP 80 / LPD 515 / RAW 9100, ping, arp</td></tr>
           <tr><td>Облако провайдера (ISP)</td><td>IOS</td><td>DHCP-пул абонентам, DNS 8.8.8.8/8.8.4.4, HTTP-хосты example.net/example.com — внешний мир</td></tr>
           <tr><td>PDU стойки</td><td>pdu (show outlets)</td><td>8 розеток C13 + вход C14: гейтинг питания устройств шнуром IEC C13→C14</td></tr>
+          <tr><td>NAS-хранилище</td><td>Linux (DSM/OMV)</td><td>DSM 7.2: веб-морда :5000, SMB/NFS, RAID 5 · или установите OpenMediaVault 7 — свой интерфейс на :80</td></tr>
         </tbody>
       </table>
 
@@ -127,6 +130,17 @@ nmcli dev wifi list                   nmcli dev wifi connect <SSID> password <pw
 nmcli dev disconnect                  nmcli dev status
 ssh [user@]<ip>                       telnet <ip>
 hostname <имя>`}</div>
+      <h3>Система, логи и производительность</h3>
+      <div className="code-block">{`iperf3 -s                             ! сервер на порту 5201
+iperf3 -c 192.168.1.10 [-t 10]        ! тест скорости по реальному пути
+ss                                    ! слушающие сокеты (22/80/53/67/5201)
+ps                                    ! процессы (systemd, nginx, sshd…)
+journalctl [-u nginx]                 ! журнал службы
+hostnamectl                           ! ОС, ядро, платформа
+hostnamectl set-hostname web01        ! сменить имя
+timedatectl                           ! время, зона, NTP
+whoami  ·  ls [-l]  ·  ls /etc`}</div>
+      <div className="note"><b>iperf3 считает по-настоящему.</b> Клиент подключается только к узлу, где запущен <code>iperf3 -s</code>, и измеряет узкое место реального пути: медь Cat5 покажет ~94 Мбит/с, гигабит — ~940, Wi-Fi — ~280. Это тот же расчёт, что и у анимации пакетов на канвасе.</div>
       <div className="note"><b>tcpdump.</b> Живой перехват кадров на интерфейсе (или <code>-i any</code>) прямо в терминале: ARP-запросы, DHCP DORA, DNS-запросы, TCP-рукопожатия — с таймстампами и длиной кадра. Остановка — Ctrl+C.</div>
       <div className="note"><b>SSH.</b> Сессия открывается, если до цели есть L3-маршрут и служба sshd запущена. Внутри сессии вы работаете в CLI удалённого устройства; <code>exit</code> возвращает на исходный узел.</div>
 
@@ -383,7 +397,10 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</div>
         <li><b>Linux</b> (Debian 12, Ubuntu 24.04) — полный iproute2-набор: ip, ping, dhclient, dig, curl, traceroute, ssh, systemctl + службы.</li>
         <li><b>Windows 11</b> — cmd.exe: ipconfig [/all|/renew], ping [-n], tracert, nslookup, route print, arp -a, systeminfo.</li>
         <li><b>Android 15</b> — оболочка телефона: ping, ip, curl (сеть через USB-C→Ethernet адаптер).</li>
+        <li><b>Raspberry Pi OS 12 / Ubuntu ARM64</b> (только Raspberry Pi) — как Linux-сервер: systemd-службы, nginx, bind9 — из Pi получается DNS-узел а-ля Pi-hole.</li>
+        <li><b>OpenMediaVault 7</b> (NAS) — вторая ОС хранилища: веб-интерфейс на :80 (тогда как DSM слушает :5000).</li>
         <li><b>Proxmox VE 8.2</b> (только сервер) — превращает сервер в гипервизор: см. раздел 21.</li>
+        <li><b>Прошивки из коробки</b> — принтер (JetDirect) и IP-камера (IPCAM 4.36) уже готовы к работе: ОС не ставится, HTTP отвечает сразу.</li>
       </ul>
       <p>
         Питание — реалистичное: <code>poweroff</code> в CLI или кнопка в панели гасит устройство (порты падают, служба
@@ -446,6 +463,28 @@ systemctl list-units          # pveproxy (Web UI 8006), pvedaemon…`}</div>
         <li>OSPF: hello → смежность → Router-LSA лавиной → LSDB → SPF-Дейкстра → маршруты [110/cost] в таблицу.</li>
         <li>DES живёт в Web Worker и не блокирует интерфейс; обмен — сообщениями.</li>
       </ul>
+
+      <h2 id="webui"><span className="no">24</span>Веб-интерфейсы устройств</h2>
+      <p>
+        У многих устройств есть собственный веб-интерфейс — как в жизни: правый клик → «Веб-интерфейс (браузер)»
+        открывает плавающий браузер оператора. Страница появится только если у устройства есть IP, питание и
+        слушающий HTTP-порт — иначе честная ошибка браузера (timeout / refused / unresolved).
+      </p>
+      <table>
+        <thead><tr><th>Устройство / ОС</th><th>Адрес</th><th>Что внутри</th></tr></thead>
+        <tbody>
+          <tr><td>Proxmox VE</td><td className="mono">https://ip:8006</td><td>Web UI PVE: сводка, гости, снимки, бэкапы</td></tr>
+          <tr><td>NAS · DSM 7.2</td><td className="mono">http://ip:5000</td><td>Обзор, хранилище RAID 5, общие папки, службы</td></tr>
+          <tr><td>NAS · OpenMediaVault 7</td><td className="mono">http://ip</td><td>Диски SMART, том data, службы, пользователи</td></tr>
+          <tr><td>IP-камера</td><td className="mono">http://ip</td><td>Живой кадр (день/ночь), профили потока main/sub, RTSP-URL, детекция движения, SD-карта</td></tr>
+          <tr><td>Роутер / коммутатор / файрвол</td><td className="mono">http://ip</td><td>Встроенные страницы управления (зоны, порты)</td></tr>
+          <tr><td>Принтер JetDirect</td><td className="mono">http://ip</td><td>Статус, тонер, службы печати</td></tr>
+          <tr><td>Точка доступа</td><td className="mono">http://ip</td><td>SSID, WPA2, клиенты, канал</td></tr>
+          <tr><td>Сервер / Raspberry Pi с nginx</td><td className="mono">http://ip</td><td>Страница веб-сервера (содержимое правится в «Службах»)</td></tr>
+          <tr><td>Облако провайдера</td><td className="mono">http://example.net</td><td>Внешние HTTP-хосты через WAN</td></tr>
+        </tbody>
+      </table>
+      <div className="note"><b>curl-знакомство.</b> Все эти страницы отвечают и через <code>curl</code> из терминала: HTTP-транзакция (TCP-рукопожатие, GET, ответ) полностью симулируется и видна в tcpdump.</div>
     </div>
     </div>
   );

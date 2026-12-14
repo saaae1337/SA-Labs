@@ -4,7 +4,7 @@ import { Host } from "../src/lib/sim/devices/host";
 import { Router } from "../src/lib/sim/devices/router";
 import { SwitchL2 } from "../src/lib/sim/devices/switch";
 import { SwitchL3 } from "../src/lib/sim/devices/switch3";
-import { LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE } from "../src/lib/sim/labs";
+import { LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE, LAB_WIFI_OFFICE, LAB_CAM_PI } from "../src/lib/sim/labs";
 import {
   LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL,
 } from "../src/lib/sim/labs";
@@ -992,6 +992,187 @@ console.log("=== Тест 28: Облако провайдера (DHCP, NAT, DNS,
     return collectOutput(e);
   })();
   ok(nx.includes("NXDOMAIN"), "неизвестное имя → NXDOMAIN");
+}
+
+/* === Тест 29: IP-камера + Raspberry Pi + iperf3 === */
+console.log("=== Тест 29: IP-камера, Raspberry Pi, iperf3 ===");
+{
+  const e = new Engine(deepClone(LAB_CAM_PI));
+  e.fastForward(500);
+  const cam = e.nodes.get("cam-1") as Host;
+  const pi = e.nodes.get("pi-1") as Host;
+  const pc = e.nodes.get("pc-ops") as Host;
+
+  // камера: прошивка из коробки, статический адрес, busybox-CLI
+  ok(cam.os.state === "ready", "прошивка камеры готова из коробки");
+  ok(cam.os.distro.includes("IPCAM"), "дистрибутив — IPCAM Firmware");
+  ok(!!(cam.port("eth0") as any).ip, "адрес камеры задан из прошивки");
+  const rtsp = cam.cliExec("rtsp").join("\n");
+  ok(rtsp.includes("/stream1") && rtsp.includes("554"), "rtsp показывает URL потока");
+  const mo = cam.cliExec("motion off").join("\n");
+  ok(mo.includes("выключена"), "motion off работает");
+  ok(cam.cliExec("systemctl list-units").join("\n").includes("Invalid"), "камера не даёт systemctl");
+
+  // веб-морда камеры: HTTP 200 через реальный TCP
+  const camHttp = e.simHttp(pc, "192.168.40.71", "/");
+  ok(camHttp.status === 200, `HTTP-морда камеры отвечает 200`);
+
+  // ping с PC до камеры
+  const p1 = pingViaCli(e, "pc-ops", "192.168.40.71");
+  ok(p1.includes("received"), "ping PC → камера");
+
+  // Pi: без ОС → установить Raspberry Pi OS → адрес → ping шлюза
+  ok(pi.os.state === "none", "Pi изначально без ОС");
+  e.installOs("pi-1", "Raspberry Pi OS 12");
+  e.fastForward(9000);
+  ok(pi.os.state === "ready" && pi.os.distro.includes("Raspberry"), "Raspberry Pi OS установлена");
+  ok(pi.isServer, "Pi — серверная платформа (systemctl доступен)");
+  pi.cliExec("ip addr add 192.168.40.5/24 dev eth0");
+  e.fastForward(100);
+  const p2 = pingViaCli(e, "pi-1", "192.168.40.1");
+  ok(p2.includes("received"), "ping Pi → шлюз R-1");
+
+  // службы на Pi: nginx → HTTP 200 с PC
+  pi.cliExec("systemctl start nginx");
+  e.fastForward(300);
+  ok(pi.svcRunning.has("nginx"), "nginx запущен на Pi");
+  const piHttp = e.simHttp(pc, "192.168.40.5", "/");
+  ok(piHttp.status === 200, `страница nginx с Pi отдаётся (${piHttp.status ?? piHttp.err})`);
+
+  // новые команды системы
+  ok(pi.cliExec("hostnamectl").join("\n").includes("Raspberry"), "hostnamectl показывает ОС");
+  ok(pi.cliExec("ps").join("\n").includes("nginx"), "ps показывает nginx");
+  const jr = pi.cliExec("journalctl -u nginx").join("\n");
+  ok(jr.includes("nginx.service") || jr.includes("systemd"), "journalctl -u nginx");
+  ok(pi.cliExec("whoami").join("" ).trim().length > 0, "whoami");
+  ok(pc.cliExec("ls /etc").join("\n").includes("resolv.conf"), "ls /etc");
+
+  // iperf3: без сервера — отказ; с сервером — скорость пути
+  const ipNo = pc.cliExec("iperf3 -c 192.168.40.5").join("\n");
+  e.fastForward(500);
+  collectOutput(e);
+  ok(ipNo.includes("Connection refused"), "iperf3 без сервера — Connection refused");
+  pi.cliExec("iperf3 -s");
+  e.fastForward(200);
+  ok(pi.iperfServer, "iperf3-сервер слушает 5201");
+  ok(pi.cliExec("ss").join("\n").includes("5201"), "ss показывает порт 5201");
+  const ipYes = (() => {
+    pc.cliExec("iperf3 -c 192.168.40.5");
+    e.fastForward(6000);
+    return collectOutput(e);
+  })();
+  ok(ipYes.includes("Mbits/sec") && ipYes.includes("iperf Done."), `iperf3 измерил путь`, ipYes.split("\n")[3]?.trim().slice(0, 60));
+
+  // OMV: NAS при выборе OpenMediaVault рендерится с OMV-адресом :80 (логика serviceOnPort на клиенте; ядро — только ОС)
+  const nasDoc = deepClone(LAB_CAM_PI);
+  nasDoc.nodes.push({
+    id: "nas-omv", type: "nas", os: "linux", label: "NAS-OMV",
+    position: { x: 890, y: 400 },
+    config: { hostname: "omv-lab", os: { kind: "linux", state: "ready", distro: "OpenMediaVault 7" }, interfaces: [{ name: "eth0", ip: "192.168.40.90", prefix: 24, up: true }] },
+  } as any);
+  nasDoc.links.push({ id: "lomv", from: "nas-omv:eth0", to: "sw-1:Gi0/5", type: "copper", length: 3 } as any);
+  const e2 = new Engine(nasDoc);
+  e2.fastForward(300);
+  const omv = e2.nodes.get("nas-omv") as Host;
+  const pc2 = e2.nodes.get("pc-ops") as Host;
+  ok(omv.os.distro.includes("OpenMediaVault"), "NAS может работать на OMV 7");
+  const omvHttp = e2.simHttp(pc2, "192.168.40.90", "/");
+  ok(omvHttp.status !== undefined, `HTTP на :80 NAS-OMV отвечает (${omvHttp.status ?? omvHttp.err})`);
+}
+
+/* === Тест 30: MikroTik hEX (RouterOS 7) === */
+console.log("=== Тест 30: MikroTik hEX — RouterOS CLI, DHCP WAN, masquerade NAT ===");
+{
+  const e = new Engine(deepClone(LAB_CAM_PI));
+  e.addNode("mt-1", "mikrotik", "MT-1", { x: 700, y: 300 });
+  e.addNode("cloud-1", "cloud", "ISP", { x: 980, y: 150 });
+  e.addNode("pc-lan", "pc", "PC-LAN", { x: 430, y: 470 }, "none");
+  const r1 = e.addLink("mt-1", "ether1", "cloud-1", "Gi0/0", "utp-cat5e", 5);
+  ok(r1.ok, "WAN: ether1 ↔ облако провайдера", r1.reason);
+  const r2 = e.addLink("pc-lan", "eth0", "mt-1", "ether2", "utp-cat5e", 3);
+  ok(r2.ok, "LAN: PC ↔ ether2", r2.reason);
+  const mt = e.nodes.get("mt-1") as any;
+  ok(!!mt, "MikroTik создан и подключён");
+
+  // заводская конфигурация: LAN-адрес 192.168.88.1/24 на ether2
+  const addrOut = mt.cliExec("/ip address print").join("\n");
+  ok(addrOut.includes("192.168.88.1/24") && addrOut.includes("ether2"), "/ip address print показывает заводской адрес");
+  ok(mt.cliExec("/interface print").join("\n").includes("ether5"), "/interface print показывает все 5 портов");
+
+  // дерево меню: cd в /ip address, print без пути, .. наверх, абсолютный путь
+  ok(mt.cliExec("ip address").join("") === "", "cd в ветку /ip address");
+  ok(mt.cliPrompt().includes("/ip address"), "prompt отражает текущий путь", mt.cliPrompt());
+  ok(mt.cliExec("print").join("\n").includes("192.168.88.1/24"), "print внутри ветки");
+  ok(mt.cliExec("..").join("") === "", ".. на уровень вверх");
+  ok(mt.cliPrompt() === "[admin@MT-1] /ip> ", "prompt после .. — /ip", mt.cliPrompt());
+  ok(mt.cliExec("/ip route print").join("\n").toLowerCase().includes("dst-address"), "абсолютный путь /ip route print");
+  const bad = mt.cliExec("bogus").join("\n");
+  ok(bad.includes("bad command name"), "bad command name для неизвестной команды");
+  ok(mt.cliExec("/system identity print").join("\n").includes("MT-1"), "/system identity print");
+
+  // DHCP-клиент на ether1 получает адрес от облака + default route
+  e.fastForward(15000);
+  const wanOut = mt.cliExec("/ip dhcp-client print").join("\n");
+  ok(wanOut.includes("bound"), "dhcp-client на ether1 получил адрес (bound)", wanOut.trim().split("\n").pop() || "");
+  const routeOut = mt.cliExec("/ip route print").join("\n");
+  ok(routeOut.includes("0.0.0.0/0"), "default route от DHCP-клиента (add-default-route=yes)");
+
+  // masquerade
+  const natAdd = mt.cliExec("/ip firewall nat add chain=srcnat action=masquerade out-interface=ether1").join("\n");
+  ok(natAdd.length === 0 && (mt as any).natOverload?.outsideIf === "ether1", "masquerade добавлен на ether1");
+  ok(mt.cliExec("/ip firewall nat print").join("\n").includes("masquerade"), "/ip firewall nat print");
+
+  // ПК без ОС → Debian → адрес → ping в интернет через MikroTik NAT
+  const pc = e.nodes.get("pc-lan") as Host;
+  ok(pc.os.state === "none", "PC-LAN изначально без ОС");
+  e.installOs("pc-lan", "Debian 12");
+  e.fastForward(9000);
+  ok(pc.os.state === "ready", "Debian 12 установлена на PC-LAN");
+  pc.cliExec("ip addr add 192.168.88.10/24 dev eth0");
+  pc.cliExec("ip route add default via 192.168.88.1");
+  pc.cliExec("resolv 8.8.8.8");
+  e.fastForward(200);
+  const p8 = pingViaCli(e, "pc-lan", "8.8.8.8");
+  ok(/\d received/.test(p8) && p8.includes("0% packet loss"), "ping 8.8.8.8 из LAN через MikroTik masquerade", p8.split("\n").slice(-3).join(" ").slice(0, 90));
+  const pLan = pingViaCli(e, "pc-lan", "192.168.88.1");
+  ok(/\d received/.test(pLan) && pLan.includes("0% packet loss"), "ping до шлюза 192.168.88.1");
+
+  // /export и identity set
+  const exp = mt.cliExec("/export").join("\n");
+  ok(exp.includes("/ip address add address=192.168.88.1/24") && exp.includes("masquerade"), "/export печатает конфигурацию командами");
+  mt.cliExec("/system identity set name=GW-OFFICE");
+  ok(mt.cliPrompt().includes("GW-OFFICE"), "/system identity set меняет имя в prompt");
+  // ping в формате RouterOS
+  mt.cliExec("/ping 192.168.88.1 -c 1");
+  e.fastForward(8000, () => !(mt as any).activePing);
+  const rosPing = collectOutput(e);
+  ok(rosPing.includes("sent=1 received=") && rosPing.includes("packet-loss="), "ping в формате RouterOS (sent/received/packet-loss)", rosPing.trim().split("\n").slice(-1)[0] || "");
+}
+
+/* === Тест 31: OpenWrt на Raspberry Pi (uci, LuCI) === */
+console.log("=== Тест 31: OpenWrt 23.05 на Raspberry Pi — uci ===");
+{
+  const e = new Engine(deepClone(LAB_CAM_PI));
+  const pi = e.nodes.get("pi-1") as Host;
+  ok(pi.os.state === "none", "Pi без ОС");
+  e.installOs("pi-1", "OpenWrt 23.05.3");
+  e.fastForward(9000);
+  ok(pi.os.state === "ready" && pi.os.distro.includes("OpenWrt"), "OpenWrt 23.05 установлена");
+  ok(pi.os.user === "root", "OpenWrt работает от root");
+  pi.cliExec("ip addr add 192.168.40.7/24 dev eth0");
+  e.fastForward(100);
+
+  const show = pi.cliExec("uci show").join("\n");
+  ok(show.includes("network.lan") && show.includes("eth0"), "uci show печатает /etc/config/network");
+  ok(pi.cliExec("uci show wireless").join("\n").includes("section не найдена"), "uci show на неизвестную секцию — честная ошибка");
+  ok(pi.cliExec("uci set network.lan.ipaddr=192.168.40.9").join("").length === 0, "uci set ipaddr");
+  ok(pi.cliExec("uci changes").join("\n").includes("192.168.40.9"), "uci changes показывает отложенное изменение");
+  pi.cliExec("uci commit");
+  e.fastForward(100);
+  const after = pi.cliExec("ip addr show eth0").join("\n");
+  ok(after.includes("192.168.40.9"), "uci commit применил адрес к eth0");
+  ok(pi.cliPrompt().includes("root@") && pi.cliPrompt().includes("#"), "prompt root@…# (busybox)");
+  ok(pi.cliExec("uci show").join("\n").includes("192.168.40.9"), "uci show отражает применённый адрес");
 }
 
 console.log(`\nИтог: ${passed} OK, ${failed} FAIL`);
