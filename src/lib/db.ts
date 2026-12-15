@@ -55,5 +55,11 @@ export async function deleteLab(id: string): Promise<void> {
 }
 
 export function uid(prefix = "n"): string {
+  // crypto.randomUUID где доступен — без коллизий; фолбэк для старых сред
+  try {
+    if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+      return `${prefix}-${crypto.randomUUID().slice(0, 12)}`;
+    }
+  } catch {}
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-4)}`;
 }

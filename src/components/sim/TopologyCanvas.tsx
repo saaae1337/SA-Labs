@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSim, sendRaw } from "@/lib/store";
 import { deviceIcon, ConnectorGlyph, CableGlyph } from "./icons";
-import { TopoNodeView, TopoLinkView, SiteCfg, fmtClock, siteKindLabel, siteKindLevel, SITE_KINDS } from "@/lib/sim/core";
+import { TopoNodeView, TopoLinkView, SiteCfg, siteKindLabel, siteKindLevel, SITE_KINDS } from "@/lib/sim/core";
 import { CABLES, CABLE_CATEGORIES, cableById, cableShort, checkConnector, CONNECTOR_LABEL } from "@/lib/sim/hardware";
 
 const NODE_W = 96, NODE_H = 92;
@@ -108,14 +108,14 @@ const bezierAt = (a: Pt, c: Pt, b: Pt, t: number): Pt => ({
 });
 
 const PKT_COLORS: Record<string, string> = {
-  arp: "#E9AC62",
-  dhcp: "#A7BDCF",
-  dns: "#CFA183",
-  http: "#96C294",
-  tcp: "#A7BDCF",
-  "icmp-echo": "#E9AC62",
-  "icmp-reply": "#96C294",
-  "icmp-err": "#DC8471",
+  arp: "#B98224",
+  dhcp: "#5F7E96",
+  dns: "#8A6D3B",
+  http: "#57855B",
+  tcp: "#5F7E96",
+  "icmp-echo": "#B98224",
+  "icmp-reply": "#57855B",
+  "icmp-err": "#B5533F",
 };
 
 const OS_BADGE: Record<string, string> = {
@@ -142,7 +142,6 @@ export default function TopologyCanvas() {
   const removeSelected = useSim((s) => s.removeSelected);
   const estClock = useSim((s) => s.estClock);
   const canvasMode = useSim((s) => s.canvasMode);
-  const setCanvasMode = useSim((s) => s.setCanvasMode);
   const openContextMenu = useSim((s) => s.openContextMenu);
   const openDeviceWindow = useSim((s) => s.openDeviceWindow);
   const pathResult = useSim((s) => s.pathResult);
@@ -224,19 +223,30 @@ export default function TopologyCanvas() {
     return { x: (clientX - rect.left - view.x) / view.k, y: (clientY - rect.top - view.y) / view.k };
   }, [view]);
 
-  const onWheel = (e: React.WheelEvent) => {
+  /* зум колесом: нативный non-passive слушатель — React вешает onWheel пассивно,
+     и e.preventDefault() в нём вызывает console-ошибку */
+  const onWheel = useCallback((e: WheelEvent) => {
     e.preventDefault();
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return;
     const mx = e.clientX - rect.left, my = e.clientY - rect.top;
     const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-    const k = Math.min(2.6, Math.max(0.3, view.k * factor));
-    setView({
-      k,
-      x: mx - ((mx - view.x) / view.k) * k,
-      y: my - ((my - view.y) / view.k) * k,
+    setView((v) => {
+      const k = Math.min(2.6, Math.max(0.3, v.k * factor));
+      return {
+        k,
+        x: mx - ((mx - v.x) / v.k) * k,
+        y: my - ((my - v.y) / v.k) * k,
+      };
     });
-  };
+  }, []);
+
+  useEffect(() => {
+    const el = svgRef.current?.parentElement;
+    if (!el) return;
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [onWheel]);
 
   const fit = () => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -274,16 +284,13 @@ export default function TopologyCanvas() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canvasMode]);
 
-  // F — вписать топологию, 1..6 — режимы канваса (если курсор не в поле ввода)
+  // F — вписать топологию (если курсор не в поле ввода); 1..6 обрабатывает Simulator
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.classList?.contains("xterm-helper-textarea")) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key.toLowerCase() === "f") { e.preventDefault(); fit(); return; }
-      const modes = ["logic", "phys", "geo", "xray", "routes", "traffic"] as const;
-      const idx = parseInt(e.key, 10);
-      if (idx >= 1 && idx <= modes.length) { e.preventDefault(); useSim.getState().setCanvasMode(modes[idx - 1]); }
+      if (e.key.toLowerCase() === "f") { e.preventDefault(); fit(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -320,9 +327,12 @@ export default function TopologyCanvas() {
       siteDragRef.current = { ...sd, dx: w.x - sd.grabX - site.x, dy: w.y - sd.grabY - site.y };
       setTick((x) => x + 1);   // перерисовать зону и её участников
     } else if (panRef.current) {
-      const dx = e.clientX - panRef.current.x;
-      const dy = e.clientY - panRef.current.y;
-      setView((v) => ({ ...v, x: panRef.current!.vx + dx, y: panRef.current!.vy + dy }));
+      // фикс краша: setView выполняется отложенно, а panRef.current к тому моменту
+      // может быть уже обнулён в onPointerUp — захватываем значения в локальные константы
+      const pan = panRef.current;
+      const dx = e.clientX - pan.x;
+      const dy = e.clientY - pan.y;
+      setView((v) => ({ ...v, x: pan.vx + dx, y: pan.vy + dy }));
     }
   };
 
@@ -388,7 +398,8 @@ export default function TopologyCanvas() {
 
   /* ---------- физическая геометрия (режимы «Ф» и «К») ---------- */
 
-  const physMode = canvasMode === "phys" || canvasMode === "geo";
+  /* кабельная геометрия (провис, натяжение) используется режимом карты */
+  const physMode = canvasMode === "geo";
 
   /** позиция узла при отрисовке: локальный drag + сдвиг зоны при перетаскивании площадки */
   const renderPos = (n: TopoNodeView): Pt => {
@@ -483,14 +494,14 @@ export default function TopologyCanvas() {
 
   const cableStyleOf = (l: TopoLinkView): { stroke: string; width: number; dash?: string } => {
     const spec = cableById(l.cable || "utp-cat5e");
-    if (!l.up) return { stroke: "#8A6053", width: 2, dash: "5 4" };
-    if (l.air) return { stroke: "#A7BDCF", width: 1.8, dash: "3 5" };
+    if (!l.up) return { stroke: "#9C6B5B", width: 2, dash: "5 4" };
+    if (l.air) return { stroke: "#5F7E96", width: 1.8, dash: "3 5" };
     switch (spec?.style) {
-      case "fiber": return { stroke: "#CFA183", width: 2.4, dash: "10 3" };
-      case "twinax": return { stroke: "#A7BDCF", width: 4 };
-      case "console": return { stroke: "#CFA183", width: 1.4, dash: "2 3" };
-      case "power": return { stroke: "#DC8471", width: 1.8, dash: "9 2 2 2" };
-      default: return { stroke: "#5C5340", width: 2 };
+      case "fiber": return { stroke: "#B06A28", width: 2.4, dash: "10 3" };
+      case "twinax": return { stroke: "#5F7E96", width: 4 };
+      case "console": return { stroke: "#8A6D3B", width: 1.4, dash: "2 3" };
+      case "power": return { stroke: "#B5533F", width: 1.8, dash: "9 2 2 2" };
+      default: return { stroke: "#6E6757", width: 2 };
     }
   };
 
@@ -527,7 +538,7 @@ export default function TopologyCanvas() {
   };
 
   return (
-    <div className="canvas-wrap" onWheel={onWheel}>
+    <div className="canvas-wrap">
       <svg
         ref={svgRef}
         className="topo-svg"
@@ -544,7 +555,7 @@ export default function TopologyCanvas() {
       >
         <defs>
           <pattern id="dotgrid" width="26" height="26" patternUnits="userSpaceOnUse">
-            <circle cx="1.25" cy="1.25" r="1.25" fill="#3A301E" />
+            <circle cx="1.25" cy="1.25" r="1.25" fill="#B9B09A" />
           </pattern>
         </defs>
         <rect className="grid-rect" width="100%" height="100%" fill={settings.grid ? "url(#dotgrid)" : "none"} />
@@ -656,9 +667,9 @@ export default function TopologyCanvas() {
             const onPath = pathLinkIds.has(l.id);
             const traffic = trafficByLink.get(l.id) || 0;
             const trafficW = Math.min(6, 2 + traffic * 0.8);
-            const trafficColor = traffic === 0 ? "#5C5340" : traffic < 3 ? "#A7BDCF" : traffic < 6 ? "#E9AC62" : "#DC8471";
+            const trafficColor = traffic === 0 ? "#9C947F" : traffic < 3 ? "#5F7E96" : traffic < 6 ? "#B98224" : "#B5533F";
             const base = cableStyleOf(l);
-            const stroke = onPath ? "#E9AC62" : sel ? "#E9AC62" : canvasMode === "traffic" ? trafficColor : base.stroke;
+            const stroke = onPath ? "#B06A28" : sel ? "#B06A28" : canvasMode === "traffic" ? trafficColor : base.stroke;
             const width = onPath ? 3.5 : canvasMode === "traffic" ? trafficW : sel ? 3 : base.width;
             const dash = onPath ? undefined : !l.up ? "5 4" : base.dash;
             const isConsole = l.cable === "console";
@@ -680,7 +691,7 @@ export default function TopologyCanvas() {
                     <path
                       d={`M${geo.a.x},${geo.a.y} Q${geo.c.x},${geo.c.y} ${geo.b.x},${geo.b.y}`}
                       fill="none"
-                      stroke={geo.taut && !sel && !onPath && canvasMode !== "traffic" ? "#DC8471" : stroke}
+                      stroke={geo.taut && !sel && !onPath && canvasMode !== "traffic" ? "#B5533F" : stroke}
                       strokeWidth={width}
                       strokeDasharray={dash}
                       strokeLinecap="round"
@@ -735,8 +746,8 @@ export default function TopologyCanvas() {
                   return (
                     <g style={{ pointerEvents: "none" }}>
                       <circle cx={mx} cy={my} r={5.5} className="air-glyph" />
-                      <path d={`M${mx - 3.6},${my + 1.4} a5.2 5.2 0 0 1 7.2 0`} stroke="#A7BDCF" strokeWidth="1.1" fill="none" transform={`rotate(180 ${mx} ${my + 1.4})`} />
-                      <circle cx={mx} cy={my + 2.4} r={1.15} fill="#A7BDCF" />
+                      <path d={`M${mx - 3.6},${my + 1.4} a5.2 5.2 0 0 1 7.2 0`} stroke="#5F7E96" strokeWidth="1.1" fill="none" transform={`rotate(180 ${mx} ${my + 1.4})`} />
+                      <circle cx={mx} cy={my + 2.4} r={1.15} fill="#5F7E96" />
                     </g>
                   );
                 })()}
@@ -781,7 +792,7 @@ export default function TopologyCanvas() {
                 ? { x: ep.x1 + (ep.x2 - ep.x1) * t, y: ep.y1 + (ep.y2 - ep.y1) * t }
                 : { x: ep.x2 + (ep.x1 - ep.x2) * t, y: ep.y2 + (ep.y1 - ep.y2) * t };
             }
-            const color = PKT_COLORS[a.kind] || "#E9AC62";
+            const color = PKT_COLORS[a.kind] || "#B98224";
             return <rect key={a.id} className="pkt" x={p.x - 3.5} y={p.y - 3.5} width={7} height={7} fill={color} opacity={raw > 1 ? 0 : 0.95} />;
           })}
 
@@ -846,7 +857,7 @@ export default function TopologyCanvas() {
               cur = hopsPts[curPhase.at];
             }
             const atNode = curPhase.kind === "dwell" ? hopsPts[curPhase.at] : null;
-            const pktColor = fwd ? "#E9AC62" : "#96C294";
+            const pktColor = fwd ? "#B98224" : "#57855B";
             return (
               <g style={{ pointerEvents: "none" }}>
                 {/* трейл за пакетом */}
@@ -874,7 +885,7 @@ export default function TopologyCanvas() {
             const sel = selectedNodeId === n.id;
             const linkCandidate = linkMode && linkFrom === n.id;
             const allUp = n.ports.every((pt) => !pt.connected || pt.operUp);
-            const statusColor = !n.powered ? "#867A61" : allUp ? "#96C294" : "#DBA84E";
+            const statusColor = !n.powered ? "#9C947F" : allUp ? "#57855B" : "#B98224";
             const isBare = n.osState !== undefined && n.osState !== "ready";
             const noSite = canvasMode === "geo" && !n.site;
             const hopIdx = canvasMode === "routes" && pathResult?.complete
@@ -898,7 +909,7 @@ export default function TopologyCanvas() {
                 ].map((d, i) => (
                   <path key={i} d={d} className="node-corner" />
                 ))}
-                {sel && <rect width={NODE_W} height={NODE_H} fill="none" stroke="#E9AC62" strokeWidth="1.4" />}
+                {sel && <rect width={NODE_W} height={NODE_H} fill="none" stroke="#B06A28" strokeWidth="1.4" />}
                 <g transform={`translate(${(NODE_W - 44) / 2}, 5)`} style={{ pointerEvents: "none" }}>
                   {deviceIcon(n.type, 44)}
                 </g>
@@ -948,10 +959,10 @@ export default function TopologyCanvas() {
                   return (
                     <g style={{ pointerEvents: "none" }}>
                       {phys.map((pt, i) => {
-                        const led = !n.powered ? "#42382A"
-                          : pt.operUp ? "#96C294"
-                          : pt.connected ? "#E9AC62"
-                          : pt.adminUp ? "#645944" : "#42382A";
+                        const led = !n.powered ? "#D6CFBB"
+                          : pt.operUp ? "#57855B"
+                          : pt.connected ? "#B98224"
+                          : pt.adminUp ? "#A79F8A" : "#D6CFBB";
                         return <rect key={i} x={6 + i * step} y={NODE_H - 5.5} width={Math.max(2.4, step - 1.6)} height={2.6} rx={0.6} fill={led} />;
                       })}
                     </g>
@@ -1019,18 +1030,7 @@ export default function TopologyCanvas() {
       )}
 
       <div className="canvas-hud">
-        <div className="hud-modes" role="tablist" aria-label="Режим канваса">
-          <button className={`hud-mode ${canvasMode === "logic" ? "active" : ""}`} onClick={() => setCanvasMode("logic")} title="Логика: устройства и соединения (1)">Л</button>
-          <button className={`hud-mode ${canvasMode === "phys" ? "active" : ""}`} onClick={() => setCanvasMode("phys")} title="Физика: кабели от портов, провис и натяжение (2)">Ф</button>
-          <button className={`hud-mode ${canvasMode === "geo" ? "active" : ""}`} onClick={() => setCanvasMode("geo")} title="Карта сети: площадки — провайдер → ЦОД → узлы → города → дома (3)">К</button>
-          <button className={`hud-mode ${canvasMode === "xray" ? "active" : ""}`} onClick={() => setCanvasMode("xray")} title="Рентген: VLAN, IP, OSPF-соседи (4)">Р</button>
-          <button className={`hud-mode ${canvasMode === "routes" ? "active" : ""}`} onClick={() => setCanvasMode("routes")} title="Маршруты: путь L3 к адресу (5)">М</button>
-          <button className={`hud-mode ${canvasMode === "traffic" ? "active" : ""}`} onClick={() => setCanvasMode("traffic")} title="Трафик: загрузка каналов (6)">Т</button>
-        </div>
-        <button className="hud-btn" onClick={fit} title="Вписать в экран">⤢</button>
-        <span className="hud-clock" title="Виртуальное время симуляции">
-          {linkMode ? "РЕЖИМ КАБЕЛЯ" : `T+${fmtClock(nowV)}`}
-        </span>
+        <button className="hud-btn" onClick={fit} title="F — вписать в экран">⤢</button>
         {selectedNodeId || selectedLinkId ? (
           <button className="hud-btn danger" onClick={removeSelected} title="Delete — удалить выбранное">✕</button>
         ) : null}
@@ -1177,7 +1177,7 @@ export default function TopologyCanvas() {
       )}
 
       <div className="canvas-hint">
-        колесо — масштаб · перетаскивание фона — панорама · правый клик — меню · двойной клик — панель устройства · F — вписать · 1–6 — режимы
+        колесо — масштаб · перетаскивание фона — панорама · правый клик — меню · двойной клик — панель устройства · F — вписать · 1–6 — режимы (физика — вид «стойки и здания»)
       </div>
     </div>
   );

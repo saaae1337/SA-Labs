@@ -1,5 +1,5 @@
 /* SA Labs — service worker: офлайн-режим (network-first с кеш-фолбэком) */
-const CACHE = "sa-labs-v2";
+const CACHE = "sa-labs-v4";
 const CORE = ["/", "/app", "/docs", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -19,6 +19,13 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // навигация (HTML) — всегда из сети, кеш только фолбэк при офлайне
+  if (req.mode === "navigate") {
+    event.respondWith(
+      fetch(req).catch(() => caches.match(req).then((hit) => hit || caches.match("/app") || new Response("Offline", { status: 503, statusText: "Offline" })))
+    );
+    return;
+  }
 
   event.respondWith(
     fetch(req)

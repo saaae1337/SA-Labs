@@ -603,9 +603,7 @@ export const useSim = create<SimState>((set, get) => {
       const st = get();
       const n = st.nodes.find((x) => x.id === nodeId);
       if (!n) return;
-      const first = st.webWin ? null : { x: 170, y: 110, w: 760, h: 520 };
       set({ webWin: st.webWin ? { ...st.webWin, targetId: nodeId, url: url || st.webWin.url } : { targetId: nodeId, url: url || "", x: 170, y: 110, w: 760, h: 520 } });
-      void first;
     },
 
     closeWebUi() {
@@ -1161,17 +1159,23 @@ export function sendCliKey(nodeId: string, key: "ctrlc"): void {
 export function requestComplete(nodeId: string, line: string, cb: (r: { completed?: string; lines?: string[] }) => void): void {
   const req = nextReq();
   pendingComplete.set(req, cb);
+  // страховка от утечки: воркер не ответил (узел удалён, пауза) — снимаем через 10 с
+  pendingTimeouts.set(req, window.setTimeout(() => { pendingComplete.delete(req); pendingHelp.delete(req); pendingTimeouts.delete(req); }, 10000));
   sim?.post({ t: "complete", nodeId, line, reqId: req });
 }
 export function requestHelp(nodeId: string, line: string, cb: (lines: string[]) => void): void {
   const req = nextReq();
   pendingHelp.set(req, cb);
+  pendingTimeouts.set(req, window.setTimeout(() => { pendingComplete.delete(req); pendingHelp.delete(req); pendingTimeouts.delete(req); }, 10000));
   sim?.post({ t: "help", nodeId, line, reqId: req });
 }
 const pendingComplete = new Map<number, (r: { completed?: string; lines?: string[] }) => void>();
 const pendingHelp = new Map<number, (lines: string[]) => void>();
+const pendingTimeouts = new Map<number, number>();
 
 export function dispatchPending(reqId: number, kind: "complete" | "help", payload: any): void {
+  const to = pendingTimeouts.get(reqId);
+  if (to !== undefined) { clearTimeout(to); pendingTimeouts.delete(reqId); }
   if (kind === "complete") {
     const cb = pendingComplete.get(reqId);
     if (cb) { cb(payload); pendingComplete.delete(reqId); }

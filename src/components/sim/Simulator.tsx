@@ -5,6 +5,7 @@ import { useSim, sendRaw } from "@/lib/store";
 import Toolbar from "./Toolbar";
 import Sidebar from "./Sidebar";
 import TopologyCanvas from "./TopologyCanvas";
+import PhysicalView from "./PhysicalView";
 import RightPanel from "./RightPanel";
 import TerminalWindows from "./TerminalPanel";
 import ContextMenu from "./ContextMenu";
@@ -12,6 +13,53 @@ import DeviceWindow from "./DeviceWindow";
 import WebWindow from "./WebWindow";
 import TraceReport from "./TraceReport";
 import { IconCommand, IconTerminal, IconCable, IconBolt } from "./icons";
+import { fmtClock } from "@/lib/sim/core";
+
+/* переключатель рабочих режимов — общий для канваса и физического вида */
+const MODE_TABS: { id: "logic" | "phys" | "geo" | "xray" | "routes" | "traffic"; label: string; title: string }[] = [
+  { id: "logic", label: "Логика", title: "Логическая топология: устройства и соединения (1)" },
+  { id: "phys", label: "Физика", title: "Физическая топология: города → здания → стойки → порты (2)" },
+  { id: "geo", label: "Карта", title: "Карта сети: площадки провайдер → ЦОД → дом (3)" },
+  { id: "xray", label: "Рентген", title: "VLAN, IP, OSPF-соседи на каждом узле (4)" },
+  { id: "routes", label: "Маршруты", title: "Путь L3 к адресу с анимацией по хопам (5)" },
+  { id: "traffic", label: "Трафик", title: "Загрузка каналов (6)" },
+];
+
+function ModeHud() {
+  const canvasMode = useSim((s) => s.canvasMode);
+  const setCanvasMode = useSim((s) => s.setCanvasMode);
+  const linkMode = useSim((s) => s.linkMode);
+  const clock = useSim((s) => s.clock);
+  const paused = useSim((s) => s.paused);
+  const speed = useSim((s) => s.speed);
+  const lastClockTs = useSim((s) => s.lastClockTs);
+  const [, forceTick] = useState(0);
+  useEffect(() => {
+    if (paused) return;
+    const t = setInterval(() => forceTick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, [paused]);
+  const estClock = paused ? clock : clock + (performance.now() - lastClockTs) * speed;
+  return (
+    <div className="mode-hud">
+      <div className="hud-modes" role="tablist" aria-label="Режим топологии">
+        {MODE_TABS.map((m) => (
+          <button
+            key={m.id}
+            className={`hud-mode ${canvasMode === m.id ? "active" : ""}`}
+            onClick={() => setCanvasMode(m.id)}
+            title={m.title}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <span className="hud-clock" data-paused={paused} title="Виртуальное время симуляции">
+        {linkMode ? "РЕЖИМ КАБЕЛЯ" : `T+${fmtClock(estClock)}${paused ? " · пауза" : ""}`}
+      </span>
+    </div>
+  );
+}
 
 interface PaletteItem {
   id: string;
@@ -161,6 +209,7 @@ export default function Simulator() {
   const lab = useSim((s) => s.lab);
   const rightCollapsed = useSim((s) => s.rightCollapsed);
   const deviceWindows = useSim((s) => s.deviceWindows);
+  const canvasModePhys = useSim((s) => s.canvasMode === "phys");
 
   useEffect(() => {
     boot();
@@ -188,12 +237,13 @@ export default function Simulator() {
       }
       if (e.key === "Escape") {
         const st = useSim.getState();
-        if (st.linkMode && st.linkMode) st.startLink();
+        if (st.linkMode) st.startLink();
         if (st.paletteOpen) st.setPalette(false);
         if (st.contextMenu) st.closeContextMenu();
         if (st.portPick) st.closePortPick();
       }
-      if (e.key === " " && !e.ctrlKey) {
+      // пробел — пауза; но не мешаем кнопкам в фокусе (иначе двойное срабатывание)
+      if (e.key === " " && !e.ctrlKey && (e.target as HTMLElement)?.tagName !== "BUTTON") {
         e.preventDefault();
         useSim.getState().togglePause();
       }
@@ -201,6 +251,12 @@ export default function Simulator() {
       if (e.key.toLowerCase() === "t" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const st = useSim.getState();
         if (st.selectedNodeId) { e.preventDefault(); st.openTerminal(st.selectedNodeId); }
+      }
+      // 1–6 — режимы топологии (логика / физика / карта / рентген / маршруты / трафик)
+      const idx = parseInt(e.key, 10);
+      if (idx >= 1 && idx <= MODE_TABS.length) {
+        e.preventDefault();
+        useSim.getState().setCanvasMode(MODE_TABS[idx - 1].id);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -214,7 +270,8 @@ export default function Simulator() {
         <Sidebar />
         <div className="canvas-area">
           {!booted && <div className="boot-overlay">Инициализация DES-ядра…</div>}
-          <TopologyCanvas />
+          <ModeHud />
+          {canvasModePhys ? <PhysicalView /> : <TopologyCanvas />}
         </div>
         {!rightCollapsed && <RightPanel />}
       </div>

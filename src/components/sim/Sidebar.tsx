@@ -2,7 +2,7 @@
    Режим «рельсы»: компактные иконки, панель разворачивается по клику — больше места канвасу. */
 "use client";
 import React, { useRef, useState } from "react";
-import { useSim, sendRaw } from "@/lib/store";
+import { useSim } from "@/lib/store";
 import { deviceIcon, IconTerminal, IconDelete, IconCable, IconBolt, IconProxmox } from "./icons";
 import { NodeType, LabDoc } from "@/lib/sim/core";
 import { saveLab, uid } from "@/lib/db";
@@ -72,20 +72,9 @@ export default function Sidebar() {
   };
 
   const exportFile = () => {
-    const st = useSim.getState();
-    if (!st.lab) return;
-    sendRaw({ t: "export", reqId: Math.floor(Math.random() * 1e9) });
-    setTimeout(() => {
-      const doc = useSim.getState().lab;
-      if (!doc) return;
-      const blob = new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `${(doc.meta.title || "lab").replace(/[^\wа-яё\- ]/gi, "").trim() || "lab"}.json`;
-      a.click();
-      URL.revokeObjectURL(a.href);
-      toast("JSON лаборатории скачан", "success");
-    }, 250);
+    // единый путь экспорта через стор: воркер отдаёт актуальный doc,
+    // скачивание и тост обрабатывает exportResult (без гонки setTimeout)
+    useSim.getState().exportLabJson();
   };
 
   /* ---------- режим рельсы ---------- */
