@@ -12,6 +12,37 @@ export type NodeType =
   | "camera"
   | "mikrotik";
 
+/* ---------- Площадки (физическая география сети) ---------- */
+
+/* Иерархия реальной сети: провайдер → дата-центр → узлы агрегации →
+   города → дома → квартиры. Каждая площадка — место на карте. */
+export type SiteKind = "isp" | "dc" | "pop" | "city" | "house" | "flat" | "office";
+
+export const SITE_KINDS: { kind: SiteKind; label: string; hint: string; level: number }[] = [
+  { kind: "isp",   label: "Провайдер",       hint: "магистральный оператор / интернет-шлюз",        level: 0 },
+  { kind: "dc",    label: "Дата-центр",      hint: "серверные стойки, ЦОД провайдера или компании", level: 1 },
+  { kind: "pop",   label: "Узел агрегации",  hint: "POP: площадка агрегации района/микрорайона",    level: 2 },
+  { kind: "city",  label: "Город",           hint: "городская площадка оператора",                  level: 3 },
+  { kind: "house", label: "Дом",             hint: "домовая сеть: подъездные коммутаторы, PoE",     level: 4 },
+  { kind: "flat",  label: "Квартира",        hint: "абонентская сторона: роутер, ПК, ТВ, телефон",  level: 5 },
+  { kind: "office",label: "Офис",            hint: "корпоративный офис: стойка, рабочие места",     level: 3 },
+];
+
+export const siteKindLabel = (k?: string): string =>
+  SITE_KINDS.find((s) => s.kind === k)?.label || "Площадка";
+
+export const siteKindLevel = (k?: string): number =>
+  SITE_KINDS.find((s) => s.kind === k)?.level ?? 3;
+
+export interface SiteCfg {
+  id: string;
+  name: string;
+  kind: SiteKind;
+  x: number; y: number;           // позиция зоны на карте (geo-режим)
+  parent?: string;                // родительская площадка (иерархия)
+  address?: string;               // адрес/описание места
+}
+
 /* ---------- Операционные системы хостов ---------- */
 
 export type OsKind = "linux" | "windows" | "proxmox" | "android";
@@ -170,6 +201,7 @@ export interface NodeCfg {
   ipRouting?: boolean;                      // switch-l3: маршрутизация между SVI
   wlan?: WlanCfg;                           // точка доступа Wi-Fi
   isp?: { records?: Record<string, string> };  // облако провайдера: DNS-записи
+  site?: string;                            // площадка размещения (geo-карта сети)
 }
 
 /* точка доступа Wi-Fi: SSID, WPA2, ассоциированные клиенты */
@@ -250,6 +282,7 @@ export interface LabDoc {
   nodes: LabNode[];
   links: LabLink[];
   missions?: Mission[];
+  sites?: SiteCfg[];                        // площадки для физической карты сети
 }
 
 /* ---------- Пакеты ---------- */
@@ -629,6 +662,7 @@ export interface TopoNodeView {
   ssid?: string;                  // AP: транслируемый SSID
   wlanClients?: number;           // AP: число ассоциированных клиентов
   wifiAp?: string;                // клиент: hostname точки доступа, к которой подключён
+  site?: string;                  // площадка размещения (geo-карта)
 }
 
 export interface TopoLinkView {

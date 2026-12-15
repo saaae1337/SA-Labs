@@ -1,15 +1,17 @@
-/* SA Labs — редактор топологии v3: SVG-канвас в стиле чертежа.
-   Новое: правый клик — контекстное меню, двойной клик — плавающая панель,
-   прокладка кабеля через выбор конкретного порта и типа кабеля,
-   разные стили линий по типу кабеля, гостевые узлы Proxmox скрыты на канвасе. */
+/* SA Labs — редактор топологии v4: SVG-канвас в стиле чертежа.
+   Режимы: Л — логика, Ф — физика (кабели от портов, провис, натяжение),
+   К — карта сети (площадки: провайдер→ЦОД→узлы→города→дома→квартиры),
+   Р — рентген, М — маршруты, Т — трафик.
+   Правый клик — меню, двойной клик — панель, прокладка кабеля через выбор порта. */
 "use client";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSim, sendRaw } from "@/lib/store";
 import { deviceIcon, ConnectorGlyph, CableGlyph } from "./icons";
-import { TopoNodeView, TopoLinkView, fmtClock } from "@/lib/sim/core";
+import { TopoNodeView, TopoLinkView, SiteCfg, fmtClock, siteKindLabel, siteKindLevel, SITE_KINDS } from "@/lib/sim/core";
 import { CABLES, CABLE_CATEGORIES, cableById, cableShort, checkConnector, CONNECTOR_LABEL } from "@/lib/sim/hardware";
 
 const NODE_W = 96, NODE_H = 92;
+const PX_PER_M = 12;              // масштаб канваса: 12 px = 1 м (как в lengthFromCanvas)
 
 interface View { x: number; y: number; k: number }
 
@@ -20,6 +22,90 @@ function linkEndpoints(nodes: TopoNodeView[], link: TopoLinkView): { x1: number;
   if (a.guestOf || b.guestOf) return null;
   return { x1: a.position.x + NODE_W / 2, y1: a.position.y + NODE_H / 2 - 8, x2: b.position.x + NODE_W / 2, y2: b.position.y + NODE_H / 2 - 8 };
 }
+
+/* ---------- физическая геометрия кабелей ---------- */
+
+export type Pt = { x: number; y: number };
+
+/** сторона устройства, с которой подходит кабель к конкретному порту */
+type Edge = "top" | "bottom" | "left" | "right";
+
+const edgeOf = (a: Pt, b: Pt): Edge => {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  if (Math.abs(dy) >= Math.abs(dx)) return dy >= 0 ? "bottom" : "top";
+  return dx >= 0 ? "right" : "left";
+};
+
+/**
+ * Точки входа кабелей в корпус: каждый физический линк получает отдельную
+ * точку на стороне корпуса, обращённой к соседу (порты распределяются по краю
+ * в порядке имён). Радио-линки (Wi-Fi) якорей не имеют — рисуются по центрам.
+ */
+function computeAnchors(
+  nodes: TopoNodeView[], links: TopoLinkView[], posOf: (id: string) => Pt,
+): Map<string, { a: Pt; b: Pt }> {
+  const out = new Map<string, { a: Pt; b: Pt }>();
+  // узел → сторона → список линков (сорт по порту — стабильный порядок)
+  const per = new Map<string, Map<Edge, { link: TopoLinkView; end: "a" | "b" }[]>>();
+  for (const l of links) {
+    const a = nodes.find((n) => n.id === l.fromNode);
+    const b = nodes.find((n) => n.id === l.toNode);
+    if (!a || !b || a.guestOf || b.guestOf) continue;
+    if (l.air) continue;
+    const pa = posOf(a.id), pb = posOf(b.id);
+    const ea = edgeOf(pa, pb), eb = edgeOf(pb, pa);
+    const push = (id: string, e: Edge, link: TopoLinkView, end: "a" | "b") => {
+      if (!per.has(id)) per.set(id, new Map());
+      const m = per.get(id)!;
+      if (!m.has(e)) m.set(e, []);
+      m.get(e)!.push({ link, end });
+    };
+    push(a.id, ea, l, "a");
+    push(b.id, eb, l, "b");
+  }
+  const M = 12;   // отступ края корпуса
+  for (const [nodeId, edges] of per.entries()) {
+    const base = posOf(nodeId);
+    for (const [edge, arr] of edges.entries()) {
+      arr.sort((x, y) => {
+        const px = x.end === "a" ? x.link.fromPort : x.link.toPort;
+        const py = y.end === "a" ? y.link.fromPort : y.link.toPort;
+        return px.localeCompare(py, undefined, { numeric: true });
+      });
+      arr.forEach((e, i) => {
+        const t = (i + 1) / (arr.length + 1);
+        let p: Pt;
+        if (edge === "bottom") p = { x: base.x + M + t * (NODE_W - 2 * M), y: base.y + NODE_H - 1 };
+        else if (edge === "top") p = { x: base.x + M + t * (NODE_W - 2 * M), y: base.y + 1 };
+        else if (edge === "left") p = { x: base.x + 1, y: base.y + 12 + t * (NODE_H - 24) };
+        else p = { x: base.x + NODE_W - 1, y: base.y + 12 + t * (NODE_H - 24) };
+        const entry = out.get(e.link.id) || {} as any;
+        entry[e.end] = p;
+        out.set(e.link.id, entry);
+      });
+    }
+  }
+  return out;
+}
+
+/** квадратичная Безье с провисом: контрольная точка опущена ниже середины */
+function cableCurve(a: Pt, b: Pt, sag: number): { c: Pt; len: number } {
+  const c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 + sag };
+  // длина кривой — выборкой
+  let len = 0, prev = a;
+  for (let i = 1; i <= 8; i++) {
+    const t = i / 8;
+    const p = { x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b.x, y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * c.y + t * t * b.y };
+    len += Math.hypot(p.x - prev.x, p.y - prev.y);
+    prev = p;
+  }
+  return { c, len };
+}
+
+const bezierAt = (a: Pt, c: Pt, b: Pt, t: number): Pt => ({
+  x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,
+  y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * c.y + t * t * b.y,
+});
 
 const PKT_COLORS: Record<string, string> = {
   arp: "#E9AC62",
@@ -66,22 +152,56 @@ export default function TopologyCanvas() {
   const clearPath = useSim((s) => s.clearPath);
   const setTraceReport = useSim((s) => s.setTraceReport);
   const settings = useSim((s) => s.settings);
+  const sites = useSim((s) => s.sites);
+  const siteMove = useSim((s) => s.siteMove);
+  const siteAutoLayout = useSim((s) => s.siteAutoLayout);
+  const siteAdd = useSim((s) => s.siteAdd);
 
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
   const [view, setView] = useState<View>({ x: 40, y: 30, k: 1 });
   const [tick, setTick] = useState(0);
   const [cableMenuOpen, setCableMenuOpen] = useState(false);
+  const [selSite, setSelSite] = useState<string | null>(null);
+  const [geoPanelCollapsed, setGeoPanelCollapsed] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{ id: string; dx: number; dy: number } | null>(null);
   const panRef = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
+  const siteDragRef = useRef<{ id: string; grabX: number; grabY: number; dx: number; dy: number } | null>(null);
 
   /* гости Proxmox не рисуются на канвасе */
   const visibleNodes = nodes.filter((n) => !n.guestOf);
 
+  /* позиция узла с учётом локального перетаскивания */
+  const posOfNode = useCallback((id: string): Pt => {
+    const n = visibleNodes.find((x) => x.id === id);
+    const p = (n && (positions[n.id] || n.position)) || { x: 0, y: 0 };
+    return p;
+  }, [visibleNodes, positions]);
+
+  /* геометрия площадки: размер зоны по числу участников */
+  const siteGeom = useCallback((site: SiteCfg): { x: number; y: number; w: number; h: number } => {
+    const members = visibleNodes.filter((n) => n.site === site.id);
+    const cols = Math.min(3, Math.max(1, Math.ceil(members.length / 3) || 1));
+    const rows = Math.max(1, Math.ceil(members.length / 3) || 1);
+    const w = Math.max(252, 36 + cols * 122);
+    const h = Math.max(176, 86 + rows * 124);
+    const sd = siteDragRef.current;
+    const dx = sd?.id === site.id ? sd.dx : 0;
+    const dy = sd?.id === site.id ? sd.dy : 0;
+    return { x: site.x + dx, y: site.y + dy, w, h };
+  }, [visibleNodes]);
+
   useEffect(() => {
     setPositions((prev) => {
       const next: Record<string, { x: number; y: number }> = { ...prev };
-      for (const n of visibleNodes) if (!next[n.id]) next[n.id] = { ...n.position };
+      for (const n of visibleNodes) {
+        // догоняем позицию из стора, если узел перенесли программно (площадка, слот)
+        // и он сейчас не перетаскивается мышью
+        const dragging = dragRef.current?.id === n.id;
+        const cur = next[n.id];
+        if (!cur) next[n.id] = { ...n.position };
+        else if (!dragging && (cur.x !== n.position.x || cur.y !== n.position.y)) next[n.id] = { ...n.position };
+      }
       for (const id of Object.keys(next)) if (!visibleNodes.find((n) => n.id === id)) delete next[id];
       return next;
     });
@@ -120,10 +240,18 @@ export default function TopologyCanvas() {
 
   const fit = () => {
     const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect || !visibleNodes.length) return;
-    const xs = visibleNodes.map((n) => (positions[n.id] || n.position).x);
-    const ys = visibleNodes.map((n) => (positions[n.id] || n.position).y);
-    const minX = Math.min(...xs) - 70, maxX = Math.max(...xs) + NODE_W + 70;
+    if (!rect || (!visibleNodes.length && !sites.length)) return;
+    const pts: { x: number; y: number }[] = visibleNodes.map((n) => (positions[n.id] || n.position));
+    if (canvasMode === "geo") {
+      for (const s of sites) {
+        const g = siteGeom(s);
+        pts.push({ x: g.x, y: g.y }, { x: g.x + g.w, y: g.y + g.h });
+      }
+    }
+    if (!pts.length) return;
+    const xs = pts.map((p) => p.x);
+    const ys = pts.map((p) => p.y);
+    const minX = Math.min(...xs) - 70, maxX = Math.max(...xs) + NODE_W + 150;
     const minY = Math.min(...ys) - 60, maxY = Math.max(...ys) + NODE_H + 60;
     const k = Math.min(1.4, Math.min(rect.width / (maxX - minX), rect.height / (maxY - minY)));
     setView({ k, x: -minX * k + (rect.width - (maxX - minX) * k) / 2, y: -minY * k + (rect.height - (maxY - minY) * k) / 2 });
@@ -137,14 +265,25 @@ export default function TopologyCanvas() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bootedFitKey(visibleNodes)]);
 
-  // F — вписать топологию в экран (если курсор не в поле ввода)
+  // при входе в режим карты — вписать площадки целиком
+  useEffect(() => {
+    if (canvasMode === "geo") {
+      const t = setTimeout(fit, 80);
+      return () => clearTimeout(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canvasMode]);
+
+  // F — вписать топологию, 1..6 — режимы канваса (если курсор не в поле ввода)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "f" || e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.classList?.contains("xterm-helper-textarea")) return;
-      e.preventDefault();
-      fit();
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key.toLowerCase() === "f") { e.preventDefault(); fit(); return; }
+      const modes = ["logic", "phys", "geo", "xray", "routes", "traffic"] as const;
+      const idx = parseInt(e.key, 10);
+      if (idx >= 1 && idx <= modes.length) { e.preventDefault(); useSim.getState().setCanvasMode(modes[idx - 1]); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -159,12 +298,27 @@ export default function TopologyCanvas() {
     dragRef.current = { id: n.id, dx: w.x - p.x, dy: w.y - p.y };
   };
 
+  const onPointerDownSite = (e: React.PointerEvent, site: SiteCfg) => {
+    e.stopPropagation();
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    const w = toWorld(e.clientX, e.clientY);
+    const g = siteGeom(site);
+    siteDragRef.current = { id: site.id, grabX: w.x - g.x, grabY: w.y - g.y, dx: 0, dy: 0 };
+  };
+
   const onPointerMove = (e: React.PointerEvent) => {
     if (dragRef.current) {
       const w = toWorld(e.clientX, e.clientY);
       const { id, dx, dy } = dragRef.current;
       const np = { x: Math.max(0, w.x - dx), y: Math.max(0, w.y - dy) };
       setPositions((prev) => ({ ...prev, [id]: np }));
+    } else if (siteDragRef.current) {
+      const w = toWorld(e.clientX, e.clientY);
+      const sd = siteDragRef.current;
+      const site = useSim.getState().sites.find((s) => s.id === sd.id);
+      if (!site) { siteDragRef.current = null; return; }
+      siteDragRef.current = { ...sd, dx: w.x - sd.grabX - site.x, dy: w.y - sd.grabY - site.y };
+      setTick((x) => x + 1);   // перерисовать зону и её участников
     } else if (panRef.current) {
       const dx = e.clientX - panRef.current.x;
       const dy = e.clientY - panRef.current.y;
@@ -180,6 +334,13 @@ export default function TopologyCanvas() {
         useSim.setState((s) => ({ labDirty: true }));
         sendRaw({ t: "moveNode", id, x: Math.round(p.x), y: Math.round(p.y) });
       }
+    }
+    if (siteDragRef.current) {
+      const sd = siteDragRef.current;
+      const site = useSim.getState().sites.find((s) => s.id === sd.id);
+      if (site) siteMove(site.id, site.x + sd.dx, site.y + sd.dy, true);
+      siteDragRef.current = null;
+      setTick((x) => x + 1);
     }
     dragRef.current = null;
     panRef.current = null;
@@ -224,6 +385,51 @@ export default function TopologyCanvas() {
   })();
 
   const [pathInput, setPathInput] = useState("");
+
+  /* ---------- физическая геометрия (режимы «Ф» и «К») ---------- */
+
+  const physMode = canvasMode === "phys" || canvasMode === "geo";
+
+  /** позиция узла при отрисовке: локальный drag + сдвиг зоны при перетаскивании площадки */
+  const renderPos = (n: TopoNodeView): Pt => {
+    const base = positions[n.id] || n.position;
+    const sd = siteDragRef.current;
+    if (sd && n.site === sd.id && (sd.dx || sd.dy)) return { x: base.x + sd.dx, y: base.y + sd.dy };
+    return base;
+  };
+
+  const anchorMap = physMode ? computeAnchors(visibleNodes, links, (id) => {
+    const n = visibleNodes.find((x) => x.id === id);
+    return n ? renderPos(n) : { x: 0, y: 0 };
+  }) : new Map<string, { a: Pt; b: Pt }>();
+
+  /** геометрия кабеля: точки крепления, контрольная точка, натяжение */
+  const cableGeomOf = (l: TopoLinkView): {
+    a: Pt; b: Pt; c: Pt; taut: boolean; needM: number; overM: number | null;
+  } | null => {
+    const an = anchorMap.get(l.id);
+    const ep = linkEndpoints(visibleNodes, l);
+    let A: Pt, B: Pt;
+    if (an && an.a && an.b) { A = an.a; B = an.b; }
+    else if (ep) { A = { x: ep.x1, y: ep.y1 }; B = { x: ep.x2, y: ep.y2 }; }
+    else return null;
+    const direct = Math.hypot(B.x - A.x, B.y - A.y);
+    const needM = direct / PX_PER_M;
+    const lenM = l.length || Math.max(1, Math.round(needM));
+    const taut = !l.air && needM > lenM * 1.04;         // кабель натянут — не хватает длины
+    const overM = needM > lenM * 1.04 ? Math.round(needM - lenM) : null;
+    // провис: запас кабеля (чем длиннее шнур относительно расстояния, тем сильнее висит)
+    const spec = cableById(l.cable || "utp-cat5e");
+    const stiff = spec?.style === "fiber" ? 0.5 : spec?.style === "twinax" ? 0.18 : spec?.style === "power" ? 0.85 : 1;
+    const slack = Math.max(0.15, lenM / Math.max(needM, 0.5));
+    const sag = taut ? 3 : Math.min(120, Math.max(8, (slack - 0.85) * 64)) * stiff;
+    const { c } = cableCurve(A, B, sag);
+    return { a: A, b: B, c, taut, needM, overM };
+  };
+
+  /** готовая геометрия всех кабелей (режимы Ф/К) */
+  const linkGeom = new Map<string, ReturnType<typeof cableGeomOf>>();
+  if (physMode) for (const l of links) linkGeom.set(l.id, cableGeomOf(l));
 
   /* ---------- кабель: клик по устройству в режиме прокладки ---------- */
 
@@ -343,6 +549,105 @@ export default function TopologyCanvas() {
         </defs>
         <rect className="grid-rect" width="100%" height="100%" fill={settings.grid ? "url(#dotgrid)" : "none"} />
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
+          {/* зоны площадок — под всем остальным (режим «К») */}
+          {canvasMode === "geo" && sites.map((site) => {
+            const g = siteGeom(site);
+            const members = visibleNodes.filter((n) => n.site === site.id);
+            const parent = sites.find((s) => s.id === site.parent);
+            const sel = selSite === site.id;
+            return (
+              <g key={site.id} className={`site-zone kind-${site.kind} ${sel ? "selected" : ""}`}>
+                <rect x={g.x} y={g.y} width={g.w} height={g.h} className="site-rect" />
+                <rect x={g.x} y={g.y} width={g.w} height={30} className="site-head" />
+                <g className="site-head-grab"
+                  onPointerDown={(e) => onPointerDownSite(e, site)}
+                  onClick={(e) => { e.stopPropagation(); setSelSite(site.id); selectNode(null); }}
+                  onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setSelSite(site.id); openContextMenu(e.clientX, e.clientY, "site", site.id); }}
+                  style={{ cursor: "grab" }}
+                >
+                  <rect x={g.x} y={g.y} width={g.w} height={30} fill="transparent" />
+                  <text x={g.x + 12} y={g.y + 20} className="site-title">{site.name}</text>
+                  <text x={g.x + g.w - 12} y={g.y + 20} textAnchor="end" className="site-kind">{siteKindLabel(site.kind)}{members.length ? ` · ${members.length}` : ""}</text>
+                  {site.address && <text x={g.x + 12} y={g.y + 44} className="site-addr">{site.address}</text>}
+                  {parent && (
+                    <text x={g.x + g.w - 12} y={g.y + 44} textAnchor="end" className="site-addr">↑ {parent.name}</text>
+                  )}
+                </g>
+                {!members.length && (
+                  <text x={g.x + g.w / 2} y={g.y + g.h / 2 + 4} textAnchor="middle" className="site-empty">
+                    пусто — правый клик по устройству → «Разместить на площадке»
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          {/* магистрали между площадками (режим «К») */}
+          {canvasMode === "geo" && (() => {
+            const groups = new Map<string, { a: SiteCfg; b: SiteCfg; links: TopoLinkView[] }>();
+            for (const l of links) {
+              const na = nodes.find((n) => n.id === l.fromNode), nb = nodes.find((n) => n.id === l.toNode);
+              if (!na || !nb || na.guestOf || nb.guestOf) continue;
+              const sa = sites.find((s) => s.id === na.site), sb = sites.find((s) => s.id === nb.site);
+              if (!sa || !sb || sa.id === sb.id) continue;
+              const key = sa.id < sb.id ? `${sa.id}|${sb.id}` : `${sb.id}|${sa.id}`;
+              const e0 = groups.get(key);
+              if (e0) e0.links.push(l);
+              else groups.set(key, { a: sa, b: sb, links: [l] });
+            }
+            const rectEdgePoint = (r: { x: number; y: number; w: number; h: number }, towards: Pt): Pt => {
+              const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+              const dx = towards.x - cx, dy = towards.y - cy;
+              if (!dx && !dy) return { x: cx, y: cy };
+              let t = Infinity;
+              if (dx > 0) t = Math.min(t, (r.x + r.w - cx) / dx); else if (dx < 0) t = Math.min(t, (r.x - cx) / dx);
+              if (dy > 0) t = Math.min(t, (r.y + r.h - cy) / dy); else if (dy < 0) t = Math.min(t, (r.y - cy) / dy);
+              return { x: cx + dx * t, y: cy + dy * t };
+            };
+            return [...groups.values()].map(({ a, b, links: bls }) => {
+              const ga = siteGeom(a), gb = siteGeom(b);
+              const ca = { x: ga.x + ga.w / 2, y: ga.y + ga.h / 2 };
+              const cb = { x: gb.x + gb.w / 2, y: gb.y + gb.h / 2 };
+              const p1 = rectEdgePoint(ga, cb), p2 = rectEdgePoint(gb, ca);
+              const dist = Math.hypot(cb.x - ca.x, cb.y - ca.y);
+              const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+              const nx = -(cb.y - ca.y) / (dist || 1), ny = (cb.x - ca.x) / (dist || 1);
+              const bow = Math.min(52, dist * 0.09);
+              const c = { x: mx + nx * bow, y: my + ny * bow };
+              const up = bls.some((l) => l.up);
+              const best = Math.max(...bls.map((l) => l.speedMbps || 0));
+              const fib = bls.some((l) => cableById(l.cable || "")?.style === "fiber");
+              const selB = bls.some((l) => selectedLinkId === l.id);
+              const traffic = bls.reduce((s, l) => s + (trafficByLink.get(l.id) || 0), 0);
+              const km = Math.round(dist / PX_PER_M);
+              const lenTxt = km >= 1000 ? `${(km / 1000).toFixed(1)} км` : `${km} м`;
+              return (
+                <g key={`bb-${a.id}-${b.id}`}>
+                  <path
+                    d={`M${p1.x},${p1.y} Q${c.x},${c.y} ${p2.x},${p2.y}`}
+                    className={`backbone ${up ? "up" : "down"} ${selB ? "selected" : ""}`}
+                    style={{ cursor: "pointer" }}
+                    onClick={(e) => { e.stopPropagation(); selectLink(bls[0].id); }}
+                    onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); selectLink(bls[0].id); openContextMenu(e.clientX, e.clientY, "link", bls[0].id); }}
+                  />
+                  <path d={`M${p1.x},${p1.y} Q${c.x},${c.y} ${p2.x},${p2.y}`} strokeWidth={16} fill="none" stroke="transparent"
+                    style={{ cursor: "pointer" }}
+                    onClick={(e) => { e.stopPropagation(); selectLink(bls[0].id); }}
+                    onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); selectLink(bls[0].id); openContextMenu(e.clientX, e.clientY, "link", bls[0].id); }}
+                  />
+                  <circle cx={p1.x} cy={p1.y} r={3.2} className={`bb-dot ${up ? "up" : "down"}`} />
+                  <circle cx={p2.x} cy={p2.y} r={3.2} className={`bb-dot ${up ? "up" : "down"}`} />
+                  <text x={c.x} y={c.y - 7} textAnchor="middle" className="bb-label">
+                    {a.name} ⇄ {b.name}
+                  </text>
+                  <text x={c.x} y={c.y + 11} textAnchor="middle" className="bb-sub">
+                    {bls.length}× {fib ? "оптика" : "медь"}{best ? ` · ${best >= 1000 ? `${best / 1000}G` : `${best}M`}` : ""} · {lenTxt}{traffic ? ` · ${traffic} кадр/3с` : ""}
+                  </text>
+                </g>
+              );
+            });
+          })()}
+
           {/* связи */}
           {links.map((l) => {
             const ep = linkEndpoints(visibleNodes, l);
@@ -359,30 +664,74 @@ export default function TopologyCanvas() {
             const isConsole = l.cable === "console";
             const isAir = !!(l as any).air;
             const spec = cableById(l.cable || "utp-cat5e");
+            const geo = physMode ? linkGeom.get(l.id) : undefined;
+            // гео-режим: межплощадочная магистраль уже нарисована выше на уровне зон
+            if (canvasMode === "geo" && !isAir) {
+              const na = nodes.find((n) => n.id === l.fromNode), nb = nodes.find((n) => n.id === l.toNode);
+              const sa = sites.find((s) => s.id === na?.site), sb = sites.find((s) => s.id === nb?.site);
+              if (sa && sb && sa.id !== sb.id) return null;
+            }
+            const mid = geo ? bezierAt(geo.a, geo.c, geo.b, 0.5) : { x: (ep.x1 + ep.x2) / 2, y: (ep.y1 + ep.y2) / 2 };
+            const labelY = mid.y - 7;
             return (
               <g key={l.id}>
-                <line
-                  x1={ep.x1} y1={ep.y1} x2={ep.x2} y2={ep.y2}
-                  stroke={stroke}
-                  strokeWidth={width}
-                  strokeDasharray={dash}
-                  strokeLinecap="square"
-                  className={isAir ? "link-line link-air" : "link-line"}
-                  style={{ cursor: "pointer" }}
-                  onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
-                  onContextMenu={(e) => linkContext(e, l)}
-                />
-                <line className="link-hit" x1={ep.x1} y1={ep.y1} x2={ep.x2} y2={ep.y2} strokeWidth={14}
-                  style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
-                  onContextMenu={(e) => linkContext(e, l)} />
-                {!isAir && <rect className={`link-port ${l.aOper ? "up" : "down"}`} x={ep.x1 - 3.5} y={ep.y1 - 3.5} width={7} height={7} />}
-                {!isAir && <rect className={`link-port ${l.bOper ? "up" : "down"}`} x={ep.x2 - 3.5} y={ep.y2 - 3.5} width={7} height={7} />}
+                {geo && !isAir ? (
+                  <>
+                    <path
+                      d={`M${geo.a.x},${geo.a.y} Q${geo.c.x},${geo.c.y} ${geo.b.x},${geo.b.y}`}
+                      fill="none"
+                      stroke={geo.taut && !sel && !onPath && canvasMode !== "traffic" ? "#DC8471" : stroke}
+                      strokeWidth={width}
+                      strokeDasharray={dash}
+                      strokeLinecap="round"
+                      className="link-line"
+                      style={{ cursor: "pointer" }}
+                      onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
+                      onContextMenu={(e) => linkContext(e, l)}
+                    />
+                    <path d={`M${geo.a.x},${geo.a.y} Q${geo.c.x},${geo.c.y} ${geo.b.x},${geo.b.y}`} strokeWidth={14} fill="none" stroke="transparent"
+                      style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
+                      onContextMenu={(e) => linkContext(e, l)} />
+                    {/* вилки кабелей в корпусах */}
+                    {([geo.a, geo.b] as Pt[]).map((pt, idx) => {
+                      const ang = Math.atan2(geo.c.y - pt.y, geo.c.x - pt.x) * 180 / Math.PI;
+                      const oper = idx === 0 ? l.aOper : l.bOper;
+                      return (
+                        <g key={idx} style={{ pointerEvents: "none" }} transform={`translate(${pt.x},${pt.y}) rotate(${ang})`}>
+                          <rect x={-5.2} y={-2.6} width={7.4} height={5.2} rx={1.1}
+                            className={`plug ${oper && l.up ? "up" : "down"}`} />
+                          <circle cx={-6.4} cy={0} r={1.3} className={`plug-pin ${oper && l.up ? "up" : "down"}`} />
+                        </g>
+                      );
+                    })}
+                  </>
+                ) : (
+                  <>
+                    <line
+                      x1={ep.x1} y1={ep.y1} x2={ep.x2} y2={ep.y2}
+                      stroke={stroke}
+                      strokeWidth={width}
+                      strokeDasharray={dash}
+                      strokeLinecap="square"
+                      className={isAir ? "link-line link-air" : "link-line"}
+                      style={{ cursor: "pointer" }}
+                      onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
+                      onContextMenu={(e) => linkContext(e, l)}
+                    />
+                    <line className="link-hit" x1={ep.x1} y1={ep.y1} x2={ep.x2} y2={ep.y2} strokeWidth={14}
+                      style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
+                      onContextMenu={(e) => linkContext(e, l)} />
+                  </>
+                )}
+                {!isAir && (!geo || !geo.taut) && (
+                  <>
+                    <rect className={`link-port ${l.aOper ? "up" : "down"}`} x={(geo ? geo.a.x : ep.x1) - 3.5} y={(geo ? geo.a.y : ep.y1) - 3.5} width={7} height={7} />
+                    <rect className={`link-port ${l.bOper ? "up" : "down"}`} x={(geo ? geo.b.x : ep.x2) - 3.5} y={(geo ? geo.b.y : ep.y2) - 3.5} width={7} height={7} />
+                  </>
+                )}
                 {isAir && (() => {
                   // радио-глиф в середине воздух-линка + SSID
                   const mx = (ep.x1 + ep.x2) / 2, my = (ep.y1 + ep.y2) / 2;
-                  const apNode = links.find((x) => x.id === l.id);
-                  const ssid = apNode ? undefined : undefined;
-                  void ssid;
                   return (
                     <g style={{ pointerEvents: "none" }}>
                       <circle cx={mx} cy={my} r={5.5} className="air-glyph" />
@@ -392,20 +741,21 @@ export default function TopologyCanvas() {
                   );
                 })()}
                 {!isConsole && (
-                  <text x={(ep.x1 + ep.x2) / 2} y={(ep.y1 + ep.y2) / 2 - 7} textAnchor="middle" className="link-label">
+                  <text x={mid.x} y={labelY} textAnchor="middle" className={`link-label ${geo?.taut ? "taut" : ""}`}>
                     {isAir
                       ? (canvasMode === "traffic" ? (traffic > 0 ? `${traffic} кадр/3с` : "wi-fi") : "wi-fi")
-                      : canvasMode === "xray"
-                        ? `${linkEndLabel(l.fromNode, l.fromPort)} ⇄ ${linkEndLabel(l.toNode, l.toPort)}`
-                        : canvasMode === "traffic"
-                          ? (traffic > 0 ? `${traffic} кадр/3с` : "")
-                          : `${cableShort(l.cable || "utp-cat5e")} · ${l.length} м${l.speedMbps ? ` · ${l.speedMbps >= 1000 ? `${l.speedMbps / 1000}G` : `${l.speedMbps}M`}` : ""}`}
+                      : geo?.taut
+                        ? `⚠ натянут: нужно ${geo.needM} м, проложено ${l.length} м`
+                        : canvasMode === "xray"
+                          ? `${linkEndLabel(l.fromNode, l.fromPort)} ⇄ ${linkEndLabel(l.toNode, l.toPort)}`
+                          : canvasMode === "traffic"
+                            ? (traffic > 0 ? `${traffic} кадр/3с` : "")
+                            : `${cableShort(l.cable || "utp-cat5e")} · ${l.length} м${l.speedMbps ? ` · ${l.speedMbps >= 1000 ? `${l.speedMbps / 1000}G` : `${l.speedMbps}M`}` : ""}`}
                   </text>
                 )}
                 {isConsole && (
-                  <text x={(ep.x1 + ep.x2) / 2} y={(ep.y1 + ep.y2) / 2 - 7} textAnchor="middle" className="link-label console">
-                    console → {l.toNode === l.fromNode ? "" : ""}
-                    {spec ? `${l.length} м` : ""}
+                  <text x={mid.x} y={labelY} textAnchor="middle" className="link-label console">
+                    console → {spec ? `${l.length} м` : ""}
                   </text>
                 )}
               </g>
@@ -416,14 +766,21 @@ export default function TopologyCanvas() {
           {(settings.anims ? anims : []).map((a) => {
             const l = links.find((x) => x.id === a.linkId);
             if (!l) return null;
-            const ep = linkEndpoints(visibleNodes, l);
-            if (!ep) return null;
             const raw = (nowV - a.t0) / Math.max(1, a.dur);
             if (raw < 0 || raw > 1.2) return null;
             const t = Math.min(1, raw);
-            const p = a.dir === 1
-              ? { x: ep.x1 + (ep.x2 - ep.x1) * t, y: ep.y1 + (ep.y2 - ep.y1) * t }
-              : { x: ep.x2 + (ep.x1 - ep.x2) * t, y: ep.y2 + (ep.y1 - ep.y2) * t };
+            const g = physMode ? linkGeom.get(a.linkId) : undefined;
+            let p: Pt;
+            if (g) {
+              // по кривой кабеля (в физическом режиме пакет идёт по проводу)
+              p = bezierAt(g.a, g.c, g.b, a.dir === 1 ? t : 1 - t);
+            } else {
+              const ep = linkEndpoints(visibleNodes, l);
+              if (!ep) return null;
+              p = a.dir === 1
+                ? { x: ep.x1 + (ep.x2 - ep.x1) * t, y: ep.y1 + (ep.y2 - ep.y1) * t }
+                : { x: ep.x2 + (ep.x1 - ep.x2) * t, y: ep.y2 + (ep.y1 - ep.y2) * t };
+            }
             const color = PKT_COLORS[a.kind] || "#E9AC62";
             return <rect key={a.id} className="pkt" x={p.x - 3.5} y={p.y - 3.5} width={7} height={7} fill={color} opacity={raw > 1 ? 0 : 0.95} />;
           })}
@@ -513,12 +870,13 @@ export default function TopologyCanvas() {
 
           {/* устройства */}
           {visibleNodes.map((n) => {
-            const p = positions[n.id] || n.position;
+            const p = renderPos(n);
             const sel = selectedNodeId === n.id;
             const linkCandidate = linkMode && linkFrom === n.id;
             const allUp = n.ports.every((pt) => !pt.connected || pt.operUp);
             const statusColor = !n.powered ? "#867A61" : allUp ? "#96C294" : "#DBA84E";
             const isBare = n.osState !== undefined && n.osState !== "ready";
+            const noSite = canvasMode === "geo" && !n.site;
             const hopIdx = canvasMode === "routes" && pathResult?.complete
               ? pathResult.hops.findIndex((h) => h.node === n.id)
               : -1;
@@ -526,7 +884,7 @@ export default function TopologyCanvas() {
               <g
                 key={n.id}
                 transform={`translate(${p.x},${p.y})`}
-                className={`node ${sel ? "selected" : ""} ${linkCandidate ? "link-from" : ""} ${!n.powered ? "unpowered" : ""}`}
+                className={`node ${sel ? "selected" : ""} ${linkCandidate ? "link-from" : ""} ${!n.powered ? "unpowered" : ""} ${noSite ? "no-site" : ""}`}
                 onPointerDown={(e) => onPointerDownDevice(e, n)}
                 onClick={(e) => deviceClick(e, n)}
                 onDoubleClick={(e) => deviceDoubleClick(e, n)}
@@ -662,10 +1020,12 @@ export default function TopologyCanvas() {
 
       <div className="canvas-hud">
         <div className="hud-modes" role="tablist" aria-label="Режим канваса">
-          <button className={`hud-mode ${canvasMode === "logic" ? "active" : ""}`} onClick={() => setCanvasMode("logic")} title="Логика: устройства и соединения">Л</button>
-          <button className={`hud-mode ${canvasMode === "xray" ? "active" : ""}`} onClick={() => setCanvasMode("xray")} title="Рентген: VLAN, IP, OSPF-соседи">Р</button>
-          <button className={`hud-mode ${canvasMode === "routes" ? "active" : ""}`} onClick={() => setCanvasMode("routes")} title="Маршруты: путь L3 к адресу">М</button>
-          <button className={`hud-mode ${canvasMode === "traffic" ? "active" : ""}`} onClick={() => setCanvasMode("traffic")} title="Трафик: загрузка каналов">Т</button>
+          <button className={`hud-mode ${canvasMode === "logic" ? "active" : ""}`} onClick={() => setCanvasMode("logic")} title="Логика: устройства и соединения (1)">Л</button>
+          <button className={`hud-mode ${canvasMode === "phys" ? "active" : ""}`} onClick={() => setCanvasMode("phys")} title="Физика: кабели от портов, провис и натяжение (2)">Ф</button>
+          <button className={`hud-mode ${canvasMode === "geo" ? "active" : ""}`} onClick={() => setCanvasMode("geo")} title="Карта сети: площадки — провайдер → ЦОД → узлы → города → дома (3)">К</button>
+          <button className={`hud-mode ${canvasMode === "xray" ? "active" : ""}`} onClick={() => setCanvasMode("xray")} title="Рентген: VLAN, IP, OSPF-соседи (4)">Р</button>
+          <button className={`hud-mode ${canvasMode === "routes" ? "active" : ""}`} onClick={() => setCanvasMode("routes")} title="Маршруты: путь L3 к адресу (5)">М</button>
+          <button className={`hud-mode ${canvasMode === "traffic" ? "active" : ""}`} onClick={() => setCanvasMode("traffic")} title="Трафик: загрузка каналов (6)">Т</button>
         </div>
         <button className="hud-btn" onClick={fit} title="Вписать в экран">⤢</button>
         <span className="hud-clock" title="Виртуальное время симуляции">
@@ -749,8 +1109,75 @@ export default function TopologyCanvas() {
           )}
         </div>
       )}
+      {/* панель карты сети: иерархия площадок (режим «К») */}
+      {canvasMode === "geo" && (
+        <div className={`geo-panel ${geoPanelCollapsed ? "collapsed" : ""}`}>
+          <div className="geo-panel-head">
+            <span className="microlabel">Карта сети</span>
+            {!geoPanelCollapsed && <span className="geo-count">{sites.length} площадок · {visibleNodes.length} устройств</span>}
+            <button className="geo-collapse" onClick={() => setGeoPanelCollapsed((x) => !x)} title={geoPanelCollapsed ? "Развернуть панель" : "Свернуть панель"}>{geoPanelCollapsed ? "▸" : "◂"}</button>
+          </div>
+          {!geoPanelCollapsed && (<>
+          <div className="geo-tree">
+            {SITE_KINDS.map((k) => {
+              const arr = sites.filter((s) => s.kind === k.kind);
+              if (!arr.length) return null;
+              return (
+                <div key={k.kind} className="geo-level">
+                  <div className="geo-level-label">{k.label}</div>
+                  {arr.map((s) => {
+                    const members = visibleNodes.filter((n) => n.site === s.id);
+                    const parent = sites.find((x) => x.id === s.parent);
+                    return (
+                      <button
+                        key={s.id}
+                        className={`geo-site ${selSite === s.id ? "sel" : ""}`}
+                        onClick={() => setSelSite(s.id)}
+                        onDoubleClick={() => {
+                          const g = siteGeom(s);
+                          setView((v) => ({ ...v, x: 160 - (g.x + g.w / 2) * v.k, y: 120 - (g.y + g.h / 2) * v.k }));
+                        }}
+                        onContextMenu={(e) => { e.preventDefault(); setSelSite(s.id); openContextMenu(e.clientX, e.clientY, "site", s.id); }}
+                        title={`${k.hint}${parent ? `\nвходит в: ${parent.name}` : ""}\nдвойной клик — приблизить`}
+                      >
+                        <span className="geo-site-name">{s.name}</span>
+                        <span className="geo-site-meta">{members.length ? `${members.length} устр.` : "пусто"}{parent ? ` · ↑ ${parent.name}` : ""}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
+            {!sites.length && (
+              <div className="geo-empty">
+                Площадок пока нет. Правый клик по канвасу → «Добавить площадку».
+                Схема: провайдер → дата-центр → узлы агрегации → города → дома → квартиры.
+              </div>
+            )}
+          </div>
+          <div className="geo-panel-actions">
+            <button className="btn tiny ghost" onClick={() => siteAutoLayout()} title="Расставить площадки по уровням иерархии">Автораскладка</button>
+            <button className="btn tiny ghost" onClick={fit}>Вписать</button>
+          </div>
+          </>)}
+        </div>
+      )}
+
+      {/* легенда физического режима */}
+      {canvasMode === "phys" && (
+        <div className="phys-legend">
+          <span className="microlabel">Физика каналов</span>
+          <div className="phys-legend-row"><span className="lg-sag" /> запас кабеля — провис</div>
+          <div className="phys-legend-row"><span className="lg-taut" /> натянут — не хватает длины</div>
+          <div className="phys-legend-note">
+            Масштаб 12 px = 1 м. Переносите устройства — провода тянутся, провис меняется.
+            Правый клик по кабелю → «Переложить по факту».
+          </div>
+        </div>
+      )}
+
       <div className="canvas-hint">
-        колесо — масштаб · перетаскивание фона — панорама · правый клик — меню · двойной клик — панель устройства · F — вписать
+        колесо — масштаб · перетаскивание фона — панорама · правый клик — меню · двойной клик — панель устройства · F — вписать · 1–6 — режимы
       </div>
     </div>
   );

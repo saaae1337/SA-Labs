@@ -301,6 +301,106 @@ select.input { cursor: pointer; }
 .link-port.up { fill: var(--ok); stroke: var(--ok); }
 .link-port.down { fill: var(--err); stroke: var(--err); }
 
+/* ---------- физический режим: вилки кабелей, натяжение ---------- */
+.plug { fill: #3A3122; stroke: var(--line-3); stroke-width: 0.8; }
+.plug.up { fill: #4A3D29; stroke: #6B5940; }
+.plug-pin.up { fill: var(--ok); }
+.plug-pin.down { fill: var(--err); }
+.link-label.taut { fill: var(--err); font-weight: 700; }
+
+/* ---------- карта сети: площадки ---------- */
+.site-rect {
+  fill: rgba(34, 28, 20, 0.55); stroke: var(--line-2); stroke-width: 1.2;
+  rx: 10px; ry: 10px;
+  filter: drop-shadow(0 3px 12px rgba(21, 13, 5, 0.35));
+}
+.site-head { fill: rgba(51, 42, 28, 0.85); rx: 10px; ry: 10px; }
+.site-zone.selected .site-rect { stroke: var(--amber); stroke-width: 1.6; }
+.site-title { fill: var(--ink); font-size: 12.5px; font-weight: 700; font-family: var(--sans); }
+.site-kind { fill: var(--amber); font-size: 9.5px; font-family: var(--mono); letter-spacing: 0.06em; }
+.site-addr { fill: var(--ink-faint); font-size: 9px; font-family: var(--mono); }
+.site-empty { fill: var(--ink-faint); font-size: 9.5px; font-family: var(--sans); font-style: italic; }
+/* фирменный оттенок ободка по типу площадки */
+.site-zone.kind-isp .site-rect { stroke: #A7BDCF; stroke-dasharray: 8 4; }
+.site-zone.kind-dc .site-rect { stroke: #CFA183; }
+.site-zone.kind-pop .site-rect { stroke: #B9A98A; }
+.site-zone.kind-city .site-rect { stroke: #DBA84E; }
+.site-zone.kind-house .site-rect { stroke: #96C294; }
+.site-zone.kind-flat .site-rect { stroke: #A7BDCF; }
+.site-zone.kind-office .site-rect { stroke: #DC8471; }
+.node.no-site .node-plate { stroke-dasharray: 3 3; opacity: 0.75; }
+
+/* ---------- магистрали между площадками ---------- */
+.backbone { fill: none; stroke: #CFA183; stroke-width: 3.4; stroke-linecap: round; }
+.backbone.up { stroke: #CFA183; }
+.backbone.down { stroke: #8A6053; stroke-dasharray: 7 5; }
+.backbone.selected { stroke: var(--amber); stroke-width: 4.2; }
+.bb-dot { fill: #201A11; stroke: var(--line-2); }
+.bb-dot.up { fill: var(--ok); stroke: var(--ok); }
+.bb-dot.down { fill: var(--err); stroke: var(--err); }
+.bb-label {
+  fill: var(--ink); font-size: 10px; font-weight: 600; font-family: var(--sans);
+  paint-order: stroke; stroke: rgba(20, 16, 11, 0.9); stroke-width: 3px; stroke-linejoin: round;
+}
+.bb-sub {
+  fill: var(--ink-dim); font-size: 8.5px; font-family: var(--mono);
+  paint-order: stroke; stroke: rgba(20, 16, 11, 0.9); stroke-width: 3px; stroke-linejoin: round;
+}
+
+/* ---------- панель карты сети ---------- */
+.geo-panel {
+  position: absolute; top: 12px; left: 66px; width: 250px; max-height: calc(100% - 90px);
+  display: flex; flex-direction: column;
+  background: rgba(24, 18, 10, 0.92); border: 1px solid var(--line-2);
+  border-radius: var(--r-l); backdrop-filter: blur(8px);
+  box-shadow: var(--sh-2); overflow: hidden;
+}
+.geo-panel.collapsed { width: 190px; }
+.geo-collapse {
+  background: transparent; border: none; color: var(--ink-faint); cursor: pointer;
+  font-size: 11px; padding: 0 2px; line-height: 1;
+}
+.geo-collapse:hover { color: var(--amber); }
+.geo-panel-head {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  padding: 10px 12px 8px; border-bottom: 1px solid var(--line);
+}
+.geo-count { font-family: var(--mono); font-size: 9.5px; color: var(--ink-faint); }
+.geo-tree { flex: 1; overflow-y: auto; padding: 8px 10px 10px; }
+.geo-level { margin-bottom: 10px; }
+.geo-level-label {
+  font-family: var(--mono); font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--ink-faint); margin: 6px 2px 4px;
+}
+.geo-site {
+  display: flex; flex-direction: column; align-items: stretch; gap: 1px; width: 100%;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-s);
+  padding: 6px 9px; margin-bottom: 4px; cursor: pointer; text-align: left;
+  transition: border-color 0.14s, background 0.14s;
+}
+.geo-site:hover { border-color: var(--amber-deep); background: var(--panel-2); }
+.geo-site.sel { border-color: var(--amber); background: var(--amber-dim); }
+.geo-site-name { color: var(--ink); font-size: 12px; font-weight: 600; }
+.geo-site-meta { color: var(--ink-faint); font-family: var(--mono); font-size: 9px; }
+.geo-empty { color: var(--ink-dim); font-size: 11px; line-height: 1.6; padding: 8px 4px; }
+.geo-panel-actions {
+  display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line);
+  background: rgba(20, 16, 11, 0.6);
+}
+
+/* ---------- легенда физического режима ---------- */
+.phys-legend {
+  position: absolute; top: 12px; left: 66px; width: 232px;
+  background: rgba(24, 18, 10, 0.92); border: 1px solid var(--line-2);
+  border-radius: var(--r-l); backdrop-filter: blur(8px);
+  box-shadow: var(--sh-2); padding: 10px 12px;
+}
+.phys-legend-row { display: flex; align-items: center; gap: 8px; color: var(--ink-dim); font-size: 11px; margin-top: 5px; }
+.lg-sag, .lg-taut { width: 22px; height: 0; border-radius: 2px; }
+.lg-sag { border-top: 3px solid #5C5340; }
+.lg-taut { border-top: 3px dashed var(--err); }
+.phys-legend-note { color: var(--ink-faint); font-size: 10px; line-height: 1.55; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 7px; }
+
 .pkt { pointer-events: none; }
 .canvas-hud {
   position: absolute; top: 10px; right: 12px; display: flex; gap: 8px; align-items: center;
@@ -947,6 +1047,7 @@ li.pass span:last-child { color: var(--ink); }
   transition: background 0.1s ease, color 0.1s ease;
 }
 .ctx-item:hover { background: var(--panel-2); color: var(--amber); }
+.ctx-item.active { background: var(--amber-dim); color: var(--amber); }
 .ctx-item.danger { color: #E8988A; }
 .ctx-item.danger:hover { background: var(--err-dim); color: var(--err); }
 .ctx-item:disabled { opacity: 0.4; cursor: default; }

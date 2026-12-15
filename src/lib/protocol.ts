@@ -8,7 +8,10 @@ export type UiToWorker =
   | { t: "removeNode"; id: string }
   | { t: "rename"; id: string; hostname: string }
   | { t: "moveNode"; id: string; x: number; y: number }
+  | { t: "setNodeSite"; id: string; site: string | null }
+  | { t: "labSites"; sites: import("./sim/core").SiteCfg[] }
   | { t: "addLink"; fromNode: string; fromPort: string; toNode: string; toPort: string; reqId: number; cable?: string; lengthM?: number }
+  | { t: "relengthLink"; linkId: string; reqId: number }
   | { t: "removeLink"; linkId: string }
   | { t: "cli"; nodeId: string; line: string }
   | { t: "cliKey"; nodeId: string; key: "ctrlc" | "ctrld" | "tab" | "question"; line?: string }

@@ -2,7 +2,7 @@
    плюс SVI-интерфейсы (interface vlan N), ip routing и маршрутизация между VLAN.
    OSPF доступен на SVI через общий процесс protocols/ospf. */
 import {
-  Frame, IcmpPacket, NodeCfg, OSPF, inSubnet, ip2n, networkOf,
+  Frame, IcmpPacket, NodeCfg, OSPF, inSubnet, ip2n, networkOf, prefixFromMask,
 } from "../core";
 import { Port, mkPort } from "./base";
 import { SwitchL2 } from "./switch";
@@ -44,6 +44,14 @@ export class SwitchL3 extends SwitchL2 {
       else { (p as any).ip = undefined; (p as any).prefix = undefined; }
       p.adminUp = ic.up !== false;
       p.description = ic.description;
+    }
+    // статические маршруты L3-коммутатора (как на роутере)
+    for (const r of cfg.routes || []) {
+      if (!r.nextHop) continue;
+      this.routes.push({
+        net: r.dest, prefix: prefixFromMask(r.mask),
+        nextHop: r.nextHop, ad: r.distance ?? 1, metric: 0, type: "S",
+      });
     }
     this.ospf.stopAll();
     if (cfg.ospf) {

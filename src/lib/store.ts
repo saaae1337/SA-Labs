@@ -2,7 +2,7 @@
 "use client";
 import { create } from "zustand";
 import {
-  AnimPkt, CaptureRecord, LabDoc, LogRecord, TopoLinkView, TopoNodeView, deepClone, NodeType, GuestCfg,
+  AnimPkt, CaptureRecord, LabDoc, LogRecord, SiteCfg, SiteKind, SITE_KINDS, TopoLinkView, TopoNodeView, deepClone, NodeType, GuestCfg,
 } from "./sim/core";
 import type { NodeTables, UiToWorker, WorkerToUi } from "./protocol";
 import { terminalBus } from "./terminal-bus";
@@ -22,7 +22,7 @@ export interface ExamState {
   finished: boolean;
 }
 
-export type CanvasMode = "logic" | "xray" | "routes" | "traffic";
+export type CanvasMode = "logic" | "phys" | "geo" | "xray" | "routes" | "traffic";
 
 export interface PathHop { node: string; hostname: string; type: string; iface?: string; via?: string; detail?: string[] }
 
@@ -65,7 +65,7 @@ export interface TermGeom {
 /* контекстное меню правой кнопки */
 export interface ContextMenuState {
   x: number; y: number;
-  kind: "node" | "link" | "canvas";
+  kind: "node" | "link" | "canvas" | "site";
   id?: string;          // nodeId или linkId
   linkId?: string;
 }
@@ -80,6 +80,7 @@ interface SimState {
   booted: boolean;
   nodes: TopoNodeView[];
   links: TopoLinkView[];
+  sites: SiteCfg[];
   clock: number;
   paused: boolean;
   speed: number;
@@ -157,6 +158,7 @@ interface SimState {
   removeSelected(): void;
   startLink(): void;
   setLinkCable(id: string): void;
+  relengthLink(linkId: string): void;
   linkPortPick(nodeId: string, screenX: number, screenY: number): void;
   closePortPick(): void;
   pickPort(port: string): void;
@@ -167,11 +169,20 @@ interface SimState {
   step(): void;
 
   /* правый клик */
-  openContextMenu(x: number, y: number, kind: "node" | "link" | "canvas", id?: string): void;
+  openContextMenu(x: number, y: number, kind: "node" | "link" | "canvas" | "site", id?: string): void;
   closeContextMenu(): void;
   renameNode(id: string, hostname: string): void;
   togglePower(id: string): void;
   installOs(nodeId: string, distro: string): void;
+
+  /* площадки (физическая география) */
+  commitSites(sites: SiteCfg[]): void;
+  siteAdd(kind: SiteKind): void;
+  siteUpdate(id: string, patch: Partial<Pick<SiteCfg, "name" | "kind" | "parent" | "address">>): void;
+  siteMove(id: string, x: number, y: number, moveMembers?: boolean): void;
+  siteDelete(id: string): void;
+  siteAutoLayout(): void;
+  assignNodeSite(nodeId: string, siteId: string | null): void;
 
   /* гости Proxmox */
   guestCreate(parentId: string, g: GuestCfg): void;
@@ -397,6 +408,7 @@ export const useSim = create<SimState>((set, get) => {
     booted: false,
     nodes: [],
     links: [],
+    sites: [],
     clock: 0,
     paused: false,
     speed: 5,
@@ -487,7 +499,7 @@ export const useSim = create<SimState>((set, get) => {
     loadLabDoc(doc, sourceId) {
       set({
         lab: deepClone(doc), labSourceId: sourceId ?? null, labDirty: false,
-        nodes: [], links: [], captures: [], logs: [], anims: [], missionResults: null,
+        nodes: [], links: [], sites: deepClone(doc.sites || []), captures: [], logs: [], anims: [], missionResults: null,
         selectedNodeId: null, selectedLinkId: null, terminals: [], linkMode: false, linkFrom: null,
         clock: 0, paused: false, tables: null,
         journal: [], pathResult: null, pathFrom: null, pathDst: "", traceReportOpen: false,
@@ -664,6 +676,13 @@ export const useSim = create<SimState>((set, get) => {
       }
     },
 
+    /** перекладка кабеля по факту расстояния (после переноса устройств) */
+    relengthLink(linkId) {
+      const reqId = nextReq();
+      sim?.post({ t: "relengthLink", linkId, reqId });
+      set({ labDirty: true });
+    },
+
     linkPortPick(nodeId, screenX, screenY) {
       set({ portPick: { nodeId, screenX, screenY } });
     },
@@ -756,6 +775,126 @@ export const useSim = create<SimState>((set, get) => {
       sim?.post({ t: "installOs", nodeId, distro });
       get().openTerminal(nodeId);
       get().toast(`${n.hostname}: начата установка ${distro}`, "info");
+    },
+
+    /* ---------- площадки: физическая география сети ---------- */
+
+    /** обновить список площадок в lab-документе и в воркере */
+    commitSites(sites: SiteCfg[]) {
+      const st = get();
+      if (!st.lab) return;
+      set({ sites, lab: { ...st.lab, sites: deepClone(sites) }, labDirty: true });
+      sim?.post({ t: "labSites", sites: deepClone(sites) });
+    },
+
+    siteAdd(kind) {
+      const st = get();
+      const n = st.sites.filter((s) => s.kind === kind).length + 1;
+      const meta = SITE_KINDS.find((k) => k.kind === kind);
+      const label = meta?.label || "Площадка";
+      const id = uid("site");
+      // автопозиция: уровни иерархии сверху вниз (провайдер → квартира)
+      const level = meta?.level ?? 3;
+      const rowY = 60 + level * 250;
+      const sameKind = st.sites.filter((s) => s.kind === kind);
+      const x = sameKind.length ? Math.max(...sameKind.map((s) => s.x)) + 340 : 140 + level * 60;
+      const site: SiteCfg = { id, name: `${label} ${n}`, kind, x: Math.round(x), y: Math.round(rowY) };
+      get().commitSites([...st.sites, site]);
+      get().toast(`Площадка «${site.name}» добавлена — переносите устройства правым кликом → «Разместить на площадке»`, "info");
+    },
+
+    siteUpdate(id, patch) {
+      const st = get();
+      const sites = st.sites.map((s) => (s.id === id ? { ...s, ...patch } : s));
+      // запрет циклических родителей
+      const byId = new Map(sites.map((s) => [s.id, s]));
+      const hasCycle = (sid: string): boolean => {
+        let cur = byId.get(sid), hops = 0;
+        while (cur?.parent && hops < 16) { cur = byId.get(cur.parent); hops++; if (cur && cur.id === sid) return true; }
+        return false;
+      };
+      const clean = sites.map((s) => (hasCycle(s.id) ? { ...s, parent: undefined } : s));
+      get().commitSites(clean);
+    },
+
+    siteMove(id, x, y, moveMembers = true) {
+      const st = get();
+      const site = st.sites.find((s) => s.id === id);
+      if (!site) return;
+      const dx = Math.round(x - site.x), dy = Math.round(y - site.y);
+      const sites = st.sites.map((s) => (s.id === id ? { ...s, x: Math.round(x), y: Math.round(y) } : s));
+      set({ sites, lab: st.lab ? { ...st.lab, sites: deepClone(sites) } : st.lab, labDirty: true });
+      if (moveMembers && (dx || dy)) {
+        const members = st.nodes.filter((n) => n.site === id && !n.guestOf);
+        for (const m of members) {
+          const np = { x: Math.max(0, m.position.x + dx), y: Math.max(0, m.position.y + dy) };
+          sim?.post({ t: "moveNode", id: m.id, x: np.x, y: np.y });
+        }
+        if (members.length) {
+          set((s) => ({
+            nodes: s.nodes.map((n) => {
+              const mm = members.find((m) => m.id === n.id);
+              return mm ? { ...n, position: { x: Math.max(0, n.position.x + dx), y: Math.max(0, n.position.y + dy) } } : n;
+            }),
+          }));
+        }
+      }
+      if (!st.lab?.sites) sim?.post({ t: "labSites", sites: deepClone(sites) });
+    },
+
+    siteDelete(id) {
+      const st = get();
+      // отвязать устройства и дочерние площадки
+      for (const n of st.nodes.filter((n) => n.site === id)) {
+        sim?.post({ t: "setNodeSite", id: n.id, site: null });
+      }
+      const sites = st.sites.filter((s) => s.id !== id).map((s) => (s.parent === id ? { ...s, parent: undefined } : s));
+      set((s) => ({ nodes: s.nodes.map((n) => (n.site === id ? { ...n, site: undefined } : n)) }));
+      get().commitSites(sites);
+      get().toast("Площадка удалена, устройства отвязаны", "info");
+    },
+
+    siteAutoLayout() {
+      const st = get();
+      const levels = ["isp", "dc", "pop", "office", "city", "house", "flat"] as SiteKind[];
+      const ROW_Y = [60, 320, 580, 580, 840, 1100, 1360];
+      const perLevel: Record<string, SiteCfg[]> = {};
+      for (const s of st.sites) (perLevel[s.kind] = perLevel[s.kind] || []).push(s);
+      const out: SiteCfg[] = [];
+      levels.forEach((kind, li) => {
+        const arr = perLevel[kind] || [];
+        const span = Math.max(520, arr.length * 320);
+        arr.forEach((s, i) => {
+          out.push({ ...s, x: Math.round(120 + (arr.length === 1 ? span / 2 - 120 : (i * span) / arr.length)), y: ROW_Y[li] });
+        });
+      });
+      // площадки неизвестных типов — внизу
+      const rest = st.sites.filter((s) => !levels.includes(s.kind));
+      rest.forEach((s, i) => out.push({ ...s, x: 120 + i * 320, y: 1620 }));
+      get().commitSites(out);
+      get().toast("Площадки расставлены по уровням иерархии", "success");
+    },
+
+    assignNodeSite(nodeId, siteId) {
+      const st = get();
+      const n = st.nodes.find((x) => x.id === nodeId);
+      if (!n) return;
+      sim?.post({ t: "setNodeSite", id: nodeId, site: siteId });
+      if (siteId) {
+        const site = st.sites.find((s) => s.id === siteId);
+        if (site) {
+          // занять свободный слот внутри площадки
+          const members = st.nodes.filter((x) => x.site === siteId && x.id !== nodeId && !x.guestOf);
+          const col = members.length % 3, row = Math.floor(members.length / 3);
+          const nx = Math.round(site.x + 28 + col * 128), ny = Math.round(site.y + 64 + row * 124);
+          sim?.post({ t: "moveNode", id: nodeId, x: nx, y: ny });
+        }
+        const sname = st.sites.find((s) => s.id === siteId)?.name || siteId;
+        get().toast(`${n.hostname}: размещено на «${sname}»`, "success");
+      } else {
+        get().toast(`${n.hostname}: отвязано от площадок`, "info");
+      }
+      set({ labDirty: true });
     },
 
     guestCreate(parentId, g) {

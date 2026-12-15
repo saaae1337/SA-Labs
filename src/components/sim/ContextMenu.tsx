@@ -1,21 +1,24 @@
 /* SA Labs — контекстное меню правой кнопки мыши:
-   устройство (терминал, панель, кабель, ОС, питание, переименование, удаление),
-   кабель (удалить), пустой канвас (добавить устройства, вписать, экспорт). */
+   устройство (терминал, панель, кабель, ОС, питание, размещение на площадке, удаление),
+   кабель (удалить, переложить по факту), площадка (имя, тип, родитель, удаление),
+   пустой канвас (добавить устройства и площадки, вписать, экспорт). */
 "use client";
 import React, { useEffect, useRef, useState } from "react";
 import { useSim } from "@/lib/store";
-import { OS_CATALOG } from "@/lib/sim/core";
+import { OS_CATALOG, SITE_KINDS, siteKindLabel } from "@/lib/sim/core";
 import { IconTerminal, IconDelete, IconCable, IconCog, IconBolt, IconWifi } from "./icons";
 
 export default function ContextMenu() {
   const menu = useSim((s) => s.contextMenu);
   const close = useSim((s) => s.closeContextMenu);
   const nodes = useSim((s) => s.nodes);
+  const sites = useSim((s) => s.sites);
   const openTerminal = useSim((s) => s.openTerminal);
   const openDeviceWindow = useSim((s) => s.openDeviceWindow);
   const openWebUi = useSim((s) => s.openWebUi);
   const startLink = useSim((s) => s.startLink);
   const setLinkCable = useSim((s) => s.setLinkCable);
+  const relengthLink = useSim((s) => s.relengthLink);
   const renameNode = useSim((s) => s.renameNode);
   const togglePower = useSim((s) => s.togglePower);
   const installOs = useSim((s) => s.installOs);
@@ -25,15 +28,25 @@ export default function ContextMenu() {
   const guestState = useSim((s) => s.guestState);
   const wifiConnect = useSim((s) => s.wifiConnect);
   const wifiDisconnect = useSim((s) => s.wifiDisconnect);
+  const siteAdd = useSim((s) => s.siteAdd);
+  const siteUpdate = useSim((s) => s.siteUpdate);
+  const siteDelete = useSim((s) => s.siteDelete);
+  const assignNodeSite = useSim((s) => s.assignNodeSite);
 
   const [renameMode, setRenameMode] = useState(false);
   const [osMode, setOsMode] = useState(false);
   const [renameVal, setRenameVal] = useState("");
   const [subAdd, setSubAdd] = useState(false);
+  const [subSiteAdd, setSubSiteAdd] = useState(false);
+  const [subPlace, setSubPlace] = useState(false);
+  const [subSiteKind, setSubSiteKind] = useState(false);
+  const [subSiteParent, setSubSiteParent] = useState(false);
+  const [siteNameVal, setSiteNameVal] = useState("");
+  const [siteNameMode, setSiteNameMode] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!menu) { setRenameMode(false); setOsMode(false); setSubAdd(false); return; }
+    if (!menu) { setRenameMode(false); setOsMode(false); setSubAdd(false); setSubSiteAdd(false); setSubPlace(false); setSubSiteKind(false); setSubSiteParent(false); setSiteNameMode(false); return; }
     const onDoc = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) close();
     };
@@ -46,6 +59,7 @@ export default function ContextMenu() {
   if (!menu) return null;
 
   const node = menu.kind === "node" ? nodes.find((n) => n.id === menu.id) : undefined;
+  const site = menu.kind === "site" ? sites.find((s) => s.id === menu.id) : undefined;
   const isHost = !!node && ["pc", "laptop", "phone", "server"].includes(node.type);
   const isWifiClient = !!node && ["pc", "laptop", "phone"].includes(node.type);
   const aps = nodes.filter((n) => n.type === "ap" && n.ssid && n.powered);
@@ -122,6 +136,19 @@ export default function ContextMenu() {
           )}
           <div className="ctx-sep" />
           {item(node.powered ? "Выключить питание" : "Включить питание", () => togglePower(node.id), { icon: <IconBolt /> })}
+          {subPlace ? (
+            <>
+              <div className="ctx-label">Разместить на площадке</div>
+              {sites.length === 0 && <div className="ctx-label dim">сначала создайте площадку (правый клик по канвасу)</div>}
+              {sites.map((s) => (
+                <button key={s.id} className={`ctx-item ${node.site === s.id ? "active" : ""}`}
+                  onClick={() => { close(); assignNodeSite(node.id, s.id); }}>
+                  <span className="ctx-ico">▣</span>{s.name}
+                </button>
+              ))}
+              {node.site && item("Вне площадок (отвязать)", () => assignNodeSite(node.id, null), { icon: <IconDelete /> })}
+            </>
+          ) : item(`Разместить на площадке${node.site ? `: ${sites.find((s) => s.id === node.site)?.name || ""}` : " ▸"}`, () => setSubPlace(true), { icon: <IconCog /> })}
           {renameMode ? (
             <div className="ctx-rename">
               <input
@@ -145,7 +172,59 @@ export default function ContextMenu() {
       {menu.kind === "link" && (
         <>
           <div className="ctx-head">Кабель</div>
+          {item("Переложить по факту (пересчитать длину)", () => { if (menu.id) relengthLink(menu.id); }, { icon: <IconCable /> })}
           {item("Удалить кабель", () => removeSelected(), { icon: <IconDelete />, danger: true })}
+        </>
+      )}
+
+      {menu.kind === "site" && site && (
+        <>
+          <div className="ctx-head">{site.name}</div>
+          {siteNameMode ? (
+            <div className="ctx-rename">
+              <input
+                autoFocus
+                className="input small"
+                value={siteNameVal}
+                onChange={(e) => setSiteNameVal(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") { close(); siteUpdate(site.id, { name: siteNameVal.trim() || site.name }); }
+                  if (e.key === "Escape") close();
+                }}
+                placeholder="новое имя площадки"
+              />
+              <button className="btn tiny primary" onClick={() => { close(); siteUpdate(site.id, { name: siteNameVal.trim() || site.name }); }}>OK</button>
+            </div>
+          ) : item("Переименовать", () => { setSiteNameMode(true); setSiteNameVal(site.name); })}
+          {subSiteKind ? (
+            <>
+              <div className="ctx-label">Тип площадки</div>
+              {SITE_KINDS.map((k) => (
+                <button key={k.kind} className={`ctx-item ${site.kind === k.kind ? "active" : ""}`}
+                  title={k.hint}
+                  onClick={() => { close(); siteUpdate(site.id, { kind: k.kind }); }}>
+                  <span className="ctx-ico">▣</span>{k.label}
+                </button>
+              ))}
+            </>
+          ) : item(`Тип: ${siteKindLabel(site.kind)} ▸`, () => setSubSiteKind(true))}
+          {subSiteParent ? (
+            <>
+              <div className="ctx-label">Входит в</div>
+              <button className={`ctx-item ${!site.parent ? "active" : ""}`}
+                onClick={() => { close(); siteUpdate(site.id, { parent: undefined }); }}>
+                <span className="ctx-ico">◇</span>— без родителя —
+              </button>
+              {sites.filter((s) => s.id !== site.id).map((s) => (
+                <button key={s.id} className={`ctx-item ${site.parent === s.id ? "active" : ""}`}
+                  onClick={() => { close(); siteUpdate(site.id, { parent: s.id }); }}>
+                  <span className="ctx-ico">▣</span>{s.name}
+                </button>
+              ))}
+            </>
+          ) : item(`Входит в: ${sites.find((s) => s.id === site.parent)?.name || "—"} ▸`, () => setSubSiteParent(true))}
+          <div className="ctx-sep" />
+          {item("Удалить площадку (устройства отвяжутся)", () => siteDelete(site.id), { icon: <IconDelete />, danger: true })}
         </>
       )}
 
@@ -171,6 +250,18 @@ export default function ContextMenu() {
             </>
           ) : item("Добавить устройство ▸", () => setSubAdd(true))}
           {item("Проложить кабель", () => { startLink(); })}
+          <div className="ctx-sep" />
+          {subSiteAdd ? (
+            <>
+              <div className="ctx-label">Тип площадки</div>
+              {SITE_KINDS.map((k) => (
+                <button key={k.kind} className="ctx-item" title={k.hint}
+                  onClick={() => { close(); siteAdd(k.kind); }}>
+                  <span className="ctx-ico">▣</span>{k.label}
+                </button>
+              ))}
+            </>
+          ) : item("Добавить площадку ▸", () => setSubSiteAdd(true))}
           <div className="ctx-sep" />
           {item("Экспорт лаборатории (JSON)", () => exportLabJson())}
         </>

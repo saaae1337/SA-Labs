@@ -255,9 +255,20 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
         if (dev) (dev as any)._position = { x: msg.x, y: msg.y };
         break;
       }
+      case "setNodeSite":
+        engine.setNodeSite(msg.id, msg.site);
+        break;
+      case "labSites":
+        engine.setLabSites(msg.sites);
+        break;
       case "addLink": {
         const r = engine.addLink(msg.fromNode, msg.fromPort, msg.toNode, msg.toPort, msg.cable || "utp-cat5e", msg.lengthM);
         post({ t: "linkResult", reqId: msg.reqId, ok: r.ok, reason: r.reason, linkId: r.linkId });
+        break;
+      }
+      case "relengthLink": {
+        const r = engine.reLengthLink(msg.linkId);
+        post({ t: "linkResult", reqId: msg.reqId, ok: r.ok, reason: r.reason });
         break;
       }
       case "removeLink":

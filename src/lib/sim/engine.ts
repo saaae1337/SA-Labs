@@ -3,7 +3,7 @@
    VLAN 802.1Q, STP, детерминированность через seed. */
 import {
   AnimPkt, CaptureRecord, EventHeap, Frame, LabDoc, LabLink, LogRecord,
-  macBroadcast, macStp, MissionCheck, Rng, TopoLinkView, TopoNodeView, deepClone, inSubnet,
+  macBroadcast, macStp, MissionCheck, NodeCfg, Rng, TopoLinkView, TopoNodeView, deepClone, inSubnet,
   GuestCfg, guestNodeId, tapPortName, defaultOsOf,
 } from "./core";
 import { DeviceCtx, Port, SimDevice, mkPort } from "./devices/base";
@@ -498,32 +498,50 @@ export class Engine {
       edges.push({ a: da!.id, b: db!.id, pa, pb, da: da!, db: db!, linkId: link.id });
     }
 
-    // корень: минимальный (priority, mac)
-    const sorted = [...switches].sort((x, y) => {
-      const px = x.bridgePriority, py = y.bridgePriority;
-      if (px !== py) return px - py;
-      return (x.portList()[0]?.mac || x.id).localeCompare(y.portList()[0]?.mac || y.id);
-    });
-    const root = sorted[0];
+    // компоненты связности: острова L2 считаются отдельно —
+    // у каждого свой корневой коммутатор (изолированный домен не влияет на соседей)
+    const adj = new Map<string, Set<string>>();
+    for (const s of switches) adj.set(s.id, new Set());
+    for (const e of edges) { adj.get(e.a)!.add(e.b); adj.get(e.b)!.add(e.a); }
+    const compOf = new Map<string, number>();
+    let compCount = 0;
+    for (const s of switches) {
+      if (compOf.has(s.id)) continue;
+      const stack = [s.id];
+      compOf.set(s.id, compCount);
+      while (stack.length) {
+        const u = stack.pop()!;
+        for (const v of adj.get(u) || []) if (!compOf.has(v)) { compOf.set(v, compCount); stack.push(v); }
+      }
+      compCount++;
+    }
 
-    // Дейкстра по стоимости 4 на линк
-    const cost = new Map<string, number>();
-    cost.set(root.id, 0);
-    const queue: [string, number][] = [[root.id, 0]];
-    while (queue.length) {
-      queue.sort((x, y) => x[1] - y[1] || x[0].localeCompare(y[0]));
-      const [u, d] = queue.shift()!;
-      if (cost.get(u)! < d) continue;
-      for (const e of edges) {
-        const v = e.a === u ? e.b : e.b === u ? e.a : null;
-        if (!v) continue;
-        const nd = d + 4;
-        if (!cost.has(v) || nd < cost.get(v)!) { cost.set(v, nd); queue.push([v, nd]); }
+    const bridgeKey = (d: SwitchL2) => `${d.bridgePriority}:${d.portList()[0]?.mac || d.id}`;
+    const cost = new Map<string, number>();       // id → стоимость до корня компонента
+    const compRoot = new Map<number, SwitchL2>();
+    for (let c = 0; c < compCount; c++) {
+      const members = switches.filter((s) => compOf.get(s.id) === c);
+      const sortedMembers = [...members].sort((x, y) => bridgeKey(x).localeCompare(bridgeKey(y)));
+      const rootC = sortedMembers[0];
+      compRoot.set(c, rootC);
+      // Дейкстра по стоимости 4 на линк внутри компонента
+      cost.set(rootC.id, 0);
+      const queue: [string, number][] = [[rootC.id, 0]];
+      while (queue.length) {
+        queue.sort((x, y) => x[1] - y[1] || x[0].localeCompare(y[0]));
+        const [u, d] = queue.shift()!;
+        if (cost.get(u)! < d) continue;
+        for (const e of edges) {
+          const v = e.a === u ? e.b : e.b === u ? e.a : null;
+          if (!v || compOf.get(v) !== c) continue;
+          const nd = d + 4;
+          if (!cost.has(v) || nd < cost.get(v)!) { cost.set(v, nd); queue.push([v, nd]); }
+        }
       }
     }
 
     const rootCostOf = (id: string) => cost.get(id) ?? Infinity;
-    const bridgeKey = (d: SwitchL2) => `${d.bridgePriority}:${d.portList()[0]?.mac || d.id}`;
+    const isCompRoot = (id: string) => compRoot.get(compOf.get(id)!)?.id === id;
 
     // роль каждого порта
     const assigned = new Map<string, { role: "root" | "designated" | "alternate"; peerIsSwitch: boolean }>();
@@ -539,7 +557,7 @@ export class Engine {
       const candA = { cost: rootCostOf(e.b) + 4, peerBridge: bridgeKey(e.db), peerPort: e.pb.name, port: e.pa.name };
       const candB = { cost: rootCostOf(e.a) + 4, peerBridge: bridgeKey(e.da), peerPort: e.pa.name, port: e.pb.name };
       for (const [id, cand, dev] of [[e.a, candA, e.da], [e.b, candB, e.db]] as [string, typeof candA, SwitchL2][]) {
-        if (id === root.id) continue;
+        if (isCompRoot(id)) continue;
         const cur = rootPortOf.get(id);
         const better = !cur ||
           cand.cost < (cur as any).cost ||
@@ -552,7 +570,7 @@ export class Engine {
       assigned.set(`${e.b}:${e.pb.name}`, { role: designatedIsA ? "alternate" : "designated", peerIsSwitch: true });
     }
     for (const [id, rp] of rootPortOf.entries()) {
-      if (id === root.id) continue;
+      if (isCompRoot(id)) continue;
       const cur = assigned.get(`${id}:${rp.port}`);
       if (cur) assigned.set(`${id}:${rp.port}`, { ...cur, role: "root" });
     }
@@ -602,7 +620,14 @@ export class Engine {
       }, `stp:${nodeId}:${p.name}`);
     } else if (p.stpState === "learning") {
       this.schedule(1500, nodeId, () => {
-        if (p.stpState === "learning") { p.stpState = "forwarding"; this.topoDirty = true; }
+        if (p.stpState === "learning") {
+          p.stpState = "forwarding";
+          this.topoDirty = true;
+          // VLAN стал активным — SVI/бридж-порты могут подняться
+          const dev = this.nodes.get(nodeId);
+          (dev as any)?.recalcOper?.();
+          (dev as any)?.recomputeConnected?.();
+        }
       }, `stp:${nodeId}:${p.name}`);
     } else {
       this.heap.removeKey(`stp:${nodeId}:${p.name}`);
@@ -639,6 +664,21 @@ export class Engine {
     dev.label = hostname;
     this.topoDirty = true;
     return true;
+  }
+
+  /** привязка устройства к площадке (geo-карта сети) */
+  setNodeSite(id: string, site: string | null): boolean {
+    const dev = this.nodes.get(id);
+    if (!dev) return false;
+    if (site) (dev.cfg as NodeCfg).site = site;
+    else delete (dev.cfg as NodeCfg).site;
+    this.topoDirty = true;
+    return true;
+  }
+
+  /** обновить список площадок лаборатории (UI-метаданные, не влияет на симуляцию) */
+  setLabSites(sites: import("./core").SiteCfg[]): void {
+    this.doc.sites = sites;
   }
 
   /** установка ОС на хост: выбор дистрибутива → прогресс → готово */
@@ -801,6 +841,39 @@ export class Engine {
     this.recomputeStp();
     this.topoDirty = true;
     return true;
+  }
+
+  /** перекладка кабеля по факту: пересчитать длину сегмента по текущему расстоянию устройств */
+  reLengthLink(linkId: string): { ok: boolean; reason?: string; length?: number } {
+    const link = this.links.get(linkId);
+    if (!link) return { ok: false, reason: "Соединение не найдено" };
+    const da = this.nodes.get(link.a.node), db = this.nodes.get(link.b.node);
+    if (!da || !db) return { ok: false, reason: "Устройство не найдено" };
+    const posA = (da as any)._position || { x: 0, y: 0 };
+    const posB = (db as any)._position || { x: 0, y: 0 };
+    const dist = Math.hypot(posB.x - posA.x, posB.y - posA.y);
+    const length = lengthFromCanvas(dist);
+    const pa = da.port(link.a.port), pb = db.port(link.b.port);
+    const cableId = link.cable || "utp-cat5e";
+    let chk = checkCableConnect(cableId,
+      { connector: pa?.connector as any, maxMbps: pa?.maxMbps ?? 1000 },
+      { connector: pb?.connector as any, maxMbps: pb?.maxMbps ?? 1000 },
+      length);
+    if (!chk.ok) {
+      const flipped = checkCableConnect(cableId,
+        { connector: pb?.connector as any, maxMbps: pb?.maxMbps ?? 1000 },
+        { connector: pa?.connector as any, maxMbps: pa?.maxMbps ?? 1000 },
+        length);
+      if (flipped.ok) chk = flipped;
+    }
+    if (!chk.ok) {
+      return { ok: false, reason: `${cableById(cableId)?.name}: не хватает длины на ${length} м — ${chk.reason}` };
+    }
+    link.length = length;
+    if (chk.speedMbps && chk.speedMbps < (link.speedMbps || Infinity)) link.speedMbps = chk.speedMbps;
+    this.log("info", `${da.cfg.hostname}:${link.a.port} ⇄ ${db.cfg.hostname}:${link.b.port}: кабель переложен по факту — ${length} м`);
+    this.topoDirty = true;
+    return { ok: true, length };
   }
 
   private hasL2Loop(): boolean {
@@ -1136,6 +1209,7 @@ export class Engine {
         wifiAp: dev instanceof Host && this.wifiApOf(id)
           ? this.nodes.get(this.wifiApOf(id)!)?.cfg.hostname
           : undefined,
+        site: dev.cfg.site,
       });
     }
     const links: TopoLinkView[] = [];

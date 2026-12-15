@@ -1522,4 +1522,294 @@ export const LAB_CAM_PI: LabDoc = {
   ],
 };
 
-export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE, LAB_WIFI_OFFICE, LAB_CAM_PI];
+/* Лаборатория: карта сети провайдера — от транзита до квартиры.
+   Физическая иерархия: провайдер → дата-центр → узел агрегации → город → дом → квартиры.
+   Режим «К» (карта сети) показывает площадки, режим «Ф» — провис кабелей. */
+export const LAB_PROVIDER_MAP: LabDoc = {
+  version: "1.5",
+  meta: {
+    id: "lab-provider-map",
+    title: "Сеть провайдера: транзит → ЦОД → узлы → дома",
+    author: "SA Labs",
+    description:
+      "Полный операторский каскад: облако транзитного оператора, дата-центр с Proxmox (ВМ nginx + контейнер DNS), узел агрегации на L3-коммутаторе, городская площадка, домовой коммутатор и две квартиры с домашними роутерами. Включите режим «К» — карта сети с площадками; режим «Ф» — физика кабелей: провис, вилки, натяжение.",
+    difficulty: "advanced",
+    tags: ["provider", "geo-map", "sites", "isp", "dc", "pop", "fttb", "proxmox"],
+    examMinutes: 25,
+  },
+  simulation: { seed: 1234, timeScale: 1 },
+  sites: [
+    { id: "site-isp", name: "Транзитный оператор NEON-BB", kind: "isp", x: 120, y: 40, address: "точка присутствия транзита" },
+    { id: "site-dc", name: "Дата-центр NEON-DC", kind: "dc", x: 640, y: 40, parent: "site-isp", address: "стойки 12–14, зал Б" },
+    { id: "site-pop", name: "Узел агрегации «Север»", kind: "pop", x: 120, y: 500, parent: "site-dc", address: "Чернышевского, 8 — цоколь" },
+    { id: "site-city", name: "Город Верхнегорск", kind: "city", x: 640, y: 500, parent: "site-pop", address: "городская площадка оператора" },
+    { id: "site-house", name: "Дом: ул. Гагарина, 12", kind: "house", x: 120, y: 940, parent: "site-city", address: "подъезд 1–3, межэтажные ШКАС" },
+    { id: "site-flat1", name: "Кв. 24 — Смирновы", kind: "flat", x: 560, y: 940, parent: "site-house", address: "3-й этаж" },
+    { id: "site-flat2", name: "Кв. 51 — Кузнецовы", kind: "flat", x: 900, y: 940, parent: "site-house", address: "5-й этаж" },
+  ],
+  nodes: [
+    {
+      id: "isp-core", type: "cloud", os: "cisco-ios-15", label: "NEON-BB (транзит)",
+      position: { x: 148, y: 104 },
+      config: {
+        site: "site-isp",
+        hostname: "neon-bb",
+        interfaces: [{ name: "Gi0/0", ip: "100.64.0.1", prefix: 30, up: true }],
+        routes: [],
+      },
+    },
+    {
+      id: "dc-gw", type: "router", os: "cisco-ios-15", label: "DC-GW (бордер)",
+      position: { x: 668, y: 104 },
+      config: {
+        site: "site-dc",
+        hostname: "dc-gw",
+        interfaces: [
+          { name: "Gi0/0", ip: "100.64.0.2", prefix: 30, up: true },
+          { name: "Gi0/1", ip: "10.10.0.1", prefix: 30, up: true },
+        ],
+        routes: [
+          { dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "100.64.0.1" },
+          { dest: "10.20.0.0", mask: "255.255.0.0", nextHop: "10.10.0.2" },
+          { dest: "10.0.0.0", mask: "255.0.0.0", nextHop: "10.10.0.2" },
+          { dest: "192.168.0.0", mask: "255.255.0.0", nextHop: "10.10.0.2" },
+        ],
+      },
+    },
+    {
+      id: "dc-fw", type: "firewall", os: "cisco-ios-15", label: "DC-FW",
+      position: { x: 796, y: 104 },
+      config: {
+        site: "site-dc",
+        hostname: "dc-fw",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.10.0.2", prefix: 30, up: true, description: "WAN: от бордера" },
+          { name: "Gi0/1", ip: "10.20.0.1", prefix: 24, up: true, description: "LAN: серверный VLAN" },
+        ],
+        routes: [
+          { dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.10.0.1" },
+          { dest: "10.0.0.0", mask: "255.0.0.0", nextHop: "10.20.0.2" },
+          { dest: "192.168.0.0", mask: "255.255.0.0", nextHop: "10.20.0.2" },
+        ],
+      },
+    },
+    {
+      id: "dc-sw", type: "switch-l2", os: "cisco-ios-15", label: "DC-SW",
+      position: { x: 668, y: 228 },
+      config: {
+        site: "site-dc",
+        hostname: "dc-sw",
+        vlans: [{ id: 1, name: "srv-mgmt" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "DC-FW LAN" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "PVE-1" },
+          { name: "Gi0/9", mode: "access", vlan: 1, up: true, description: "аплинк на POP" },
+        ],
+      },
+    },
+    {
+      id: "pve-1", type: "proxmox", os: "proxmox", label: "PVE-1 (гипервизор)",
+      position: { x: 796, y: 228 },
+      config: {
+        site: "site-dc",
+        hostname: "pve-1",
+        interfaces: [{ name: "eno1", up: true }],
+        os: { kind: "proxmox", state: "ready", distro: "Proxmox VE 8.2", user: "root" },
+        mgmt: { ip: "10.20.0.10", prefix: 24, gateway: "10.20.0.1", dns: ["10.20.0.22"] },
+        guests: [
+          {
+            vmid: 100, kind: "vm", name: "web-app",
+            osKind: "linux", distro: "Debian 12",
+            cores: 2, ramMiB: 2048, diskGiB: 16,
+            bridge: "vmbr0", vlan: 1, state: "stopped",
+            services: ["sshd", "nginx"],
+            ipCfg: { ip: "10.20.0.21", prefix: 24, gateway: "10.20.0.1" },
+          },
+          {
+            vmid: 101, kind: "ct", name: "dns-ct",
+            osKind: "linux", distro: "Debian 12",
+            cores: 1, ramMiB: 512, diskGiB: 8,
+            bridge: "vmbr0", vlan: 1, state: "stopped",
+            services: ["sshd", "named"],
+            ipCfg: { ip: "10.20.0.22", prefix: 24, gateway: "10.20.0.1" },
+          },
+        ],
+      },
+    },
+    {
+      id: "pop-sw", type: "switch-l3", os: "cisco-ios-15", label: "POP-SW (агрегация)",
+      position: { x: 148, y: 564 },
+      config: {
+        site: "site-pop",
+        hostname: "pop-sw",
+        vlans: [{ id: 1, name: "mgmt" }, { id: 100, name: "city-uplink" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "от ДЦ" },
+          { name: "Gi0/2", mode: "access", vlan: 100, up: true, description: "к городу" },
+          { name: "Vl1", ip: "10.20.0.2", prefix: 24, up: true },
+          { name: "Vl100", ip: "10.30.0.1", prefix: 24, up: true },
+        ],
+        ipRouting: true,
+        routes: [
+          { dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.20.0.1" },
+          { dest: "10.40.0.0", mask: "255.255.255.0", nextHop: "10.30.0.2" },
+          { dest: "192.168.10.0", mask: "255.255.255.0", nextHop: "10.30.0.2" },
+          { dest: "192.168.20.0", mask: "255.255.255.0", nextHop: "10.30.0.2" },
+        ],
+      },
+    },
+    {
+      id: "city-r", type: "router", os: "cisco-ios-15", label: "CITY-R (город)",
+      position: { x: 668, y: 564 },
+      config: {
+        site: "site-city",
+        hostname: "city-r",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.30.0.2", prefix: 24, up: true },
+          { name: "Gi0/1", ip: "10.40.0.1", prefix: 24, up: true },
+        ],
+        routes: [
+          { dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.30.0.1" },
+          { dest: "192.168.10.0", mask: "255.255.255.0", nextHop: "10.40.0.10" },
+          { dest: "192.168.20.0", mask: "255.255.255.0", nextHop: "10.40.0.11" },
+        ],
+      },
+    },
+    {
+      id: "house-sw", type: "switch-l2", os: "cisco-ios-15", label: "HOUSE-SW (ШКАС)",
+      position: { x: 148, y: 1004 },
+      config: {
+        site: "site-house",
+        hostname: "house-sw",
+        vlans: [{ id: 1, name: "subscribers" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "аплинк от города" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "кв. 24" },
+          { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "кв. 51" },
+        ],
+      },
+    },
+    {
+      id: "flat-1-r", type: "router", os: "cisco-ios-15", label: "FLAT-1-R",
+      position: { x: 588, y: 1004 },
+      config: {
+        site: "site-flat1",
+        hostname: "flat-1-r",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.40.0.10", prefix: 24, up: true, nat: "outside" },
+          { name: "Gi0/1", ip: "192.168.10.1", prefix: 24, up: true, nat: "inside" },
+        ],
+        routes: [{ dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.40.0.1" }],
+        acls: {
+          "1": [{ action: "permit", proto: "ip", src: "192.168.10.0", srcWc: "0.0.0.255", dst: "0.0.0.0", dstWc: "255.255.255.255" }],
+        },
+        natOverload: { acl: 1, outsideIf: "Gi0/0", insideIf: "Gi0/1" },
+      },
+    },
+    {
+      id: "flat-1-pc", type: "pc", os: "linux", label: "PC-1 (кв. 24)",
+      position: { x: 716, y: 1004 },
+      config: {
+        site: "site-flat1",
+        hostname: "pc-1",
+        interfaces: [{ name: "eth0", ip: "192.168.10.20", prefix: 24, gateway: "192.168.10.1", up: true }],
+        dnsServers: ["10.20.0.22"],
+      },
+    },
+    {
+      id: "flat-2-r", type: "router", os: "cisco-ios-15", label: "FLAT-2-R",
+      position: { x: 928, y: 1004 },
+      config: {
+        site: "site-flat2",
+        hostname: "flat-2-r",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.40.0.11", prefix: 24, up: true, nat: "outside" },
+          { name: "Gi0/1", ip: "192.168.20.1", prefix: 24, up: true, nat: "inside" },
+        ],
+        routes: [{ dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.40.0.1" }],
+        acls: {
+          "1": [{ action: "permit", proto: "ip", src: "192.168.20.0", srcWc: "0.0.0.255", dst: "0.0.0.0", dstWc: "255.255.255.255" }],
+        },
+        natOverload: { acl: 1, outsideIf: "Gi0/0", insideIf: "Gi0/1" },
+      },
+    },
+    {
+      id: "flat-2-lt", type: "laptop", os: "windows", label: "LT-2 (кв. 51)",
+      position: { x: 1056, y: 1004 },
+      config: {
+        site: "site-flat2",
+        hostname: "lt-2",
+        interfaces: [{ name: "eth0", ip: "192.168.20.20", prefix: 24, gateway: "192.168.20.1", up: true }],
+        dnsServers: ["10.20.0.22"],
+      },
+    },
+  ],
+  links: [
+    { id: "lp0", from: "isp-core:Gi0/0", to: "dc-gw:Gi0/0", type: "fiber", cable: "smf-lc", length: 43 },
+    { id: "lp1", from: "dc-gw:Gi0/1", to: "dc-fw:Gi0/0", type: "copper", cable: "utp-cat6a", length: 11 },
+    { id: "lp2", from: "dc-fw:Gi0/1", to: "dc-sw:Gi0/1", type: "copper", cable: "utp-cat6a", length: 13 },
+    { id: "lp3", from: "dc-sw:Gi0/2", to: "pve-1:eno1", type: "copper", cable: "utp-cat6a", length: 11 },
+    { id: "lp4", from: "dc-sw:Gi0/9", to: "pop-sw:Gi0/9", type: "fiber", cable: "smf-lc", length: 53 },
+    { id: "lp5", from: "pop-sw:Gi0/2", to: "city-r:Gi0/0", type: "fiber", cable: "smf-lc", length: 43 },
+    { id: "lp6", from: "city-r:Gi0/1", to: "house-sw:Gi0/1", type: "fiber", cable: "smf-lc", length: 55 },
+    { id: "lp7", from: "house-sw:Gi0/2", to: "flat-1-r:Gi0/0", type: "copper", cable: "utp-cat6", length: 37 },
+    { id: "lp8", from: "flat-1-r:Gi0/1", to: "flat-1-pc:eth0", type: "copper", cable: "utp-cat5e", length: 11 },
+    { id: "lp9", from: "house-sw:Gi0/3", to: "flat-2-r:Gi0/0", type: "copper", cable: "utp-cat6", length: 65 },
+    { id: "lp10", from: "flat-2-r:Gi0/1", to: "flat-2-lt:eth0", type: "copper", cable: "utp-cat5e", length: 11 },
+  ],
+  missions: [
+    {
+      id: "g1",
+      title: "Шаг 1. Поднимите сервисы в дата-центре",
+      description:
+        "В ЦОД на PVE-1 установлены Proxmox VE и два гостя: ВМ 100 (web-app, nginx) и контейнер 101 (dns-ct, bind9). Запустите их — панель управления PVE (двойной клик) или терминал: qm start 100, pct start 101.",
+      difficulty: "intermediate",
+      checks: [
+        { type: "vm-running", node: "pve-1", vmid: 100, desc: "ВМ 100 (web-app) запущена" },
+        { type: "vm-running", node: "pve-1", vmid: 101, desc: "Контейнер 101 (dns-ct) запущен" },
+      ],
+      hints: [
+        "Двойной клик по PVE-1 → вкладка «Proxmox» → «Запуск» у каждого гостя.",
+        "Или терминал PVE-1: qm start 100 && pct start 101.",
+        "qm list покажет статусы гостей.",
+      ],
+      solution: "qm start 100 && pct start 101 (терминал pve-1)",
+    },
+    {
+      id: "g2",
+      title: "Шаг 2. Квартира → дата-центр: полный путь",
+      description:
+        "С ПК абонента (pc-1, 192.168.10.20) проверьте ping до ВМ web-app (10.20.0.21). Пакет пройдёт: домашний роутер (NAT) → домовой ШКАС → городская площадка → узел агрегации → ДЦ → файрвол → коммутатор → гипервизор → ВМ. В режиме «М» можно увидеть путь хоп за хопом.",
+      difficulty: "advanced",
+      checks: [
+        { type: "ping", from: "flat-1-pc", to: "10.20.0.21", desc: "ping pc-1 → web-app (10.20.0.21) через весь каскад" },
+        { type: "nat-translation", node: "flat-1-r", insideIp: "192.168.10.20", desc: "NAT на flat-1-r транслирует адрес абонента" },
+      ],
+      hints: [
+        "Терминал pc-1: ping -c 4 10.20.0.21.",
+        "Все статические маршруты уже настроены: провайдер → город → дом и обратно.",
+        "Режим «М» на канвасе: введите 10.20.0.21 и нажмите «Путь» — увидите каждый хоп.",
+      ],
+      solution: "ping -c 4 10.20.0.21 (терминал pc-1)",
+    },
+    {
+      id: "g3",
+      title: "Шаг 3. Сервисы: HTTP и DNS из квартир",
+      description:
+        "Проверьте прикладной уровень: curl до nginx в ВМ 100 с pc-1 и запрос DNS-имени web.corp.local с ноутбука lt-2 — контейнер 101 работает как DNS-сервер сети (10.20.0.22).",
+      difficulty: "advanced",
+      checks: [
+        { type: "http-ok", from: "flat-1-pc", host: "10.20.0.21", desc: "curl http://10.20.0.21 — страница nginx из ВМ" },
+        { type: "dns-resolves", node: "flat-2-lt", name: "web.corp.local", expect: "10.20.0.21", desc: "DNS lt-2 → контейнер dns-ct: web.corp.local = 10.20.0.21" },
+      ],
+      hints: [
+        "curl http://10.20.0.21 с pc-1.",
+        "nslookup web.corp.local 10.20.0.22 с lt-2 (Windows: nslookup имя сервер).",
+        "Записи зоны уже заведены в named контейнера 101.",
+      ],
+      solution: "curl http://10.20.0.21 (pc-1); nslookup web.corp.local 10.20.0.22 (lt-2)",
+    },
+  ],
+};
+
+export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE, LAB_WIFI_OFFICE, LAB_CAM_PI, LAB_PROVIDER_MAP];
