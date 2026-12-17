@@ -262,8 +262,8 @@ export default function PhysicalView() {
      РЕНДЕР
   ================================================================ */
 
-  const crumb = (label: string, onClick?: () => void, current = false) => (
-    <button className={`pv-crumb ${current ? "cur" : ""}`} onClick={onClick} disabled={current}>
+  const crumb = (label: string, onClick?: () => void, current = false, key?: string) => (
+    <button key={key} className={`pv-crumb ${current ? "cur" : ""}`} onClick={onClick} disabled={current}>
       {label}
     </button>
   );
@@ -734,9 +734,9 @@ export default function PhysicalView() {
       {/* хлебные крошки */}
       <div className="pv-top">
         <div className="pv-crumbs">
-          {crumb("⌂ Мир", () => gotoSite(null), !site)}
-          {chain.map((s, i) => crumb(s.name, () => gotoSite(s.id), i === chain.length - 1 && !device))}
-          {device && crumb(device.hostname, () => setDeviceId(device.id), true)}
+          {crumb("⌂ Мир", () => gotoSite(null), !site, "world")}
+          {chain.map((s, i) => crumb(s.name, () => gotoSite(s.id), i === chain.length - 1 && !device, s.id))}
+          {device && crumb(device.hostname, () => setDeviceId(device.id), true, device.id)}
         </div>
         <div className="pv-top-meta">
           {sites.length} локаций · {visibleNodes.length} устройств

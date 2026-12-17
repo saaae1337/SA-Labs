@@ -1167,11 +1167,18 @@ export class Host extends SimDevice {
     if (c === "console" || c === "screen") return this.cmdConsole(argv);
 
     if (c === "ip") {
-      const sub = argv[1];
-      if (sub === "addr" || sub === "a" || sub === "address") return this.cmdAddr(argv.slice(2));
-      if (sub === "link" || sub === "l") return this.cmdLink(argv.slice(2));
-      if (sub === "route" || sub === "r") return this.cmdRoute(argv.slice(2));
-      if (sub === "neigh" || sub === "neighbor") return this.cmdNeigh(argv.slice(2));
+      // глобальные флаги iproute2 до объекта: ip -br a, ip -4 addr, ip -color route…
+      const GLOBAL_FLAGS = new Set(["-br", "-brief", "-brx", "-4", "-6", "-o", "-oneline", "-n", "-stats", "-details", "-json", "-color", "-color=auto", "-color=always", "-color=never"]);
+      let rest = argv.slice(1);
+      const stripped: string[] = [];
+      while (rest.length && GLOBAL_FLAGS.has(rest[0])) { stripped.push(rest[0]); rest = rest.slice(1); }
+      const sub = rest[0];
+      // -br/-brief применим к addr и link — передаём внутрь, если не потреблён
+      const passBrief = (stripped.includes("-br") || stripped.includes("-brief")) ? ["-br"] : [];
+      if (sub === "addr" || sub === "a" || sub === "address") return this.cmdAddr([...passBrief, ...rest.slice(1)]);
+      if (sub === "link" || sub === "l") return this.cmdLink(rest.slice(1));
+      if (sub === "route" || sub === "r") return this.cmdRoute(rest.slice(1));
+      if (sub === "neigh" || sub === "neighbor") return this.cmdNeigh(rest.slice(1));
       out.push(`Object "${sub || ""}" is unknown, try "ip help".`);
       return out;
     }
