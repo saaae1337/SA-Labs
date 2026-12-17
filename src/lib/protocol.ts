@@ -89,6 +89,22 @@ export interface NodeTables {
     storage: { name: string; type: string; totalGiB: number; usedGiB: number }[];
     backups?: { vmid: number; file: string; sizeGiB: number; at: number }[];
   };
+  windows?: {
+    distro: string;
+    computerName?: string;
+    workgroup?: string;
+    domain?: { name: string; netbios: string; forest: string };
+    features: { name: string; displayName: string; state: "Installed" | "Available" }[];
+    ous?: { name: string; path: string }[];
+    users?: { name: string; ou?: string; enabled: boolean; desc?: string }[];
+    groups?: { name: string; scope: string; members: string[] }[];
+    dhcpScopes?: { name: string; start: string; end: string; prefix: number; gateway?: string; dns?: string[]; state: string; leases: number }[];
+    sites?: { name: string; port: number; state: string; path: string }[];
+    firewall?: { profile: string; enabled: boolean; rules: { name: string; enabled: boolean; action: string; direction: string; port?: number }[] };
+    rdpEnabled?: boolean;
+    pwshMode?: boolean;
+    services?: { name: string; displayName: string; status: string; startup: string }[];
+  };
 }
 
 export type WorkerToUi =

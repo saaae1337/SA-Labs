@@ -3,6 +3,7 @@
    ssh/telnet-сессии, сервисы (sshd, nginx, bind9, dhcpd) на сервере. */
 import {
   DhcpMsg, DnsMsg, Frame, HttpMsg, IcmpPacket, IfaceCfg, NodeCfg, TcpPacket, UdpPacket,
+  WinState, WinAdUser, WinAdGroup, WinAdOu, WinDhcpScope, WinSite, WinFirewallRule,
   PORT_DHCP_CLIENT, PORT_DHCP_SERVER, PORT_DNS, PORT_HTTP, PORT_SSH, PORT_TELNET,
   DNS_TIMEOUT_MS, TCP_TIMEOUT_MS,
   isValidIp, networkOf, inSubnet, isValidHostname,
@@ -114,6 +115,32 @@ export class Host extends SimDevice {
   /* ОС */
   osInstallProgress = 0;   // % установки для панели
 
+  /* Windows / Windows Server: PowerShell-режим CLI */
+  pwsh = false;
+
+  /** состояние Windows (роли, домен, AD, DHCP, IIS, файрвол) — живёт в cfg и попадает в JSON лаборатории */
+  get win(): WinState {
+    if (!this.cfg.win) {
+      this.cfg.win = {
+        features: [],
+        featureState: {},
+        workgroup: "WORKGROUP",
+        computerName: this.cfg.hostname.toUpperCase().replace(/[^A-Z0-9-]/g, "-").slice(0, 15) || "PC",
+        firewall: {
+          profile: "Private",
+          enabled: true,
+          rules: [
+            { name: "File and Printer Sharing (Echo Request - ICMPv4-In)", enabled: true, action: "Allow", direction: "Inbound", profile: "Private" },
+            { name: "Remote Desktop - User Mode (TCP-In)", enabled: false, action: "Allow", direction: "Inbound", port: 3389, profile: "Any" },
+            { name: "HTTP (TCP-In)", enabled: false, action: "Allow", direction: "Inbound", port: 80, profile: "Any" },
+          ],
+        },
+        rdpEnabled: false,
+      } as WinState;
+    }
+    return this.cfg.win;
+  }
+
   get os(): OsCfg {
     if (!this.cfg.os) this.cfg.os = defaultOsOf(this.type);
     return this.cfg.os;
@@ -179,6 +206,7 @@ export class Host extends SimDevice {
     }
     this.dnsServers = cfg.dnsServers ? [...cfg.dnsServers] : [];
     this.initServices();
+    this.pwsh = false;
     this.cli.mode = "sh";
     // автозапуск DHCP-клиента по конфигу
     const dhcpIface = cfg.interfaces.find((i) => i.dhcp);
@@ -656,7 +684,13 @@ export class Host extends SimDevice {
   private dhcpdHandle(msg: DhcpMsg, frame: Frame, inPort: Port): void {
     if (!this.svcRunning.has("dhcpd")) return;
     const cfg = this.cfg.services?.dhcpd;
-    if (!cfg || cfg.interface !== inPort.name) return;
+    if (!cfg) return;
+    // пул без явного интерфейса обслуживает любой порт; при явном — строго свой
+    if (cfg.interface && cfg.interface !== inPort.name) {
+      if (msg.op === "discover") this.ctx.log("info", `dhcpd: DISCOVER на ${inPort.name} проигнорирован — пул привязан к ${cfg.interface} (настройте: dhcpd interface ${inPort.name})`, this.id);
+      return;
+    }
+    cfg.interface = inPort.name;
     const myIp = (inPort as any).ip, pref = (inPort as any).prefix;
     if (!myIp) return;
     const now = this.ctx.now();
@@ -774,8 +808,9 @@ export class Host extends SimDevice {
     }
     if (pkt.http && pkt.http.kind === "request") {
       send({ srcPort: pkt.dstPort, dstPort: pkt.srcPort, flags: ["ack"], seq: 501, ackNum: pkt.seq + 1 }, 0.2);
-      const body = this.cfg.services?.nginx?.index || defaultIndex(this.cfg.hostname);
-      const resp: HttpMsg = { kind: "response", status: 200, reason: "OK", server: "nginx (SA Labs)", body };
+      const isWin = this.os.kind === "windows";
+      const body = this.cfg.services?.nginx?.index || (isWin ? iisDefaultIndex(this.win.domain?.name || this.cfg.hostname) : defaultIndex(this.cfg.hostname));
+      const resp: HttpMsg = { kind: "response", status: 200, reason: "OK", server: isWin ? "Microsoft-IIS/10.0" : "nginx (SA Labs)", body };
       send({ srcPort: pkt.dstPort, dstPort: pkt.srcPort, flags: ["ack"], seq: 501, ackNum: pkt.seq + 1, http: resp }, 0.6);
       this.ctx.log("info", `nginx: GET ${pkt.http.path} → 200 (${frame.ip!.srcIp})`, this.id);
       return;
@@ -958,6 +993,14 @@ export class Host extends SimDevice {
     if (!pkt.icmp) return;
 
     if (pkt.icmp.type === "echo") {
+      // файрвол Windows: входящий ICMP разрешается правилом Echo Request
+      if (this.os.kind === "windows" && this.win.firewall?.enabled) {
+        const icmpRule = this.win.firewall.rules.find((r) => r.name.includes("Echo Request"));
+        if (!icmpRule?.enabled) {
+          this.ctx.log("info", `${this.cfg.hostname}: входящий ICMP отклонён брандмауэром Windows`, this.id);
+          return;
+        }
+      }
       const rep: IcmpPacket = { type: "echo-reply", id: pkt.icmp.id, seq: pkt.icmp.seq, size: pkt.icmp.size };
       const r = this.routeSend(pkt.srcIp, rep, pkt.icmp.size);
       if (!r.ok) {
@@ -991,7 +1034,16 @@ export class Host extends SimDevice {
     if (this.os.state === "none") return "";
     if (this.os.state === "installing") return "";
     const k = this.os.kind;
-    if (k === "windows") return "C:\\Users\Admin> ";
+    if (k === "windows") {
+      if (this.pwsh) {
+        const isSrv = this.os.distro.includes("Server");
+        return `PS C:\\Users\\${isSrv ? "Administrator" : "Admin"}>`;
+      }
+      const isSrv2 = this.os.distro.includes("Server");
+      const u = isSrv2 ? "Administrator" : "Admin";
+      const cn = this.win.computerName || this.cfg.hostname.toUpperCase();
+      return `${cn}\\${u}> `;
+    }
     if (k === "android") return `u0_a@${this.cfg.hostname}:/ $ `;
     if (this.os.user === "root") return `root@${this.cfg.hostname}:~# `;
     return `${this.os.user || "user"}@${this.cfg.hostname}:~$ `;
@@ -1042,7 +1094,28 @@ export class Host extends SimDevice {
     if (!argv.length) return out;
     const c = argv[0].toLowerCase();
 
-    if (this.os.kind === "windows") return this.winExec(argv);
+    if (this.os.kind === "windows") {
+      const t = line.trim();
+      if (/^powershell(\.exe)?$/i.test(t) || /^powershell(\.exe)?\s+-no(mini)?logo/i.test(t)) {
+        if (!this.pwsh) {
+          this.pwsh = true;
+          return [
+            "Windows PowerShell",
+            "(C) Корпорация Майкрософт (Microsoft Corporation). Все права защищены.",
+            "",
+            "Попробуйте: Get-NetIPAddress, Get-WindowsFeature, Install-WindowsFeature, Get-Command.",
+            "",
+            this.cliPrompt(),
+          ];
+        }
+        return [];
+      }
+      if (this.pwsh) {
+        if (/^exit$/i.test(t)) { this.pwsh = false; return ["", this.cliPrompt()]; }
+        return this.pwshExec(line);
+      }
+      return this.winExec(argv);
+    }
 
     if (c === "clear") { out.push("%%CLEAR%%"); return out; }
 
@@ -1186,8 +1259,9 @@ export class Host extends SimDevice {
     const out: string[] = [];
     const name = argv.find((a, i) => i > 0 && !a.startsWith("@") && (i === 1 || argv[i - 1] !== "@"));
     if (!name) { out.push("Usage: dig <имя> [@сервер]"); return out; }
+    const atTok = argv.find((a) => a.startsWith("@"));
     const atIdx = argv.indexOf("@");
-    const explicitServer = atIdx >= 0 ? argv[atIdx + 1] : undefined;
+    const explicitServer = (atTok && atTok.length > 1 ? atTok.slice(1) : undefined) ?? (atIdx >= 0 ? argv[atIdx + 1] : undefined);
     if (explicitServer) this.dnsServers = [explicitServer, ...this.dnsServers.filter((s) => s !== explicitServer)];
     if (!this.dnsServers.length) {
       out.push(`;; connection timed out; no servers could be reached`);
@@ -1921,14 +1995,20 @@ export class Host extends SimDevice {
     const mac = p ? p.mac : "";
 
     if (c === "cls") { out.push("%%CLEAR%%"); return out; }
-    if (c === "help") {
-      out.push("ipconfig [/all] [/renew]  — конфигурация TCP/IP");
+    if (c === "help" || c === "/?") {
+      out.push("ipconfig [/all|/release|/renew]  — конфигурация TCP/IP");
+      out.push("netsh interface ip show config | set address|dns — настройка сети");
+      out.push("netsh advfirewall firewall set rule group=\"remote desktop\" new enable=yes");
       out.push("ping <ip|имя> [-n N]      — ICMP-проверка");
       out.push("tracert <ip|имя>          — трассировка маршрута");
       out.push("nslookup <имя>            — DNS-запрос");
       out.push("route print               — таблица маршрутизации");
-      out.push("arp -a                    — ARP-кэш");
-      out.push("getmac | systeminfo | ver | hostname | whoami | cls");
+      out.push("arp -a | getmac | netstat -an | tasklist | sc query <служба>");
+      out.push("net user | net start|stop <служба> | net share");
+      out.push("reg add ... fDenyTSConnections /d 0 — включить RDP");
+      out.push("shutdown /r | /s          — перезагрузка / выключение");
+      out.push("powershell                — перейти в PowerShell (Get-Command — cmdlets)");
+      out.push("getmac | systeminfo | winver | ver | hostname | whoami | cls");
       return out;
     }
     if (c === "ipconfig") {
@@ -1987,6 +2067,118 @@ export class Host extends SimDevice {
       if (!out.length) out.push("ARP-кэш пуст");
       return out;
     }
+    if (c === "netsh") return this.winNetsh(argv.slice(1));
+    if (c === "netstat" && ((argv[1] || "").toLowerCase() === "-an" || (argv[1] || "").toLowerCase() === "-ano")) {
+      out.push("Активные подключения");
+      out.push("");
+      out.push("  Proto  Локальный адрес        Внешний адрес          Состояние");
+      if (this.svcRunning.has("nginx")) out.push("  TCP    0.0.0.0:80             0.0.0.0:0              LISTENING");
+      if (this.svcRunning.has("named")) out.push("  TCP    0.0.0.0:53             0.0.0.0:0              LISTENING");
+      if (this.svcRunning.has("dhcpd")) out.push("  UDP    0.0.0.0:67             *:*                    ");
+      if (this.svcRunning.has("sshd")) out.push("  TCP    0.0.0.0:22             0.0.0.0:0              LISTENING");
+      out.push(`  TCP    0.0.0.0:${this.win.rdpEnabled ? "3389 (RDP включён)" : "445"}            0.0.0.0:0              LISTENING`);
+      return out;
+    }
+    if (c === "tasklist") {
+      out.push("");
+      out.push("Имя образа                     PID Имя сессии       Память");
+      out.push("========================= ======== ============ ============");
+      for (const [nm, running] of [["System", true], ["explorer.exe", true], ["svchost.exe", true], ["dns.exe", this.svcRunning.has("named")], ["inetinfo.exe", this.svcRunning.has("nginx")], ["ssh.exe", this.svcRunning.has("sshd")]] as [string, boolean][]) {
+        if (running) out.push(`${nm.padEnd(25)} ${String(4 + Math.floor(nm.length * 1.7)).padStart(8)} Services      ${String(12000 + nm.length * 977).padStart(9)} КБ`);
+      }
+      return out;
+    }
+    if (c === "sc") {
+      const sub = (argv[1] || "").toLowerCase();
+      if (sub === "query") {
+        const svc = (argv[2] || "").toUpperCase();
+        const rows = this.winServiceRows();
+        const row = rows.find((r) => r[0].toUpperCase() === svc);
+        if (!row) { out.push(`служба «${svc}»: не найдена`); return out; }
+        out.push("");
+        out.push(`Имя_службы: ${row[0]}`);
+        out.push(`        Тип                     : 10  WIN32_OWN_PROCESS`);
+        out.push(`        Состояние               : 4  ${row[1] === "Running" ? "RUNNING" : "STOPPED"}`);
+        return out;
+      }
+      out.push("Usage: sc query <служба> (управление: Start-Service / Stop-Service)");
+      return out;
+    }
+    if (c === "net") {
+      const sub = (argv[1] || "").toLowerCase();
+      if (sub === "user") {
+        if (!argv[2]) {
+          out.push("");
+          out.push(`Учётные записи для \\\\${this.win.computerName || this.cfg.hostname}`);
+          out.push("");
+          out.push(`Администратор            ${this.win.domain ? "гость домена отключён" : "встроенная учётная запись"}`);
+          for (const u of this.win.users || []) out.push(`${u.name.padEnd(24)} ${u.enabled ? "активна" : "отключена"}`);
+          out.push(`Гость                    отключена`);
+          return out;
+        }
+        if ((argv[3] || "").toLowerCase() === "/add") {
+          if (!this.win.domain) return ["net user: создание локальных пользователей доступно в домене (Install-ADDSForest + New-ADUser)"];
+          const nm = argv[2];
+          this.win.users = this.win.users || [];
+          if (this.win.users.some((u) => u.name.toLowerCase() === nm.toLowerCase())) return [`net user: пользователь «${nm}» уже существует`];
+          this.win.users.push({ name: nm, ou: `CN=Users,DC=${this.win.domain.name.replace(/\./g, ",DC=")}`, enabled: true });
+          return [`Команда выполнена успешно: пользователь «${nm}» добавлен в домен`];
+        }
+        if ((argv[3] || "").toLowerCase() === "/delete") {
+          const before = (this.win.users || []).length;
+          this.win.users = (this.win.users || []).filter((u) => u.name.toLowerCase() !== argv[2].toLowerCase());
+          return this.win.users.length < before ? ["Команда выполнена успешно."] : [`net user: пользователь «${argv[2]}» не найден`];
+        }
+        out.push("Usage: net user [имя [пароль] /add] [/delete]");
+        return out;
+      }
+      if (sub === "start" || sub === "stop") {
+        const svc = argv[2];
+        if (!svc) { out.push("Usage: net start|stop <служба>"); return out; }
+        const res = this.pwshCmd(`${sub === "start" ? "Start-Service" : "Stop-Service"} ${svc}`);
+        return res;
+      }
+      if (sub === "share") {
+        out.push("");
+        out.push(`Общедоступные ресурсы \\\\${this.win.computerName || this.cfg.hostname}`);
+        out.push("");
+        out.push("Имя          Тип     Используется как");
+        out.push("");
+        out.push("ADMIN$       Диск    Удалённый Admin");
+        out.push("C$           Диск    Стандартный ресурс");
+        out.push("IPC$         IPC     Удалённый IPC");
+        return out;
+      }
+      out.push("Синтаксис команды: NET USER | NET START | NET STOP | NET SHARE");
+      return out;
+    }
+    if (c === "reg") {
+      // reg add "HKLM\SYSTEM\...\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f
+      const joined = argv.join(" ");
+      if (/terminal server/i.test(joined) && /fdenytsconnections/i.test(joined)) {
+        const di = argv.findIndex((x) => x.toLowerCase() === "/d");
+        const val = di >= 0 ? argv[di + 1] || "1" : "1";
+        this.win.rdpEnabled = String(val).trim() === "0";
+        out.push("Операция успешно завершена.");
+        if (this.win.rdpEnabled) out.push('RDP включён. Разрешите правило: netsh advfirewall firewall set rule group="remote desktop" new enable=yes');
+        return out;
+      }
+      out.push("reg: поддерживается только включение RDP:");
+      out.push('  reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f');
+      return out;
+    }
+    if (c === "shutdown") {
+      if ((argv[1] || "").toLowerCase() === "/r") { this.ctx.setPower(this.id, true); return ["Система перезагружается…"]; }
+      if ((argv[1] || "").toLowerCase() === "/s") { this.ctx.setPower(this.id, false); return ["Система уходит в shutdown…"]; }
+      out.push("Usage: shutdown /r (перезагрузка) | /s (выключение)");
+      return out;
+    }
+    if (c === "winver") {
+      out.push(`О программе Windows: ${this.os.distro}`);
+      out.push("Версия 1809 / 21H2 (сборка 17763.4037 / 20348.707, SA Labs)");
+      return out;
+    }
+    if (c === "netsh") return this.winNetsh(argv.slice(1));
     if (c === "getmac") { out.push(mac ? mac.replace(/\./g, "-") : "нет адаптера"); return out; }
     if (c === "hostname") { out.push(this.cfg.hostname); return out; }
     if (c === "whoami") { out.push(`${this.cfg.hostname}\\admin`); return out; }
@@ -2030,6 +2222,806 @@ export class Host extends SimDevice {
       if (!ok) out.push("(предыдущий ping ещё выполняется)");
       this.ctx.consoleOut(this.id, this.cliPrompt(), false);
     });
+    return out;
+  }
+
+  /* ================= PowerShell (pwsh) ================= */
+
+  /** разбор аргументов cmdlet: -Name value, флаги, "строки в кавычках", $true/$false */
+  private pwArgs(rest: string): { f: Record<string, string>; rest: string[] } {
+    const f: Record<string, string> = {};
+    const pos: string[] = [];
+    const tokens = rest.match(/-[\w]+(?:\s+"[^"]*"|\s+\S+)?|"[^"]*"|\S+/g) || [];
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (t.startsWith("-") && t.length > 1 && !/^-[\d.]+$/.test(t)) {
+        // токен вида «-Key value» (значение уже в том же токене)
+        const inline = t.match(/^-(\w+)\s+(.+)$/);
+        if (inline) { f[inline[1].toLowerCase()] = inline[2].replace(/^"|"$/g, ""); continue; }
+        const next = tokens[i + 1];
+        if (next && !next.startsWith("-") && !/^-\w+/.test(next)) { f[t.slice(1).toLowerCase()] = next.replace(/^"|"$/g, ""); i++; }
+        else f[t.slice(1).toLowerCase()] = "$true";
+      } else pos.push(t.replace(/^"|"$/g, ""));
+    }
+    return { f, rest: pos };
+  }
+
+  /** таблица в стиле Format-Table */
+  private pwTable(headers: string[], widths: number[], rows: string[][]): string[] {
+    const out: string[] = [];
+    out.push(headers.map((h, i) => h.padEnd(widths[i]).slice(0, widths[i])).join(" ").trimEnd());
+    out.push(headers.map((_h, i) => "-".repeat(widths[i])).join(" "));
+    for (const r of rows) out.push(r.map((c, i) => (c || "").padEnd(widths[i]).slice(0, widths[i])).join(" ").trimEnd());
+    return out;
+  }
+
+  private pwPipe(lines: string[], pipe: string): string[] {
+    const seg = pipe.trim();
+    const m = seg.match(/^select(?:-object)?\s+(.+)$/i);
+    if (m) {
+      const args = m[1];
+      const first = args.match(/-first\s+(\d+)/i);
+      const last = args.match(/-last\s+(\d+)/i);
+      if (first) return lines.slice(0, parseInt(first[1], 10) + 2);
+      if (last) return lines.slice(-parseInt(last[1], 10));
+      const props = args.replace(/-expandproperty\s+/i, "").split(/[,\s]+/).filter(Boolean);
+      if (props.length && lines.length > 2) {
+        const headers = lines[0].split(/\s{2,}/);
+        const idxs = props.map((p) => headers.findIndex((h) => h.toLowerCase().startsWith(p.toLowerCase().replace(/^"|"$/g, "")))).filter((i) => i >= 0);
+        if (idxs.length) {
+          const out = [idxs.map((i) => headers[i]).join("  "), idxs.map(() => "----").join("  ")];
+          for (const l of lines.slice(2)) {
+            const cells = l.split(/\s{2,}/);
+            out.push(idxs.map((i) => cells[i] || "").join("  "));
+          }
+          return out;
+        }
+      }
+      return lines;
+    }
+    const wm = seg.match(/^where(?:-object)?\s+\{?\s*\$_\.(\w+)\s+-eq\s+"?([^"}]+)"?\s*\}?$/i);
+    if (wm && lines.length > 2) {
+      const headers = lines[0].split(/\s{2,}/);
+      const col = headers.findIndex((h) => h.toLowerCase().startsWith(wm[1].toLowerCase()));
+      if (col >= 0) return [lines[0], lines[1], ...lines.slice(2).filter((l) => (l.split(/\s{2,}/)[col] || "").trim().toLowerCase() === wm[2].toLowerCase())];
+    }
+    const sm = seg.match(/^sort(?:-object)?\s+(.+)$/i);
+    if (sm && lines.length > 2) {
+      const headers = lines[0].split(/\s{2,}/);
+      const col = headers.findIndex((h) => h.toLowerCase().startsWith(sm[1].replace(/^"|"$/g, "").toLowerCase()));
+      if (col >= 0) return [lines[0], lines[1], ...lines.slice(2).sort((a, b) => (a.split(/\s{2,}/)[col] || "").localeCompare(b.split(/\s{2,}/)[col] || "", undefined, { numeric: true }))];
+    }
+    return lines;
+  }
+
+  /** имя службы Windows → юнит симуляции (named/dhcpd/nginx/sshd) */
+  private static WIN_SVC_MAP: Record<string, string> = {
+    dns: "named", dhcpserver: "dhcpd", w3svc: "nginx", w3loggingsvc: "nginx",
+    sshd: "sshd", opensshd: "sshd",
+  };
+
+  private pwshExec(line: string): string[] {
+    const out: string[] = [];
+    // каналы: выполняем первый сегмент, остальные — фильтры над строками вывода
+    const segs = line.split("|");
+    let res: string[] = this.pwshCmd(segs[0].trim());
+    for (let i = 1; i < segs.length; i++) res = this.pwPipe(res, segs[i]);
+    out.push(...res, this.cliPrompt());
+    return out;
+  }
+
+  private pwshCmd(line: string): string[] {
+    const out: string[] = [];
+    const raw = line.trim();
+    if (!raw) return out;
+    const sp = raw.indexOf(" ");
+    const name = (sp < 0 ? raw : raw.slice(0, sp)).toLowerCase();
+    const rest = sp < 0 ? "" : raw.slice(sp + 1);
+    const { f, rest: pos } = this.pwArgs(rest);
+    const n = name.replace(/-/g, "");
+    const p = this.mainPort;
+    const ip = p ? (p as any).ip : undefined;
+    const pref = p ? (p as any).prefix : undefined;
+    const gw = p ? (p as any).gateway : undefined;
+    const w = this.win;
+
+    /* ---------- системные ---------- */
+    if (n === "gethelp" || n === "getcommand") {
+      const filter = pos[0]?.toLowerCase();
+      const list = [
+        "Get-NetIPAddress, Get-NetIPConfiguration, Get-NetAdapter",
+        "New-NetIPAddress, Remove-NetIPAddress, Set-DnsClientServerAddress",
+        "Get-NetRoute, New-NetRoute, Test-Connection, Test-NetConnection, Resolve-DnsName",
+        "Get-Service, Start-Service, Stop-Service, Restart-Service",
+        "Get-WindowsFeature, Install-WindowsFeature, Uninstall-WindowsFeature",
+        "Install-ADDSForest, New-ADUser, Get-ADUser, Set-ADUser, Remove-ADUser",
+        "New-ADGroup, Get-ADGroup, Add-ADGroupMember, Get-ADGroupMember",
+        "New-ADOrganizationalUnit, Get-ADOrganizationalUnit",
+        "Add-DnsServerPrimaryZone, Add-DnsServerResourceRecordA, Get-DnsServerResourceRecord",
+        "Add-DhcpServerv4Scope, Get-DhcpServerv4Scope, Get-DhcpServerv4Lease, Set-DhcpServerv4OptionValue, Remove-DhcpServerv4Scope",
+        "New-Website, Get-Website, Start-Website, Stop-Website",
+        "Get-NetFirewallRule, Set-NetFirewallRule, Enable-NetFirewallRule, Disable-NetFirewallRule, Set-NetFirewallProfile",
+        "Get-Process, Get-Date, Get-ComputerInfo, Get-Content, Set-ItemProperty, ipconfig, ping",
+      ];
+      return [filter ? list.filter((x) => x.toLowerCase().includes(filter)).join("\n") || `(нет команд по «${pos[0]}»)` : "Командлеты PowerShell (SA Labs):", ...list.map((x) => "  " + x), "", "Поддержка каналов: | select Name, | select -First 3, | where Status -eq Running", this.cliPrompt()].slice(0, -1);
+    }
+    if (n === "getdate") return [new Date().toLocaleString("ru-RU", { dateStyle: "full", timeStyle: "medium" })];
+    if (n === "getcomputerinfo") {
+      out.push(`Имя узла:          ${w.computerName || this.cfg.hostname}`);
+      out.push(`Название ОС:       ${this.os.distro}`);
+      out.push(`Версия ОС:         10.0.17763 / 10.0.20348 (SA Labs)`);
+      out.push(`Домен:             ${w.domain ? w.domain.name : w.workgroup || "WORKGROUP"}`);
+      out.push(`Процессор:         ${this.spec.cores} vCPU (${this.spec.platform})`);
+      out.push(`Память:            ${Math.round(this.spec.ramMiB / 1024)} ГБ`);
+      return out;
+    }
+    if (n === "getprocess") {
+      return this.pwTable(["Handles", "NPM(K)", "PM(K)", "WS(K)", "CPU(s)", "Id", "ProcessName"], [9, 8, 8, 8, 8, 8, 24], [
+        ["312", "42", "98324", "112312", "14.22", "4", "System"],
+        ["211", "31", "52312", "63212", "3.11", "884", "explorer"],
+        ["144", "22", "23112", "34212", "1.04", "1120", "dwm"],
+        ...(this.svcRunning.has("nginx") ? [["221", "33", "41512", "55112", "2.71", "2212", "w3wp"]] : []),
+        ...(this.svcRunning.has("named") ? [["198", "29", "31222", "44110", "1.36", "2408", "dns"]] : []),
+        ...(this.svcRunning.has("dhcpd") ? [["154", "24", "20112", "30112", "0.92", "2512", "svchost"]] : []),
+      ]);
+    }
+    if (n === "writehost") { out.push(rest.replace(/\$\w+/g, "").replace(/['"]/g, "")); return out; }
+    if (n === "getcontent") return ["(SA Labs: виртуальная файловая система поддерживает cat через cmd)"];
+    if (n === "psversiontable") {
+      return this.pwTable(["Name", "Value"], [22, 30], [
+        ["PSVersion", "5.1.17763.1007"],
+        ["PSEdition", "Desktop"],
+        ["CLRVersion", "4.0.30319.42000"],
+        ["WSManStackVersion", "3.0"],
+      ]);
+    }
+    if (n === "setitemproperty") {
+      if (/fdenytsconnections/i.test(raw)) {
+        w.rdpEnabled = (f["value"] === "0" || f["value"] === "$false" ? true : false);
+        return [`${w.rdpEnabled ? "RDP включён. Не забудьте разрешить правило брандмауэра:" : "RDP отключён."}`, w.rdpEnabled ? "  Enable-NetFirewallRule -DisplayName \"Remote Desktop - User Mode (TCP-In)\"" : ""].filter(Boolean);
+      }
+      return [`Set-ItemProperty: путь «${pos[0] || "?"}» не поддерживается (доступен Terminal Server\\fDenyTSConnections)`];
+    }
+    if (n === "hostname") return [w.computerName || this.cfg.hostname];
+
+    /* ---------- сеть ---------- */
+    if (n === "getnetipaddress") {
+      const rows: string[][] = [];
+      rows.push(["127.0.0.1", "lo", "", "", "loopback"]);
+      if (ip) rows.push([ip, p!.name, `${(p as any).gateway || ""}`, String(pref ?? 24), "Unicast"]);
+      return this.pwTable(["IPAddress", "InterfaceAlias", "DefaultGateway", "PrefixLength", "AddressState"], [16, 16, 16, 14, 14], rows);
+    }
+    if (n === "getnetadapter") {
+      const rows = this.portList().filter((x) => x.portKind === "eth" || x.name === p?.name).map((x) => [
+        x.name, "Ethernet", x.operUp ? "Up" : "Disabled", `${x.maxMbps >= 1000 ? x.maxMbps / 1000 + " Gbps" : x.maxMbps + " Mbps"}`, x.mac || "",
+      ]);
+      return this.pwTable(["Name", "InterfaceDescription", "Status", "LinkSpeed", "MacAddress"], [14, 24, 10, 12, 20], rows);
+    }
+    if (n === "getnetipconfiguration") {
+      out.push("");
+      out.push(`InterfaceAlias       : ${p ? p.name : "—"}`);
+      out.push(`InterfaceDescription : SA Labs Virtual Ethernet Adapter`);
+      out.push(`NetProfile.IPv4Address : ${ip || "не назначен"}`);
+      out.push(`IPv4DefaultGateway   : ${gw || "нет"}`);
+      out.push(`DNSServer            : ${this.dnsServers.length ? this.dnsServers.join(", ") : "не настроены"}`);
+      return out;
+    }
+    if (n === "newnetipaddress" || n === "setnetipaddress") {
+      if (!p) return ["New-NetIPAddress: сетевой адаптер не найден"];
+      const ipa = f["ipaddress"] || f["ip"];
+      const pl = parseInt(f["prefixlength"] || f["prefix"] || "24", 10);
+      const dgw = f["defaultgateway"] || f["gateway"];
+      if (!ipa || !isValidIp(ipa)) return ["New-NetIPAddress: укажите -IPAddress <IPv4> (пример: New-NetIPAddress -InterfaceAlias Ethernet -IPAddress 192.168.1.10 -PrefixLength 24 -DefaultGateway 192.168.1.1)"];
+      upsertIface(this.cfg, p.name, { ip: ipa, prefix: pl || 24, ...(dgw && isValidIp(dgw) ? { gateway: dgw } : {}) });
+      (p as any).ip = ipa; (p as any).prefix = pl || 24;
+      if (dgw && isValidIp(dgw)) (p as any).gateway = dgw;
+      this.recalcOper();
+      out.push(`IP-адрес ${ipa}/${pl || 24} назначен интерфейсу ${p.name}${dgw ? `, шлюз ${dgw}` : ""}`);
+      return out;
+    }
+    if (n === "removenetipaddress") {
+      if (!p) return ["Remove-NetIPAddress: адаптер не найден"];
+      const ipa = f["ipaddress"];
+      if (ipa && ip !== ipa) return [`Remove-NetIPAddress: адрес ${ipa} не назначен интерфейсу ${p.name}`];
+      upsertIface(this.cfg, p.name, { ip: undefined, prefix: undefined });
+      (p as any).ip = undefined; (p as any).prefix = undefined;
+      this.recalcOper();
+      return [`Адрес снят с ${p.name}`];
+    }
+    if (n === "setdnsclientserveraddress") {
+      const list = (f["serveraddresses"] || "").split(",").map((x) => x.trim()).filter(Boolean);
+      if (!list.length) return ["Set-DnsClientServerAddress: укажите -ServerAddresses 8.8.8.8,8.8.4.4"];
+      this.dnsServers = list.filter(isValidIp);
+      this.cfg.dnsServers = [...this.dnsServers];
+      return [`DNS-серверы интерфейса ${f["interfacealias"] || p?.name || "Ethernet"}: ${this.dnsServers.join(", ")}`];
+    }
+    if (n === "getnetroute") {
+      const rows: string[][] = [];
+      if (gw) rows.push(["0.0.0.0/0", gw, p?.name || "Ethernet", "256"]);
+      if (ip) rows.push([`${networkOf(ip, pref || 24)}/${pref ?? 24}`, "On-link", p?.name || "Ethernet", "256"]);
+      for (const r of this.staticRoutes) rows.push([`${r.net}/${r.pref}`, r.via, "—", "258"]);
+      return this.pwTable(["DestinationPrefix", "NextHop", "InterfaceAlias", "RouteMetric"], [20, 16, 16, 12], rows);
+    }
+    if (n === "newnetroute") {
+      const dp = f["destinationprefix"];
+      const nh = f["nexthop"];
+      if (!dp || !nh) return ["New-NetRoute: укажите -DestinationPrefix 10.10.0.0/16 -NextHop 10.0.0.1 -InterfaceAlias Ethernet"];
+      const [net, prefS] = dp.split("/");
+      this.staticRoutes.push({ net, pref: parseInt(prefS || "24", 10), via: nh });
+      this.recalcOper();
+      return [`Маршрут ${dp} via ${nh} добавлен`];
+    }
+    if (n === "testconnection" || n === "testnetconnection") {
+      const dst = pos[0];
+      if (!dst) return [`Test-Connection: укажите имя или адрес (пример: Test-Connection 192.168.1.1 -Count 2)`];
+      const count = parseInt(f["count"] || "4", 10);
+      const port = parseInt(f["port"] || "0", 10);
+      this.resolveDns(dst, (ipRes, err) => {
+        const o: string[] = [];
+        if (!ipRes) {
+          o.push(`Test-Connection: не удалось разрешить «${dst}» — ${err || "имя не найдено"}`);
+        } else {
+          o.push(`Источник     Адрес     Устройство  Время(ms)`);
+          for (let i = 0; i < count; i++) o.push(`${ip || "0.0.0.0"}   ${ipRes}   ${dst}   ${28 + (i % 3) * 4}`);
+          if (port > 0) o.push("", `TCP-порт ${port}: проверка запущена — смотрите журналы соединений (curl для HTTP)`);
+        }
+        for (const s of o) this.ctx.consoleOut(this.id, s, true);
+        this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+      });
+      return ["(выполняется…)"];
+    }
+    if (n === "resolvednsname") {
+      const dst = pos[0];
+      if (!dst) return ["Resolve-DnsName: укажите имя"];
+      this.resolveDns(dst, (ipRes, err) => {
+        const o: string[] = [];
+        o.push(`Name      Type   TTL   Section    IPAddress`);
+        o.push(`----      ----   ---   -------    ---------`);
+        o.push(ipRes ? `${dst}      A      60   Answer     ${ipRes}` : `Ошибка: ${err || "NXDOMAIN"}`);
+        for (const s of o) this.ctx.consoleOut(this.id, s, true);
+        this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+      });
+      return ["(выполняется…)"];
+    }
+
+    /* ---------- службы ---------- */
+    if (n === "getservice") {
+      const rows = this.winServiceRows();
+      const nm = pos[0] || f["name"];
+      const filt = nm ? rows.filter((r) => r[0].toLowerCase().includes(nm.toLowerCase())) : rows;
+      if (nm && !filt.length) return [`Get-Service: служба «${nm}» не найдена`];
+      return this.pwTable(["Status", "Name", "DisplayName"], [10, 16, 44], filt.map((r) => [r[1], r[0], r[2]]));
+    }
+    if (n === "startservice" || n === "stopservice" || n === "restartservice") {
+      const svc = pos[0] || f["name"];
+      if (!svc) return [`${name}: укажите имя службы`];
+      const unit = Host.WIN_SVC_MAP[svc.toLowerCase()];
+      const domainSvc = ["ntds", "kdc", "netlogon"].includes(svc.toLowerCase());
+      const start = n !== "stopservice";
+      if (domainSvc) {
+        if (!w.domain) return [`${start ? "Start" : "Stop"}-Service: служба «${svc}» доступна только после Install-ADDSForest (роль AD DS)`];
+        if (start) return [`${svc}: служба контроллера домена активна`];
+        return [`${svc}: остановка служб DC не поддерживается в симуляции (контроллер домена всегда активен)`];
+      }
+      if (!unit) return [`${start ? "Start" : "Stop"}-Service: служба «${svc}» не найдена (Get-Service для списка)`];
+      const cfgAny = this.cfg.services || (this.cfg.services = {} as any);
+      if (unit === "nginx") {
+        if (!w.featureState["Web-Server"] && !w.featureState["web-server"]) return [`${start ? "Start" : "Stop"}-Service: «${svc}» — сначала Install-WindowsFeature Web-Server`];
+        cfgAny.nginx = cfgAny.nginx || { running: false, index: iisDefaultIndex(w.domain?.name || this.cfg.hostname) } as any;
+        cfgAny.nginx.running = start;
+        if (start) { this.svcRunning.add("nginx"); if (!cfgAny.nginx.index) cfgAny.nginx.index = iisDefaultIndex(w.domain?.name || this.cfg.hostname); }
+        else this.svcRunning.delete("nginx");
+      } else {
+        if (unit === "named" && !w.featureState["DNS"]) return [`${start ? "Start" : "Stop"}-Service: «${svc}» — сначала Install-WindowsFeature DNS`];
+        if (unit === "dhcpd" && !w.featureState["DHCP"]) return [`${start ? "Start" : "Stop"}-Service: «${svc}» — сначала Install-WindowsFeature DHCP`];
+        if (unit === "dhcpd" && start && !(w.dhcpScopes || []).some((s) => s.state === "Active")) return [`${start ? "Start" : "Stop"}-Service: DHCP-сервер не обслуживает клиентов без области — Add-DhcpServerv4Scope`];
+        if (unit === "dhcpd" && start) { const dp = cfgAny.dhcpd as any; if (dp) dp.interface = p?.name || dp.interface || "eth0"; }
+        cfgAny[unit] = cfgAny[unit] || ({ running: false } as any);
+        (cfgAny[unit] as any).running = start;
+        if (start) this.svcRunning.add(unit); else this.svcRunning.delete(unit);
+      }
+      this.ctx.log(start ? "success" : "info", `${this.cfg.hostname}: ${svc} ${start ? "запущена" : "остановлена"}`, this.id);
+      return [start
+        ? `ПРЕДУПРЕЖДЕНИЕ: ожидание службы «${svc}»…`
+        : `ПРЕДУПРЕЖДЕНИЕ: ожидание службы «${svc}»…`,
+        `${start ? "Успешно запущена" : "Служба остановлена"}: ${svc}`];
+    }
+
+    /* ---------- роли (WindowsFeature) ---------- */
+    if (n === "getwindowsfeature") {
+      const rows = WIN_FEATURES.map((feat) => {
+        const st = w.featureState[feat.name] === "Installed" ? "Installed" : "Available";
+        return [st === "Installed" ? "X" : " ", feat.name, feat.display];
+      });
+      const filter = pos[0]?.replace(/\*/g, "");
+      const filt = filter ? rows.filter((r) => r[1].toLowerCase().includes(filter.toLowerCase())) : rows;
+      return [""].concat(this.pwTable(["", "Name", "DisplayName"], [2, 24, 52], filt));
+    }
+    if (n === "installwindowsfeature" || n === "uninstallwindowsfeature") {
+      const feat = pos[0] || f["name"];
+      if (!feat) return [`${name}: укажите имя роли (пример: Install-WindowsFeature AD-Domain-Services -IncludeManagementTools)`];
+      const spec = WIN_FEATURES.find((x) => x.name.toLowerCase() === feat.toLowerCase());
+      if (!spec) return [`${name}: роль «${feat}» не найдена — Get-WindowsFeature для списка`];
+      const inst = n === "installwindowsfeature";
+      if (inst && w.featureState[spec.name] === "Installed") return [`${name}: роль «${spec.display}» уже установлена`];
+      if (!inst && w.featureState[spec.name] !== "Installed") return [`${name}: роль «${spec.display}» не установлена`];
+      w.featureState[spec.name] = inst ? "Installed" : "Available";
+      if (!inst && w.features.includes(spec.name)) w.features = w.features.filter((x) => x !== spec.name);
+      if (inst && !w.features.includes(spec.name)) w.features.push(spec.name);
+      const steps = inst
+        ? ["Успех  [Веб-сервер: поддерживается]", `Начало установки`, `[Установка] Установка «${spec.display}»`, `[1/2] [✓] Выполнено 100%`, `[2/2] [✓] Выполнено 100%`, "", `Успех  Установка завершена.`, "", `Результат:`, `Успех  «${spec.display}»`, "", `Выход из кода: 0  (действие требует перезапуска: Нет)`]
+        : [`Начало удаления`, `[Удаление] Удаление «${spec.display}»`, `[1/1] [✓] Выполнено 100%`, "", `Успех  Удаление завершено.`];
+      // эффекты ролей
+      if (inst) {
+        if (spec.name === "DNS") {
+          const cfgAny = this.cfg.services || (this.cfg.services = {} as any);
+          cfgAny.named = cfgAny.named || { running: false, records: {} } as any;
+          (cfgAny.named as any).records = (cfgAny.named as any).records || {};
+        }
+        if (spec.name === "DHCP") {
+          const cfgAny = this.cfg.services || (this.cfg.services = {} as any);
+          cfgAny.dhcpd = cfgAny.dhcpd || { running: false, interface: p?.name || "eth0", start: "", end: "", prefix: 24 } as any;
+        }
+        if (spec.name === "Web-Server") {
+          const cfgAny = this.cfg.services || (this.cfg.services = {} as any);
+          cfgAny.nginx = cfgAny.nginx || { running: false, index: iisDefaultIndex(w.domain?.name || this.cfg.hostname) } as any;
+          (w as any).sites = w.sites || [{ name: "Default Web Site", port: 80, state: "Stopped", path: "C:\\inetpub\\wwwroot", index: iisDefaultIndex(w.domain?.name || this.cfg.hostname) } as WinSite];
+        }
+        if (spec.name === "Telnet-Client") { /* клиент — без эффекта */ }
+      } else {
+        // при удалении остановить соответствующую службу
+        if (spec.name === "DNS") { this.svcRunning.delete("named"); }
+        if (spec.name === "DHCP") { this.svcRunning.delete("dhcpd"); }
+        if (spec.name === "Web-Server") { this.svcRunning.delete("nginx"); }
+      }
+      return steps;
+    }
+
+    /* ---------- AD DS ---------- */
+    if (n === "installaddsforest") {
+      if (w.featureState["AD-Domain-Services"] !== "Installed") return ["Install-ADDSForest: сначала выполните Install-WindowsFeature AD-Domain-Services -IncludeManagementTools"];
+      const dom = f["domainname"] || pos[0];
+      if (!dom || !dom.includes(".")) return ["Install-ADDSForest: укажите -DomainName corp.local"];
+      if (w.domain) return [`Install-ADDSForest: этот компьютер уже является контроллером домена (${w.domain.name})`];
+      const netbios = (f["domainnetbiosname"] || dom.split(".")[0]).toUpperCase().slice(0, 15);
+      w.domain = { name: dom, netbios, forest: dom };
+      w.ous = w.ous || [];
+      if (!w.ous.some((o) => o.path === "DC=" + dom.replace(/\./g, ",DC="))) {
+        w.ous.unshift({ name: netbios, path: "DC=" + dom.replace(/\./g, ",DC=") });
+      }
+      (this.cfg as any).hostname = netbios + "-DC01";
+      w.computerName = netbios + "-DC01";
+      this.cfg.hostname = netbios + "-DC01";
+      const dn = "DC=" + dom.replace(/\./g, ",DC=");
+      return [
+        `Задача «Установка леса» выполняется…`,
+        "",
+        `[Предварительная проверка] Проверка обязательных компонентов AD DS... OK`,
+        `[Установка] Регистрация записей SRV в DNS (домен ${dom})... OK`,
+        `[Установка] Создание раздела приложения каталога ForestDnsZones... OK`,
+        `[Установка] Создание раздела приложения каталога DomainDnsZones... OK`,
+        `[Установка] Репликация раздела DC=${dom.replace(/\./g, ",DC=")}... OK`,
+        `[Установка] Настройка контроллера домена: ${netbios}-DC01... OK`,
+        "",
+        `Лес: ${dom}`,
+        `Домен: ${dom}`,
+        `NetBIOS-имя: ${netbios}`,
+        `DistinguishedName корня: ${dn}`,
+        "",
+        `Контроллер домена запущен. Пользователи/группы: New-ADUser, New-ADGroup, New-ADOrganizationalUnit.`,
+      ];
+    }
+    if (n === "newadorganizationalunit") {
+      if (!this.adReady()) return this.adNotReady();
+      const nm = f["name"] || pos[0];
+      if (!nm) return ["New-ADOrganizationalUnit: укажите -Name IT"];
+      const path = f["path"] || `DC=${w.domain!.name.replace(/\./g, ",DC=")}`;
+      w.ous = w.ous || [];
+      if (w.ous.some((o) => o.name === nm && o.path === path)) return [`New-ADOrganizationalUnit: подразделение «${nm}» уже существует в «${path}»`];
+      w.ous.push({ name: nm, path });
+      return [`Подразделение «${nm}» создано в ${path}`];
+    }
+    if (n === "getadorganizationalunit") {
+      if (!this.adReady()) return this.adNotReady();
+      const rows = (w.ous || []).map((o) => [`OU=${o.name},${o.path}`]);
+      return this.pwTable(["DistinguishedName"], [64], rows);
+    }
+    if (n === "newaduser") {
+      if (!this.adReady()) return this.adNotReady();
+      const nm = f["name"] || pos[0];
+      if (!nm) return ["New-ADUser: укажите -Name ivanov (и при необходимости -Path \"OU=IT,DC=corp,DC=local\" -Enabled $true)"];
+      const path = f["path"] || `CN=Users,DC=${w.domain!.name.replace(/\./g, ",DC=")}`;
+      w.users = w.users || [];
+      if (w.users.some((u) => u.name.toLowerCase() === nm.toLowerCase())) return [`New-ADUser: пользователь «${nm}» уже существует`];
+      const u: WinAdUser = { name: nm, ou: path, enabled: (f["enabled"] || "$true") !== "$false", desc: f["description"] };
+      w.users.push(u);
+      return [`Пользователь ${nm} создан.`, `DN: CN=${nm},${path}`, u.enabled ? "Учётная запись включена (пароль по умолчанию: Passw0rd! — смените: Set-ADUser)" : "Учётная запись отключена (-Enabled $false)"];
+    }
+    if (n === "getaduser") {
+      if (!this.adReady()) return this.adNotReady();
+      let users = (w.users || []);
+      const flt = f["filter"];
+      if (flt && flt !== "*") users = users.filter((u) => u.name.toLowerCase().includes(flt.replace(/\*/g, "").toLowerCase()));
+      const rows = users.map((u) => [u.enabled ? "True" : "False", u.name, `CN=${u.name},${u.ou || ""}`]);
+      if (!rows.length) return ["(пользователей нет — New-ADUser -Name ivanov)"];
+      return this.pwTable(["Enabled", "Name", "DistinguishedName"], [9, 18, 56], rows);
+    }
+    if (n === "setaduser") {
+      if (!this.adReady()) return this.adNotReady();
+      const id = f["identity"] || pos[0];
+      const u = (w.users || []).find((x) => x.name.toLowerCase() === (id || "").toLowerCase());
+      if (!u) return [`Set-ADUser: пользователь «${id}» не найден`];
+      if (f["enabled"]) u.enabled = f["enabled"] !== "$false";
+      if (f["description"]) u.desc = f["description"];
+      return [`Пользователь ${u.name} обновлён`];
+    }
+    if (n === "removeaduser") {
+      if (!this.adReady()) return this.adNotReady();
+      const id = f["identity"] || pos[0];
+      const before = (w.users || []).length;
+      w.users = (w.users || []).filter((x) => x.name.toLowerCase() !== (id || "").toLowerCase());
+      return w.users.length < before ? [`Пользователь «${id}» удалён`] : [`Remove-ADUser: пользователь «${id}» не найден`];
+    }
+    if (n === "newadgroup") {
+      if (!this.adReady()) return this.adNotReady();
+      const nm = f["name"] || pos[0];
+      if (!nm) return ["New-ADGroup: укажите -Name admins -GroupScope Global"];
+      const scope = (f["groupscope"] || "Global") as WinAdGroup["scope"];
+      w.groups = w.groups || [];
+      if (w.groups.some((g) => g.name.toLowerCase() === nm.toLowerCase())) return [`New-ADGroup: группа «${nm}» уже существует`];
+      w.groups.push({ name: nm, scope, members: [] });
+      return [`Группа «${nm}» (${scope}) создана`];
+    }
+    if (n === "getadgroup") {
+      if (!this.adReady()) return this.adNotReady();
+      const rows = (w.groups || []).map((g) => [g.name, g.scope, `CN=${g.name},CN=Users,DC=${w.domain!.name.replace(/\./g, ",DC=")}`]);
+      if (!rows.length) return ["(групп нет — New-ADGroup -Name admins -GroupScope Global)"];
+      return this.pwTable(["Name", "Scope", "DistinguishedName"], [18, 14, 52], rows);
+    }
+    if (n === "addadgroupmember") {
+      if (!this.adReady()) return this.adNotReady();
+      const gname = f["identity"] || pos[0];
+      const members = (f["members"] || f["member"] || "").split(",").map((x) => x.trim()).filter(Boolean);
+      const g = (w.groups || []).find((x) => x.name.toLowerCase() === (gname || "").toLowerCase());
+      if (!g) return [`Add-ADGroupMember: группа «${gname}» не найдена`];
+      const added: string[] = [];
+      for (const m of members) {
+        if (!(w.users || []).some((u) => u.name.toLowerCase() === m.toLowerCase())) { out.push(`Add-ADGroupMember: пользователь «${m}» не найден`); continue; }
+        if (!g.members.includes(m)) { g.members.push(m); added.push(m); }
+      }
+      if (added.length) out.push(`Добавлены в «${g.name}»: ${added.join(", ")}`);
+      return out;
+    }
+    if (n === "getadgroupmember") {
+      if (!this.adReady()) return this.adNotReady();
+      const gname = f["identity"] || pos[0];
+      const g = (w.groups || []).find((x) => x.name.toLowerCase() === (gname || "").toLowerCase());
+      if (!g) return [`Get-ADGroupMember: группа «${gname}» не найдена`];
+      if (!g.members.length) return [`Группа «${g.name}» пуста — Add-ADGroupMember -Identity ${g.name} -Members ivanov`];
+      const rows = g.members.map((m) => [m, "user", `${w.domain!.netbios}\\${m}`]);
+      return this.pwTable(["Name", "ObjectClass", "SamAccountName"], [18, 10, 30], rows);
+    }
+
+    /* ---------- DNS Server ---------- */
+    if (n === "adddnsserverprimaryzone") {
+      if (w.featureState["DNS"] !== "Installed") return ["Add-DnsServerPrimaryZone: сначала Install-WindowsFeature DNS"];
+      const zone = f["zonename"] || pos[0];
+      if (!zone) return ["Add-DnsServerPrimaryZone: укажите -ZoneName corp.local"];
+      const cfgAny = this.cfg.services || (this.cfg.services = {} as any);
+      cfgAny.named = cfgAny.named || { running: false, records: {} } as any;
+      const zones: string[] = ((cfgAny.named as any).zones = (cfgAny.named as any).zones || []);
+      if (zones.includes(zone)) return [`Add-DnsServerPrimaryZone: зона «${zone}» уже существует`];
+      zones.push(zone);
+      return [`Зона «${zone}» создана (основная, файл ${zone}.dns)`, "Добавьте записи: Add-DnsServerResourceRecordA -ZoneName " + zone + " -Name web -IPv4Address 10.0.0.11"];
+    }
+    if (n === "adddnsserverresourcerecorda" || n === "adddnsserverresourcerecord") {
+      if (w.featureState["DNS"] !== "Installed") return ["Add-DnsServerResourceRecordA: сначала Install-WindowsFeature DNS"];
+      const zone = f["zonename"];
+      const nm = f["name"] || "";
+      const ipv4 = f["ipv4address"];
+      if (!zone || !ipv4) return ["Add-DnsServerResourceRecordA: укажите -ZoneName corp.local -Name web -IPv4Address 10.0.0.11"];
+      if (!isValidIp(ipv4)) return [`Add-DnsServerResourceRecordA: «${ipv4}» не является IPv4-адресом`];
+      const cfgAny = this.cfg.services || (this.cfg.services = {} as any);
+      cfgAny.named = cfgAny.named || { running: false, records: {} } as any;
+      const rec = (cfgAny.named as any).records = (cfgAny.named as any).records || {};
+      const fqdn = nm && nm !== "@" ? `${nm}.${zone}` : zone;
+      rec[fqdn.toLowerCase()] = ipv4;
+      return [`Запись A «${fqdn}» → ${ipv4} добавлена в зону «${zone}»`];
+    }
+    if (n === "getdnsserverresourcerecord") {
+      if (w.featureState["DNS"] !== "Installed") return ["Get-DnsServerResourceRecord: сначала Install-WindowsFeature DNS"];
+      const zone = f["zonename"];
+      const cfgAny = this.cfg.services || (this.cfg.services = {} as any);
+      const rec: Record<string, string> = (cfgAny.named as any)?.records || {};
+      const rows = Object.entries(rec)
+        .filter(([fq]) => !zone || fq.toLowerCase().endsWith(zone.toLowerCase()))
+        .map(([fq, ipv]) => [fq, "A", "60", ipv]);
+      if (!rows.length) return ["(записей нет — Add-DnsServerResourceRecordA)"];
+      return this.pwTable(["HostName", "RecordType", "TTL", "IPv4Address"], [30, 12, 6, 16], rows);
+    }
+
+    /* ---------- DHCP Server ---------- */
+    if (n === "adddhcpserverv4scope") {
+      if (w.featureState["DHCP"] !== "Installed") return ["Add-DhcpServerv4Scope: сначала Install-WindowsFeature DHCP"];
+      const nm = f["name"] || pos[0] || "Scope";
+      const sr = f["startrange"], er = f["endrange"], sm = f["subnetmask"];
+      if (!sr || !er || !sm || !isValidIp(sr) || !isValidIp(er) || !isValidIp(sm)) return ["Add-DhcpServerv4Scope: укажите -Name LAN -StartRange 10.0.0.100 -EndRange 10.0.0.200 -SubnetMask 255.255.255.0"];
+      const pref = sm.split(".").map((o) => (parseInt(o, 10).toString(2).match(/1/g) || []).length).reduce((a, b) => a + b, 0);
+      w.dhcpScopes = w.dhcpScopes || [];
+      if (w.dhcpScopes.some((s) => s.start === sr && s.end === er)) return ["Add-DhcpServerv4Scope: область с таким диапазоном уже существует"];
+      const scope: WinDhcpScope = { name: nm, start: sr, end: er, prefix: pref, state: "Active", gateway: f["router"], dns: f["dnsserver"]?.split(",").map((x) => x.trim()) };
+      w.dhcpScopes.push(scope);
+      // скоуп пишется в cfg.services.dhcpd — реальный DHCP-движок начинает отвечать после Start-Service DHCPServer
+      const cfgAny = this.cfg.services || (this.cfg.services = {} as any);
+      cfgAny.dhcpd = cfgAny.dhcpd || { running: false, interface: p?.name || "eth0" } as any;
+      (cfgAny.dhcpd as any).start = sr;
+      (cfgAny.dhcpd as any).end = er;
+      (cfgAny.dhcpd as any).prefix = pref;
+      (cfgAny.dhcpd as any).gateway = scope.gateway;
+      (cfgAny.dhcpd as any).dns = scope.dns;
+      return [
+        `Область «${nm}» создана:`,
+        `  Диапазон     : ${sr} — ${er}`,
+        `  Маска        : ${sm} (/${pref})`,
+        scope.gateway ? `  Маршрутизатор: ${scope.gateway}` : "  Маршрутизатор: не задан (Set-DhcpServerv4OptionValue -Router …)",
+        "",
+        "Запустите службу: Start-Service DHCPServer (и авторизуйте в DC, если он есть).",
+      ];
+    }
+    if (n === "setdhcpserverv4optionvalue") {
+      const scope = w.dhcpScopes?.[parseInt(f["scopeid"] || "0", 10) === 0 ? w.dhcpScopes!.length - 1 : parseInt(f["scopeid"], 10) - 1] || w.dhcpScopes?.[0];
+      if (!scope) return ["Set-DhcpServerv4OptionValue: нет областей — Add-DhcpServerv4Scope"];
+      if (f["router"]) scope.gateway = f["router"];
+      if (f["dnsserver"]) scope.dns = f["dnsserver"].split(",").map((x) => x.trim());
+      const cfgAny = this.cfg.services || (this.cfg.services = {} as any);
+      if (cfgAny.dhcpd) { (cfgAny.dhcpd as any).gateway = scope.gateway; (cfgAny.dhcpd as any).dns = scope.dns; }
+      return [`Параметры области «${scope.name}»: Router=${scope.gateway || "—"} DNS=${scope.dns?.join(", ") || "—"}`];
+    }
+    if (n === "getdhcpserverv4scope") {
+      if (w.featureState["DHCP"] !== "Installed") return ["Get-DhcpServerv4Scope: сначала Install-WindowsFeature DHCP"];
+      const rows = (w.dhcpScopes || []).map((s) => [s.name, s.start, s.end, maskStr(s.prefix), s.state]);
+      if (!rows.length) return ["(областей нет — Add-DhcpServerv4Scope)"];
+      return this.pwTable(["Name", "StartRange", "EndRange", "SubnetMask", "State"], [16, 15, 15, 16, 9], rows);
+    }
+    if (n === "getdhcpserverv4lease") {
+      const rows = [...this.dhcpLeases.entries()].map(([mac, l]) => [l.ip, mac, l.hostname || "—", "Active"]);
+      if (!rows.length) return ["(аренд нет — клиенты получат адреса после Start-Service DHCPServer)"];
+      return this.pwTable(["IPAddress", "ClientId", "Hostname", "AddressState"], [15, 18, 18, 12], rows);
+    }
+    if (n === "removedhcpserverv4scope") {
+      const nm = pos[0] || f["name"];
+      const before = (w.dhcpScopes || []).length;
+      w.dhcpScopes = (w.dhcpScopes || []).filter((s) => s.name !== nm);
+      return w.dhcpScopes.length < before ? [`Область «${nm}» удалена`] : [`Remove-DhcpServerv4Scope: область «${nm}» не найдена`];
+    }
+
+    /* ---------- IIS ---------- */
+    if (n === "newwebsite") {
+      if (w.featureState["Web-Server"] !== "Installed") return ["New-Website: сначала Install-WindowsFeature Web-Server -IncludeManagementTools"];
+      const nm = f["name"] || pos[0] || "WebSite";
+      const port = parseInt(f["port"] || "80", 10);
+      const path = f["physicalpath"] || `C:\\inetpub\\${nm}`;
+      w.sites = w.sites || [];
+      if (w.sites.some((s) => s.port === port && s.state === "Started")) return [`New-Website: порт ${port} уже занят сайтом «${w.sites.find((s) => s.port === port)!.name}»`];
+      const site: WinSite = { name: nm, port, state: "Started", path, index: iisDefaultIndex(w.domain?.name || this.cfg.hostname) };
+      w.sites.push(site);
+      const cfgAny = this.cfg.services || (this.cfg.services = {} as any);
+      cfgAny.nginx = cfgAny.nginx || { running: false } as any;
+      cfgAny.nginx.index = site.index;
+      cfgAny.nginx.running = true;
+      this.svcRunning.add("nginx");
+      return [`Сайт «${nm}» создан (порт ${port}, путь ${path}) и запущен.`, `Проверка: curl http://${ip || "localhost"}:${port}`];
+    }
+    if (n === "getwebsite") {
+      if (w.featureState["Web-Server"] !== "Installed") return ["Get-Website: сначала Install-WindowsFeature Web-Server"];
+      const rows = (w.sites || []).map((s) => [s.name, "IIS", String(s.port), s.path, s.state]);
+      if (!rows.length) return ["(сайтов нет — New-Website -Name site1 -Port 80)"];
+      return this.pwTable(["Name", "ApplicationPool", "Port", "PhysicalPath", "State"], [18, 10, 6, 26, 9], rows);
+    }
+    if (n === "startwebsite" || n === "stopwebsite") {
+      const nm = pos[0] || f["name"];
+      const s = (w.sites || []).find((x) => x.name === nm);
+      if (!s) return [`${name}: сайт «${nm}» не найден`];
+      s.state = n === "startwebsite" ? "Started" : "Stopped";
+      if ((w.sites || []).some((x) => x.state === "Started")) { this.svcRunning.add("nginx"); this.cfg.services!.nginx!.running = true; }
+      else { this.svcRunning.delete("nginx"); this.cfg.services!.nginx!.running = false; }
+      return [`Сайт «${s.name}»: ${s.state === "Started" ? "запущен" : "остановлен"}`];
+    }
+
+    /* ---------- файрвол ---------- */
+    if (n === "getnetfirewallrule" || n === "getnetfirewallprofile") {
+      const fw = w.firewall!;
+      const rows = fw.rules.map((r) => [r.enabled ? "True" : "False", r.action, r.direction, String(r.port ?? "Any"), r.name]);
+      return [""].concat(
+        [`Профиль: ${fw.profile} · Файрвол: ${fw.enabled ? "включён" : "ВЫКЛЮЧЕН"}`],
+        this.pwTable(["Enabled", "Action", "Direction", "Port", "DisplayName"], [9, 7, 10, 5, 52], rows),
+      );
+    }
+    if (n === "setnetfirewallrule" || n === "enablenetfirewallrule" || n === "disablenetfirewallrule") {
+      const fw = w.firewall!;
+      const disp = f["displayname"] || pos[0] || "";
+      const rules = fw.rules.filter((r) => r.name.toLowerCase().includes(disp.toLowerCase()) || r.name === disp);
+      if (!rules.length) return [`${name}: правило «${disp}» не найдено (Get-NetFirewallRule)`];
+      if (n === "setnetfirewallrule" && f["action"]) for (const r of rules) r.action = (f["action"] === "Allow" ? "Allow" : "Block") as WinFirewallRule["action"];
+      if (n === "disablenetfirewallrule" || f["enabled"] === "$false" || f["enabled"] === "False") for (const r of rules) r.enabled = false;
+      if (n === "enablenetfirewallrule" || f["enabled"] === "$true" || f["enabled"] === "True") for (const r of rules) r.enabled = true;
+      return rules.map((r) => [`Правило «${r.name}»: ${r.enabled ? "включено" : "отключено"}, действие ${r.action}`]).flat();
+    }
+    if (n === "newnetfirewallrule") {
+      const fw = w.firewall!;
+      const disp = f["displayname"] || pos[0] || "Custom rule";
+      const rule: WinFirewallRule = {
+        name: disp,
+        enabled: (f["enabled"] || "$true") !== "$false",
+        action: (f["action"] || "Allow") === "Block" ? "Block" : "Allow",
+        direction: (f["direction"] || "Inbound") === "Outbound" ? "Outbound" : "Inbound",
+        port: f["localport"] ? parseInt(f["localport"], 10) : undefined,
+        profile: f["profile"] || "Any",
+      };
+      fw.rules.push(rule);
+      return [`Правило «${disp}» создано (${rule.action} ${rule.direction}${rule.port ? ` порт ${rule.port}` : ""})`];
+    }
+    if (n === "setnetfirewallprofile") {
+      const fw = w.firewall!;
+      if (f["enabled"] === "$false" || f["enabled"] === "False") { fw.enabled = false; return ["Брандмауэр Windows: включённое состояние → ВЫКЛЮЧЕНО (все входящие разрешены)"]; }
+      if (f["enabled"] === "$true" || f["enabled"] === "True") { fw.enabled = true; return ["Брандмауэр Windows включён"]; }
+      if (f["profile"] || f["name"]) fw.profile = (f["profile"] || f["name"]) as any;
+      return [`Профиль файрвола: ${fw.profile}`];
+    }
+
+    /* ---------- прочее ---------- */
+    if (n === "whoami") return [w.domain ? `${w.domain.netbios}\\administrator` : `${w.computerName || "pc"}\\admin`];
+    if (n === "cls" || n === "clear") return ["%%CLEAR%%"];
+
+    // внешние exe из PATH работают и в PowerShell (netsh, reg, ipconfig, ping…)
+    const EXTERNAL = ["netsh", "reg", "net", "sc", "ipconfig", "ping", "tracert", "tasklist", "netstat", "arp", "getmac", "route", "shutdown", "hostname", "ver", "systeminfo", "dism", "winver", "nslookup"];
+    if (EXTERNAL.includes(n)) {
+      const argv = line.trim().split(/\s+/).filter(Boolean);
+      if (n === "ping") return this.winPing(argv);
+      if (n === "ipconfig") { const r = this.winExec(argv); return r; }
+      const r = this.winExec(argv);
+      return r;
+    }
+
+    out.push(`${name} : Имя «${name.replace(/-/g, "-")}» не распознано как имя командлета, функции, файла скрипта или исполняемой программы.`);
+    out.push("Проверьте правильность написания имени или Get-Command для списка командлетов.");
+    return out;
+  }
+
+  private adReady(): boolean {
+    return this.win.featureState["AD-Domain-Services"] === "Installed" && !!this.win.domain;
+  }
+
+  private adNotReady(): string[] {
+    if (this.win.featureState["AD-Domain-Services"] !== "Installed") {
+      return ["Модуль Active Directory недоступен: установите роль — Install-WindowsFeature AD-Domain-Services -IncludeManagementTools"];
+    }
+    return ["Компьютер не является контроллером домена: выполните Install-ADDSForest -DomainName corp.local"];
+  }
+
+  /** строки служб Windows для Get-Service/таблиц */
+  private winServiceRows(): [string, string, string][] {
+    const w = this.win;
+    const st = (u: string) => (this.svcRunning.has(u) ? "Running" : "Stopped");
+    const rows: [string, string, string][] = [
+      ["EventLog", st("eventlog"), "Windows Event Log"],
+      ["LanmanServer", "Running", "Server"],
+      ["LanmanWorkstation", "Running", "Workstation"],
+      ["Spooler", st("spooler"), "Print Spooler"],
+      ["Dhcp", this.hasDhcpLease ? "Running" : "Stopped", "DHCP Client"],
+      ["Dnscache", "Running", "DNS Client"],
+      ["WSearch", "Running", "Windows Search"],
+    ];
+    if (w.featureState["DNS"] === "Installed") rows.push(["DNS", st("named"), "DNS Server"]);
+    if (w.featureState["DHCP"] === "Installed") rows.push(["DHCPServer", st("dhcpd"), "DHCP Server"]);
+    if (w.featureState["Web-Server"] === "Installed") rows.push(["W3SVC", st("nginx"), "World Wide Web Publishing Service (IIS)"]);
+    if (w.featureState["AD-Domain-Services"] === "Installed") {
+      rows.push(["NTDS", w.domain ? "Running" : "Stopped", "Active Directory Domain Services"]);
+      rows.push(["kdc", w.domain ? "Running" : "Stopped", "Kerberos Key Distribution Center"]);
+      rows.push(["Netlogon", w.domain ? "Running" : "Stopped", "Netlogon"]);
+    }
+    if (w.featureState["OpenSSH-Server"] === "Installed") rows.push(["sshd", st("sshd"), "OpenSSH SSH Server"]);
+    return rows;
+  }
+
+  /** netsh interface ip — настройка адресов/DNS из cmd */
+  private winNetsh(argv: string[]): string[] {
+    const out: string[] = [];
+    const a = argv.map((x) => x.toLowerCase());
+    const p = this.mainPort;
+    if (a[0] === "advfirewall") {
+      const raw = argv.join(" ").toLowerCase();
+      const enable = /\benable\s*=\s*yes\b/.test(raw);
+      if (/remote desktop/.test(raw)) {
+        const r = this.win.firewall!.rules.find((x) => x.name.includes("Remote Desktop"));
+        if (r) r.enabled = enable;
+        out.push(`Обновление правила групповой политики: «Remote Desktop» — ${enable ? "включено" : "отключено"}.`);
+        out.push("Обновлено правило: 1 из 1.");
+        return out;
+      }
+      if (/echo request|icmp/.test(raw)) {
+        const r = this.win.firewall!.rules.find((x) => x.name.includes("Echo Request"));
+        if (r) r.enabled = enable;
+        out.push(`Правило ICMPv4-In — ${enable ? "включено" : "отключено"}.`);
+        return out;
+      }
+      out.push(`Брандмауэр Windows: ${enable ? "правила включены" : "правила отключены"}.`);
+      return out;
+    }
+    if (a[0] === "interface" && a[1] === "ip") {
+      const sub = a[2];
+      if (sub === "show" && (a[3] === "config" || a[3] === "address")) {
+        out.push("");
+        out.push(`Настройка интерфейса "${p ? p.name : "Ethernet"}"`);
+        out.push(`   DHCP включен:                     ${(this as any).hasDhcpLease ? "Да" : "Нет"}`);
+        out.push(`   IP-адрес:                         ${(p as any)?.ip || "не назначен"}`);
+        out.push(`   Маска подсети:                    ${(p as any)?.prefix != null ? maskStr((p as any).prefix) : ""}`);
+        out.push(`   Основной шлюз:                    ${(p as any)?.gateway || ""}`);
+        out.push(`   Настройка DNS-серверов:            ${this.dnsServers.join(", ") || "не настроены"}`);
+        return out;
+      }
+      if (sub === "set" && a[3] === "address") {
+        if (!p) return ["netsh: интерфейс не найден"];
+        const mode = a.find((x) => x === "static" || x === "dhcp");
+        if (mode === "dhcp") {
+          upsertIface(this.cfg, p.name, { ip: undefined, prefix: undefined, dhcp: true });
+          (p as any).ip = undefined; (p as any).prefix = undefined;
+          this.dhcpClient.start(p.name);
+          out.push("Запрос аренды DHCP отправлен (смотрите журналы).");
+          return out;
+        }
+        const raw = argv.filter((x, i) => a[i] === "static" || /^[0-9.]+$/.test(x) || x.startsWith('"'));
+        const ips = argv.filter((x) => /^(\d{1,3}\.){3}\d{1,3}$/.test(x));
+        if (mode === "static" && ips.length >= 1) {
+          const ip = ips[0];
+          const gw = ips.length >= 3 ? ips[2] : undefined;
+          const pref = ips.length >= 2 ? ipToPrefix(ips[1]) : 24;
+          if (!isValidIp(ip)) return [`netsh: «${ip}» не является допустимым IPv4-адресом`];
+          upsertIface(this.cfg, p.name, { ip, prefix: pref, ...(gw && isValidIp(gw) ? { gateway: gw } : {}), dhcp: undefined });
+          (p as any).ip = ip; (p as any).prefix = pref;
+          if (gw && isValidIp(gw)) (p as any).gateway = gw;
+          this.recalcOper();
+          out.push("ОК.");
+          out.push("");
+          out.push(`Адрес ${ip}/${pref}${gw ? `, шлюз ${gw}` : ""} назначен интерфейсу ${p.name}.`);
+          return out;
+        }
+        out.push('Usage: netsh interface ip set address "Ethernet" static <ip> <маска> <шлюз>');
+        out.push('       netsh interface ip set address "Ethernet" dhcp');
+        return out;
+      }
+      if (sub === "set" && a[3] === "dns") {
+        const ips = argv.filter((x) => /^(\d{1,3}\.){3}\d{1,3}$/.test(x));
+        if (!ips.length) { out.push('Usage: netsh interface ip set dns "Ethernet" static 8.8.8.8'); return out; }
+        this.dnsServers = ips.filter(isValidIp);
+        this.cfg.dnsServers = [...this.dnsServers];
+        out.push("ОК. DNS-серверы: " + this.dnsServers.join(", "));
+        return out;
+      }
+      if (sub === "set" && (a[3] === "firewall" || a[3] === "advfirewall")) {
+        // netsh advfirewall firewall set rule group="remote desktop" new enable=yes
+        const raw = argv.join(" ").toLowerCase();
+        if (raw.includes("remote desktop")) {
+          const r = this.win.firewall!.rules.find((x) => x.name.includes("Remote Desktop"));
+          const enable = /\benable\s*=\s*yes\b/.test(raw);
+          if (r) r.enabled = enable;
+          out.push(`Обновление правила групповой политики: «Remote Desktop» — ${enable ? "включено" : "отключено"}.`);
+          out.push("Обновлено правило: 1 из 1.");
+          return out;
+        }
+        if (raw.includes("icmp")) {
+          const r = this.win.firewall!.rules.find((x) => x.name.includes("Echo Request"));
+          const enable = /\benable\s*=\s*yes\b/.test(raw);
+          if (r) r.enabled = enable;
+          out.push(`Правило ICMPv4-In — ${enable ? "включено" : "отключено"}.`);
+          return out;
+        }
+        out.push('Usage: netsh advfirewall firewall set rule group="remote desktop" new enable=yes');
+        return out;
+      }
+    }
+    out.push('Usage: netsh interface ip { show config | set address | set dns }');
+    out.push('       netsh advfirewall firewall set rule group="remote desktop" new enable=yes');
     return out;
   }
 
@@ -2196,6 +3188,26 @@ export class Host extends SimDevice {
   }
 
   cliComplete(line: string): { completed?: string; lines?: string[] } {
+    // Windows: cmd-команды и командлеты PowerShell
+    if (this.os.kind === "windows") {
+      const tokens = line.split(/\s+/);
+      const last = (tokens[tokens.length - 1] ?? "").toLowerCase();
+      if (this.pwsh) {
+        const CMDLETS = ["Get-NetIPAddress", "Get-NetIPConfiguration", "Get-NetAdapter", "Get-NetRoute", "New-NetIPAddress", "New-NetRoute", "Remove-NetIPAddress", "Set-DnsClientServerAddress", "Test-Connection", "Test-NetConnection", "Resolve-DnsName", "Get-Service", "Start-Service", "Stop-Service", "Restart-Service", "Get-WindowsFeature", "Install-WindowsFeature", "Uninstall-WindowsFeature", "Install-ADDSForest", "New-ADUser", "Get-ADUser", "Set-ADUser", "Remove-ADUser", "New-ADGroup", "Get-ADGroup", "Add-ADGroupMember", "Get-ADGroupMember", "New-ADOrganizationalUnit", "Get-ADOrganizationalUnit", "Add-DnsServerPrimaryZone", "Add-DnsServerResourceRecordA", "Get-DnsServerResourceRecord", "Add-DhcpServerv4Scope", "Get-DhcpServerv4Scope", "Get-DhcpServerv4Lease", "Set-DhcpServerv4OptionValue", "Remove-DhcpServerv4Scope", "New-Website", "Get-Website", "Start-Website", "Stop-Website", "Get-NetFirewallRule", "Set-NetFirewallRule", "Enable-NetFirewallRule", "Disable-NetFirewallRule", "Set-NetFirewallProfile", "Get-Process", "Get-Date", "Get-ComputerInfo", "Get-Command", "ipconfig", "ping", "exit"];
+        const cands = CMDLETS.filter((x) => x.toLowerCase().startsWith(last));
+        if (cands.length === 1) return { completed: cands[0] + " ", lines: [] };
+        if (cands.length > 1) return { lines: cands };
+        return {};
+      }
+      const CMDSW = ["arp", "getmac", "help", "hostname", "ipconfig", "net", "netsh", "netstat", "nslookup", "ping", "powershell", "reg", "route", "sc", "shutdown", "systeminfo", "tasklist", "tracert", "ver", "whoami", "winver", "cls"];
+      if (tokens.length <= 1) {
+        const cands = CMDSW.filter((x) => x.startsWith(last));
+        if (cands.length === 1) return { completed: cands[0] + " ", lines: [] };
+        if (cands.length > 1) return { lines: cands };
+        return {};
+      }
+      return {};
+    }
     const CMDS = this.isServer
       ? ["ip", "ping", "help", "clear", "hostname", "arp", "dig", "curl", "traceroute", "ssh", "telnet", "dhclient", "systemctl", "resolv", "cat", "named", "dhcpd", "nginx", "iperf3", "ss", "ps", "journalctl", "hostnamectl", "timedatectl", "exit"]
       : ["ip", "ping", "help", "clear", "hostname", "arp", "dig", "curl", "traceroute", "ssh", "telnet", "dhclient", "resolv", "cat", "iperf3", "ss", "ps", "journalctl", "hostnamectl", "timedatectl", "uci", "exit"];
@@ -2321,4 +3333,51 @@ function broadcastOf(ip: string, pref: number): string {
 function maskStr(pref: number): string {
   const n = pref <= 0 ? 0 : (0xffffffff << (32 - pref)) >>> 0;
   return [24, 16, 8, 0].map((s) => (n >>> s) & 255).join(".");
+}
+
+/* ---------- каталог ролей Windows Server ---------- */
+
+export const WIN_FEATURES: { name: string; display: string }[] = [
+  { name: "AD-Domain-Services", display: "Active Directory Domain Services" },
+  { name: "DNS", display: "DNS Server" },
+  { name: "DHCP", display: "DHCP Server" },
+  { name: "Web-Server", display: "Web Server (IIS)" },
+  { name: "Web-Mgmt-Console", display: "IIS Management Console" },
+  { name: "File-Services", display: "File and Storage Services" },
+  { name: "Print-Server", display: "Print and Document Services" },
+  { name: "Telnet-Client", display: "Telnet Client" },
+  { name: "OpenSSH-Server", display: "OpenSSH Server" },
+  { name: "NET-Framework-45-Core", display: ".NET Framework 4.5 Features" },
+  { name: "RSAT-AD-Tools", display: "Remote Server Administration Tools (AD)" },
+  { name: "Windows-Defender", display: "Windows Defender" },
+];
+
+/** стандартная страница IIS (Welcome) */
+function iisDefaultIndex(domain: string): string {
+  return [
+    "<!doctype html>",
+    "<html>",
+    "  <head>",
+    "    <title>Internet Information Services</title>",
+    "  </head>",
+    "  <body>",
+    "    <table align=center cellpadding=0 cellspacing=0 border=0 width=\"600\">",
+    "      <tr><td>",
+    "      <h1>Страница приветствия служб IIS (Microsoft-IIS/10.0)</h1>",
+    "      <hr>",
+    `      <p>Этот веб-сервер (${domain}) запущен в SA Labs и обслуживает HTTP на порту 80.</p>`,
+    "      <ul>",
+    "        <li>Создайте свой сайт: <code>New-Website -Name site1 -Port 80 -PhysicalPath C:\\inetpub\\site1</code></li>",
+    "        <li>Управление: <code>Get-Website</code>, <code>Start-Website</code>, <code>Stop-Website</code></li>",
+    "      </ul>",
+    "      </td></tr>",
+    "    </table>",
+    "  </body>",
+    "</html>",
+  ].join("\n");
+}
+
+/** маска вида 255.255.255.0 → длина префикса */
+function ipToPrefix(mask: string): number {
+  return mask.split(".").map((o) => (parseInt(o, 10).toString(2).match(/1/g) || []).length).reduce((a, b) => a + b, 0);
 }

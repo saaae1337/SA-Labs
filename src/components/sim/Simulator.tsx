@@ -11,6 +11,8 @@ import TerminalWindows from "./TerminalPanel";
 import ContextMenu from "./ContextMenu";
 import DeviceWindow from "./DeviceWindow";
 import WebWindow from "./WebWindow";
+import RdpWindow from "./RdpWindow";
+import LabJsonWindow from "./LabJsonWindow";
 import TraceReport from "./TraceReport";
 import { IconCommand, IconTerminal, IconCable, IconBolt } from "./icons";
 import { fmtClock } from "@/lib/sim/core";
@@ -91,6 +93,7 @@ function CommandPalette() {
     }
     out.push(
       {id: "webui", label: "Открыть веб-интерфейс устройства", group: "устройства", run: () => { const st = useSim.getState(); const sel = st.selectedNodeId; if (sel) st.openWebUi(sel); }},
+      { id: "rdp", label: "RDP-подключение к удалённому рабочему столу (Windows)", group: "устройства", run: () => useSim.getState().openRdp("") },
       { id: "add-pc", label: "Добавить ПК (без ОС)", group: "сеть", run: () => useSim.getState().addNode("pc") },
       { id: "add-laptop", label: "Добавить ноутбук (без ОС)", group: "сеть", run: () => useSim.getState().addNode("laptop") },
       { id: "add-phone", label: "Добавить телефон (без ОС)", group: "сеть", run: () => useSim.getState().addNode("phone") },
@@ -116,6 +119,7 @@ function CommandPalette() {
       { id: "exam", label: "Начать экзамен", group: "диагностика", run: () => { useSim.getState().setRightTab("missions"); useSim.getState().startExam(); } },
       { id: "save", label: "Сохранить лабораторию", group: "файл", run: () => useSim.getState().saveCurrent() },
       { id: "export-json", label: "Экспорт лаборатории в JSON (файл)", group: "файл", run: () => useSim.getState().exportLabJson() },
+      { id: "lab-json", label: "Конфигурация лаборатории: просмотр/редактирование JSON", group: "файл", run: () => useSim.getState().openLabJson() },
       { id: "export-cfg", label: "Экспорт running-config всех устройств (txt)", group: "файл", run: () => useSim.getState().exportConfigsTxt() },
       { id: "reset", label: "Сбросить лабораторию к исходному состоянию", group: "файл", run: () => useSim.getState().resetLab() },
       { id: "new", label: "Новая лаборатория", group: "файл", run: () => useSim.getState().newBlankLab() },
@@ -281,6 +285,8 @@ export default function Simulator() {
       {deviceWindows.map((w) => <DeviceWindow key={w.nodeId} nodeId={w.nodeId} />)}
       <TraceReport />
       <WebWindow />
+      <RdpWindow />
+      <LabJsonWindow />
       <div className="toast-stack">
         {toasts.map((t) => (
           <div key={t.id} className={`toast toast-${t.kind}`}>{t.text}</div>

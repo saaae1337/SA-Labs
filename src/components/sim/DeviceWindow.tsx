@@ -10,6 +10,7 @@ import { OS_CATALOG } from "@/lib/sim/core";
 import { CONNECTOR_LABEL } from "@/lib/sim/hardware";
 import { deviceIcon, ConnectorGlyph, IconTerminal, IconCog } from "./icons";
 import PveApp from "./PveWebUI";
+import WindowsDesktop from "./WindowsDesktop";
 
 const TABS: { id: string; title: string }[] = [
   { id: "overview", title: "Обзор" },
@@ -17,6 +18,7 @@ const TABS: { id: string; title: string }[] = [
   { id: "tables", title: "Таблицы" },
   { id: "services", title: "Службы" },
   { id: "system", title: "Система" },
+  { id: "desktop", title: "Рабочий стол" },
   { id: "proxmox", title: "Proxmox VE" },
 ];
 
@@ -87,7 +89,7 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
 
   const onPointerDown = (mode: "move" | "resize") => (e: React.PointerEvent) => {
     e.stopPropagation();
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* указатель уже неактивен */ }
     const rect = boxRef.current?.getBoundingClientRect();
     if (!rect) return;
     dragRef.current = mode === "move"
@@ -122,8 +124,10 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
   const osCfg = tables?.os;
   const hw = tables?.hardware;
 
+  const isWindowsOs = !!node.os?.includes("Windows");
   const visibleTabs = TABS.filter((t) => {
     if (t.id === "proxmox") return node.type === "proxmox";
+    if (t.id === "desktop") return isWindowsOs;
     if (t.id === "services") return !!node.services || node.type === "server" || node.type === "nas" || node.type === "pi" || node.type === "proxmox";
     return true;
   });
@@ -318,6 +322,12 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
               </div>
               <div className="dim dw-note">Выключенное устройство не отвечает и потушает на канвасе. После включения конфигурация поднимается из сохранённой.</div>
             </div>
+          </div>
+        )}
+
+        {win.tab === "desktop" && isWindowsOs && (
+          <div className="dw-windesk-host">
+            <WindowsDesktop nodeId={node.id} />
           </div>
         )}
 

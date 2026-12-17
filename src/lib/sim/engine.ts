@@ -639,6 +639,8 @@ export class Engine {
   addNode(id: string, type: string, label: string, position: { x: number; y: number }, os?: string): boolean {
     if (this.nodes.has(id)) return false;
     const cfg = defaultCfg(type, label);
+    // сервер с готовым Proxmox VE — создаётся сразу как гипервизор (тип proxmox)
+    const effType = os === "proxmox" ? "proxmox" : type;
     if (os === "none") {
       // новое устройство без ОС — установка через панель управления
       (cfg as any).os = { kind: type === "phone" ? "android" : "linux", state: "none", distro: "—" };
@@ -646,7 +648,7 @@ export class Engine {
       (cfg as any).os = { kind: "proxmox", state: "ready", distro: "Proxmox VE 8.2", user: "root" };
       cfg.hostname = label.replace(/\s+/g, "-");
     }
-    const dev = this.createDevice(id, type, label, cfg);
+    const dev = this.createDevice(id, effType, label, cfg);
     for (const p of dev.portList()) if (!p.mac) p.mac = this.genMac();
     if (dev instanceof Host) void dev.os;   // материализовать cfg.os (дистрибутив по умолчанию) — для таблиц и установки ОС
     (dev as any)._position = position;

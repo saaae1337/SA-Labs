@@ -1,30 +1,59 @@
 /* SA Labs — левая панель: палитра устройств, генератор неисправностей, лаборатории.
    Режим «рельсы»: компактные иконки, панель разворачивается по клику — больше места канвасу. */
 "use client";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useSim } from "@/lib/store";
 import { deviceIcon, IconTerminal, IconDelete, IconCable, IconBolt, IconProxmox } from "./icons";
 import { NodeType, LabDoc } from "@/lib/sim/core";
-import { saveLab, uid } from "@/lib/db";
+import { saveLab, uid, getLab } from "@/lib/db";
 
-const PALETTE: { type: NodeType; title: string; hint: string }[] = [
-  { type: "pc", title: "ПК (без ОС)", hint: "двойной клик → Система → установить Debian/Windows" },
-  { type: "laptop", title: "Ноутбук (без ОС)", hint: "Ethernet + USB-UART для консолей + Wi-Fi" },
-  { type: "phone", title: "Телефон (без ОС)", hint: "Android: Wi-Fi или USB-C→Ethernet" },
-  { type: "server", title: "Сервер (без ОС)", hint: "Debian / Ubuntu / Proxmox VE 8.2" },
-  { type: "nas", title: "NAS-хранилище", hint: "DSM 7.2 из коробки: веб-морда :5000, SMB/NFS, 4 диска RAID 5 · или OpenMediaVault 7" },
-  { type: "camera", title: "IP-камера", hint: "прошивка из коробки: веб-морда :80, RTSP :554, ONVIF :8899 — цепляйте в IoT-VLAN" },
-  { type: "pi", title: "Raspberry Pi 5", hint: "ставьте ОС → сервер DNS/DHCP/веб или аналог Pi-hole, Gigabit Ethernet" },
-  { type: "printer", title: "Сетевой принтер", hint: "прошивка JetDirect: HTTP 80, ping, статический IP" },
-  { type: "switch-l2", title: "Коммутатор L2", hint: "IOS: VLAN · STP · 8×RJ45 + 2×SFP+" },
-  { type: "switch-l3", title: "Коммутатор L3", hint: "SVI · ip routing · OSPF · 2×40G QSFP+" },
-  { type: "router", title: "Роутер", hint: "IOS: NAT · ACL · DHCP · OSPF" },
-  { type: "mikrotik", title: "MikroTik hEX (RouterOS 7)", hint: "RouterOS CLI из коробки: ether1 = WAN (DHCP), LAN 192.168.88.1/24, masquerade, WebFig :80" },
-  { type: "firewall", title: "Файрвол", hint: "зоны WAN / LAN / DMZ, политики ACL" },
-  { type: "ap", title: "Точка доступа Wi-Fi", hint: "SSID SA-Labs-WiFi (WPA2): до 6 клиентов, nmcli на клиентах" },
-  { type: "cloud", title: "Облако провайдера", hint: "DHCP абонентам · DNS 8.8.8.8 · http://example.net — внешний мир" },
-  { type: "pdu", title: "PDU стойки", hint: "8 розеток C13: питание устройств шнуром; розетка off — устройство обесточено" },
-];
+type PaletteGroup = { id: string; title: string; items: { type: NodeType; title: string; hint: string }[] };
+
+const PALETTE_GROUPS: PaletteGroup[] = [
+  {
+    id: "end", title: "Концевые устройства", items: [
+      { type: "pc", title: "ПК", hint: "без ОС · Debian / Ubuntu / Windows 11 — установка из панели" },
+      { type: "laptop", title: "Ноутбук", hint: "Ethernet + USB-UART консоли + Wi-Fi" },
+      { type: "phone", title: "Телефон", hint: "Android 15: Wi-Fi или USB-C→Ethernet" },
+      { type: "server", title: "Сервер", hint: "Debian / Ubuntu / Windows Server 2019/2022" },
+      { type: "nas", title: "NAS-хранилище", hint: "DSM 7.2: веб-морда :5000, SMB/NFS, RAID 5 · или OpenMediaVault" },
+    ],
+  },
+  {
+    id: "virt", title: "Виртуализация", items: [
+      { type: "server", title: "Proxmox VE 8.2", hint: "готовый гипервизор: qm/pct, vmbr0, ВМ и CT, noVNC", special: "proxmox" },
+    ],
+  },
+  {
+    id: "sw", title: "Коммутация", items: [
+      { type: "switch-l2", title: "Коммутатор L2", hint: "IOS: VLAN · STP · 8×RJ45 + 2×SFP+" },
+      { type: "switch-l3", title: "Коммутатор L3", hint: "SVI · ip routing · OSPF · 2×40G QSFP+" },
+    ],
+  },
+  {
+    id: "rt", title: "Маршрутизация", items: [
+      { type: "router", title: "Роутер", hint: "IOS: NAT · ACL · DHCP · OSPF" },
+      { type: "mikrotik", title: "MikroTik hEX", hint: "RouterOS 7 из коробки: WAN по DHCP, LAN 192.168.88.1/24, WebFig :80" },
+    ],
+  },
+  {
+    id: "sec", title: "Безопасность и беспроводные", items: [
+      { type: "firewall", title: "Файрвол", hint: "зоны WAN / LAN / DMZ, политики ACL" },
+      { type: "ap", title: "Точка доступа Wi-Fi", hint: "SSID SA-Labs-WiFi (WPA2): до 6 клиентов" },
+    ],
+  },
+  {
+    id: "misc", title: "Специализированные", items: [
+      { type: "camera", title: "IP-камера", hint: "HTTP :80, RTSP :554, ONVIF :8899 — в IoT-VLAN" },
+      { type: "printer", title: "Сетевой принтер", hint: "JetDirect: HTTP 80, ping, статический IP" },
+      { type: "pi", title: "Raspberry Pi 5", hint: "DNS/DHCP/веб или Pi-hole, Gigabit Ethernet" },
+      { type: "cloud", title: "Облако провайдера", hint: "DHCP абонентам · DNS 8.8.8.8 · http://example.net" },
+      { type: "pdu", title: "PDU стойки", hint: "8 розеток C13: розетка off — устройство обесточено" },
+    ],
+  },
+] as any;
+
+const PALETTE: { type: NodeType; title: string; hint: string }[] = PALETTE_GROUPS.flatMap((g) => g.items.map((it) => ({ type: it.type, title: it.title, hint: it.hint })));
 
 const RAIL_ICONS: { type: NodeType | "cable" | "fault"; title: string }[] = [
   ...PALETTE.map((p) => ({ type: p.type, title: p.title })),
@@ -50,7 +79,34 @@ export default function Sidebar() {
   const toast = useSim((s) => s.toast);
   const [showLabs, setShowLabs] = useState(true);
   const [flyout, setFlyout] = useState(false);   // развёрнута поверх канваса
+  const [palQ, setPalQ] = useState("");
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ end: true, virt: true, sw: true });
+  const [expandedLab, setExpandedLab] = useState<string | null>(null);
+  const [labDetails, setLabDetails] = useState<Record<string, { nodes: number; links: number; version: number; seed: number; missions: number; json: string }>>({});
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  /* метаданные лабораторий: считаем узлы/линки/миссии из сохранённого JSON */
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      for (const l of labsList) {
+        try {
+          const rec = await getLab(l.id);
+          if (!rec || !live) continue;
+          const doc = rec.doc;
+          setLabDetails((d) => ({ ...d, [l.id]: {
+            nodes: doc.nodes?.length || 0,
+            links: doc.links?.length || 0,
+            version: typeof doc.version === "number" ? doc.version : 1,
+            seed: doc.simulation?.seed || 0,
+            missions: doc.missions?.length || 0,
+            json: JSON.stringify({ ...doc, nodes: `<${doc.nodes?.length || 0} узлов>`, links: `<${doc.links?.length || 0}>`, interfaces: `<скрыто>` } as any, null, 2),
+          } }));
+        } catch { /* пропуск */ }
+      }
+    })();
+    return () => { live = false; };
+  }, [labsList]);
 
   const selected = nodes.find((n) => n.id === selectedNodeId);
   const visibleNodes = nodes;
@@ -85,8 +141,8 @@ export default function Sidebar() {
         onMouseLeave={() => setFlyout(false)}
       >
         <button className="rail-btn accent" onClick={() => setSidebarRail(false)} title="Развернуть панель устройств">≡</button>
-        {RAIL_ICONS.map((r) => (
-          <button key={r.type} className="rail-btn" title={r.title} onClick={() => { if (r.type !== "cable" && r.type !== "fault") addNode(r.type as NodeType); }}>
+        {RAIL_ICONS.map((r, ri) => (
+          <button key={`${r.type}-${ri}`} className="rail-btn" title={r.title} onClick={() => { if (r.type !== "cable" && r.type !== "fault") addNode(r.type as NodeType); }}>
             {deviceIcon(r.type as string, 26)}
           </button>
         ))}
@@ -120,25 +176,65 @@ export default function Sidebar() {
     <aside className="sidebar">
       <div className="sb-section">
         <h3 onClick={() => setSidebarRail(true)} style={{ cursor: "pointer" }} title="Свернуть в рельсу">Палитра устройств <span className="dim">◂</span></h3>
-        <div className="palette">
-          {PALETTE.map((p) => (
-            <button key={p.type} className="palette-item" onClick={() => addNode(p.type)} title={p.hint}>
-              <span className="palette-icon">{deviceIcon(p.type, 34)}</span>
-              <span>
-                <b>{p.title}</b>
-                <small>{p.hint}</small>
-              </span>
-            </button>
-          ))}
+        <div className="pal-search">
+          <input
+            className="pal-search-input"
+            placeholder="Поиск: коммутатор, Proxmox, камера…"
+            value={palQ}
+            onChange={(e) => setPalQ(e.target.value)}
+            spellCheck={false}
+          />
+          {palQ && <button className="pal-search-clear" onClick={() => setPalQ("")}>×</button>}
+        </div>
+        <div className="palette-groups">
+          {PALETTE_GROUPS.map((g) => {
+            const q = palQ.trim().toLowerCase();
+            const items = q
+              ? g.items.filter((it) => `${it.title} ${it.hint} ${it.type}`.toLowerCase().includes(q))
+              : g.items;
+            if (!items.length) return null;
+            const open = !!palQ.trim() || openGroups[g.id] || false;
+            return (
+              <div key={g.id} className="pal-group">
+                {!q.trim() ? (
+                  <button className="pal-group-head" onClick={() => setOpenGroups((s) => ({ ...s, [g.id]: !s[g.id] }))}>
+                    <span>{g.title}</span>
+                    <span className="pal-group-count">{g.items.length}</span>
+                    <span className="pal-group-arrow">{open ? "▾" : "▸"}</span>
+                  </button>
+                ) : (
+                  <div className="pal-group-head static"><span>{g.title}</span></div>
+                )}
+                {open && (
+                  <div className="palette">
+                    {items.map((p, i) => (
+                      <button
+                        key={`${p.type}-${i}`}
+                        className="palette-item"
+                        onClick={() => { if ((p as any).special === "proxmox") addNode("server", "proxmox"); else addNode(p.type); }}
+                        title={p.hint}
+                      >
+                        <span className="palette-icon">
+                          {(p as any).special === "proxmox" ? <IconProxmox size={30} /> : deviceIcon(p.type, 34)}
+                        </span>
+                        <span>
+                          <b>{p.title}</b>
+                          <small>{p.hint}</small>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {palQ.trim() && !PALETTE_GROUPS.some((g) => g.items.some((it) => `${it.title} ${it.hint} ${it.type}`.toLowerCase().includes(palQ.trim().toLowerCase()))) && (
+            <div className="empty">Ничего не найдено по «{palQ}»</div>
+          )}
         </div>
         <div className="sb-row">
           <button className={`btn small ${linkMode ? "warning" : "ghost"}`} onClick={startLink}>
             <IconCable /> {linkMode ? "Отмена кабеля" : "Проложить кабель"}
-          </button>
-        </div>
-        <div className="sb-row" style={{ marginTop: 6 }}>
-          <button className="btn tiny ghost" style={{ width: "100%" }} onClick={() => addNode("server", "proxmox")} title="Сервер с готовым Proxmox VE 8.2: qm/pct, бридж vmbr0, ВМ и контейнеры">
-            <IconProxmox size={16} /> Сервер с Proxmox VE
           </button>
         </div>
       </div>
@@ -218,16 +314,41 @@ export default function Sidebar() {
         {showLabs && (
           <>
             <div className="lab-list">
-              {labsList.map((l) => (
-                <button
-                  key={l.id}
-                  className={`lab-item ${labSourceId === l.id ? "sel" : ""}`}
-                  onClick={() => loadLab(l.id)}
-                >
-                  {l.isDemo && <span className="lab-badge">демо</span>}
-                  {l.title}
-                </button>
-              ))}
+              {labsList.map((l) => {
+                const d = labDetails[l.id];
+                const exp = expandedLab === l.id;
+                return (
+                  <div key={l.id} className={`lab-card ${labSourceId === l.id ? "sel" : ""}`}>
+                    <div className="lab-card-head">
+                      <button className="lab-open" onClick={() => loadLab(l.id)} title="Открыть лабораторию">
+                        {l.isDemo && <span className="lab-badge">демо</span>}
+                        <span className="lab-name">{l.title}</span>
+                      </button>
+                      <button className="lab-json-btn" title="Конфигурация JSON" onClick={() => setExpandedLab(exp ? null : l.id)}>
+                        {exp ? "▾" : "{ }"}
+                      </button>
+                    </div>
+                    {exp && d && (
+                      <div className="lab-card-body">
+                        <div className="lab-meta-grid">
+                          <span>Версия</span><b>JSON v{d.version}</b>
+                          <span>Узлов</span><b>{d.nodes}</b>
+                          <span>Соединений</span><b>{d.links}</b>
+                          <span>Миссий</span><b>{d.missions}</b>
+                          <span>Seed</span><b className="mono">{d.seed}</b>
+                        </div>
+                        <pre className="lab-json">{d.json}</pre>
+                        <div className="sb-row wrap">
+                          <button className="btn tiny primary" onClick={() => loadLab(l.id)}>Открыть</button>
+                          <button className="btn tiny ghost" onClick={() => { useSim.getState().loadLab(l.id); setTimeout(() => useSim.getState().openLabJson(), 350); }}>JSON в окне</button>
+                          <button className="btn tiny ghost" onClick={() => exportFile()}>Экспорт текущей</button>
+                        </div>
+                      </div>
+                    )}
+                    {exp && !d && <div className="empty">Загрузка метаданных…</div>}
+                  </div>
+                );
+              })}
             </div>
             <div className="sb-row wrap">
               <button className="btn tiny ghost" onClick={newBlankLab}>+ Новая</button>

@@ -71,6 +71,8 @@ export const OS_CATALOG: Record<string, { distro: string; kind: OsKind }[]> = {
     { distro: "Debian 12", kind: "linux" },
     { distro: "Ubuntu 24.04", kind: "linux" },
     { distro: "Proxmox VE 8.2", kind: "proxmox" },
+    { distro: "Windows Server 2019", kind: "windows" },
+    { distro: "Windows Server 2022", kind: "windows" },
   ],
   nas: [
     { distro: "Synology DSM 7.2", kind: "linux" },
@@ -181,6 +183,31 @@ export interface OspfCfg {
   passive?: string[];
 }
 
+/* ---------- Состояние Windows/Windows Server (роли, домен, настройки) ---------- */
+
+export interface WinAdUser { name: string; ou?: string; enabled: boolean; desc?: string; password?: string }
+export interface WinAdGroup { name: string; scope: "DomainLocal" | "Global" | "Universal"; members: string[]; desc?: string }
+export interface WinAdOu { name: string; path: string }
+export interface WinDhcpScope { name: string; start: string; end: string; prefix: number; gateway?: string; dns?: string[]; state: "Active" | "Inactive" }
+export interface WinSite { name: string; port: number; state: "Started" | "Stopped"; path: string; index: string }
+export interface WinFirewallRule { name: string; enabled: boolean; action: "Allow" | "Block"; direction: "Inbound" | "Outbound"; port?: number; profile: string }
+
+export interface WinState {
+  features: string[];                    // установленные роли (AD-Domain-Services, DNS, DHCP, Web-Server…)
+  featureState: Record<string, "Installed" | "Available">;
+  domain?: { name: string; netbios: string; forest: string };   // контроллер домена (Install-ADDSForest)
+  computerName?: string;                 // имя компьютера (Rename-Computer)
+  workgroup?: string;                    // рабочая группа
+  ous?: WinAdOu[];
+  users?: WinAdUser[];
+  groups?: WinAdGroup[];
+  dhcpScopes?: WinDhcpScope[];
+  sites?: WinSite[];
+  firewall?: { profile: "Domain" | "Private" | "Public"; enabled: boolean; rules: WinFirewallRule[] };
+  rdpEnabled?: boolean;
+  installedAt?: number;
+}
+
 export interface NodeCfg {
   hostname: string;
   interfaces: IfaceCfg[];
@@ -202,6 +229,7 @@ export interface NodeCfg {
   wlan?: WlanCfg;                           // точка доступа Wi-Fi
   isp?: { records?: Record<string, string> };  // облако провайдера: DNS-записи
   site?: string;                            // площадка размещения (geo-карта сети)
+  win?: WinState;                           // Windows/Windows Server: роли, домен, AD, DHCP, IIS
 }
 
 /* точка доступа Wi-Fi: SSID, WPA2, ассоциированные клиенты */

@@ -1,8 +1,9 @@
 /* SA Labs — правая панель v2: инспектор пакетов (Wireshark-стиль), таблицы
    устройств (интерфейсы/ARP/MAC/маршруты/службы/DHCP/NAT/ACL), лог, миссии+экзамен */
 "use client";
+import MiniTerm from "./MiniTerm";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useSim, requestTables, sendRaw } from "@/lib/store";
+import { useSim, requestTables, sendRaw, sendCli } from "@/lib/store";
 import { CaptureRecord, fmtClock, fmtCapTime } from "@/lib/sim/core";
 import type { NodeTables } from "@/lib/protocol";
 
@@ -736,6 +737,113 @@ function JournalTab() {
 
 /* ---------- Корневая панель ---------- */
 
+/* ================= Диагностика: быстрые инструменты + консоль узла ================= */
+
+const DIAG_TOOLS: { cmd: (ip?: string) => string; label: string; hint: string }[] = [
+  { cmd: (ip) => `ping ${ip || "192.168.1.1"} -c 4`, label: "Ping", hint: "ICMP-проверка доступности" },
+  { cmd: (ip) => `traceroute ${ip || "192.168.1.1"}`, label: "Traceroute", hint: "путь до узла по TTL" },
+  { cmd: (ip) => `nslookup example.net`, label: "nslookup", hint: "проверка DNS" },
+  { cmd: () => `curl http://192.168.1.1`, label: "curl", hint: "HTTP GET до веб-интерфейса" },
+  { cmd: () => `ip neigh`, label: "ARP", hint: "таблица соседей" },
+  { cmd: () => `ip -br addr`, label: "ip -br a", hint: "адреса интерфейсов" },
+  { cmd: () => `ip route`, label: "Маршруты", hint: "таблица маршрутизации" },
+  { cmd: () => `ss -tuln`, label: "Порты", hint: "слушающие порты" },
+  { cmd: () => `tcpdump -i any -c 12`, label: "tcpdump", hint: "перехват 12 кадров (Ctrl+C — стоп)" },
+];
+
+function DiagTab() {
+  const nodes = useSim((s) => s.nodes);
+  const selectedNodeId = useSim((s) => s.selectedNodeId);
+  const openTerminal = useSim((s) => s.openTerminal);
+  const [nodeId, setNodeId] = useState<string>(selectedNodeId || "");
+  const [dst, setDst] = useState("");
+  const [, tick] = useState(0);
+
+  useEffect(() => {
+    if (!nodeId && selectedNodeId) setNodeId(selectedNodeId);
+  }, [selectedNodeId, nodeId]);
+
+  const node = nodes.find((n) => n.id === (nodeId || selectedNodeId));
+  const ip = node?.ports.find((p) => p.ip)?.ip;
+  useEffect(() => {
+    const t = setInterval(() => tick((x) => x + 1), 2000);
+    return () => clearInterval(t);
+  }, []);
+
+  const run = (cmd: string) => {
+    if (!node) return;
+    openTerminal(node.id);
+    sendCli(node.id, cmd);
+  };
+
+  const powered = node?.powered;
+  const osState = node?.osState;
+
+  return (
+    <div className="panel-body diag-tab">
+      <div className="diag-source">
+        <label>Источник:</label>
+        <select className="diag-select" value={nodeId || selectedNodeId || ""} onChange={(e) => setNodeId(e.target.value)}>
+          {nodes.map((n) => (
+            <option key={n.id} value={n.id}>{n.hostname}{n.ports.some((p) => p.ip) ? ` · ${n.ports.find((p) => p.ip)!.ip}` : ""}{!n.powered ? " · выкл" : ""}</option>
+          ))}
+        </select>
+        <span className={`diag-status ${powered && osState === "ready" ? "ok" : "err"}`}>
+          {powered ? (osState === "ready" ? "готов" : osState === "installing" ? "установка ОС" : "нет ОС") : "нет питания"}
+        </span>
+      </div>
+
+      <div className="diag-target">
+        <input
+          className="diag-addr"
+          placeholder="адрес назначения (IP или имя)"
+          value={dst}
+          onChange={(e) => setDst(e.target.value)}
+          spellCheck={false}
+        />
+      </div>
+
+      <div className="diag-tools">
+        {DIAG_TOOLS.map((t) => (
+          <button
+            key={t.label}
+            className="diag-tool"
+            title={t.hint}
+            disabled={!node || !powered || osState !== "ready"}
+            onClick={() => {
+              if (!node) return;
+              const cmd = t.cmd(dst.trim() || ip);
+              openTerminal(node.id);
+              sendCli(node.id, cmd);
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {!node && <div className="empty">Выберите узел в сети — инструменты выполнят реальные команды CLI.</div>}
+      {node && !powered && <div className="empty">Узел выключен — включите питание.</div>}
+
+      <div className="diag-term">
+        {node && powered ? (
+          <MiniTerm nodeId={node.id} fontSize={11.5} title={`консоль: ${node.hostname}`} />
+        ) : (
+          <div className="empty">Консоль появится, когда узел получит питание.</div>
+        )}
+      </div>
+
+      {node && (
+        <div className="diag-info">
+          <span>IP: <b>{ip || "—"}</b></span>
+          <span>Порты: <b>{node.ports.length}</b></span>
+          <span>ОС: <b>{node.os || "—"}</b></span>
+          <span>Службы: <b>{node.services?.length ? node.services.join(", ") : "—"}</b></span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function RightPanel() {
   const rightTab = useSim((s) => s.rightTab);
   const setRightTab = useSim((s) => s.setRightTab);
@@ -745,6 +853,7 @@ export default function RightPanel() {
     <div className="right-panel">
       <div className="panel-tabs">
         <button className={`ptab ${rightTab === "inspector" ? "active" : ""}`} onClick={() => setRightTab("inspector")}>Инспектор</button>
+        <button className={`ptab ${rightTab === "diag" ? "active" : ""}`} onClick={() => setRightTab("diag")}>Диагностика</button>
         <button className={`ptab ${rightTab === "missions" ? "active" : ""}`} onClick={() => setRightTab("missions")}>Миссии</button>
         <button className={`ptab ${rightTab === "journal" ? "active" : ""}`} onClick={() => setRightTab("journal")}>Журнал</button>
       </div>
@@ -761,6 +870,8 @@ export default function RightPanel() {
             {subTab === "log" && <LogTab />}
           </div>
         </>
+      ) : rightTab === "diag" ? (
+        <DiagTab />
       ) : rightTab === "missions" ? (
         <div className="panel-body"><MissionsTab /></div>
       ) : (

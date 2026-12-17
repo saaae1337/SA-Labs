@@ -132,6 +132,55 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       }
     }
 
+    // Windows / Windows Server: роли, домен, AD, DHCP, IIS, файрвол
+    {
+      const w = (dev.cfg as any).win as import("./core").WinState | undefined;
+      const osK = osCfg?.kind;
+      if (osK === "windows" && w) {
+        const WIN_FEATURE_DISPLAY: Record<string, string> = {
+          "AD-Domain-Services": "Active Directory Domain Services",
+          "DNS": "DNS Server", "DHCP": "DHCP Server", "Web-Server": "Web Server (IIS)",
+          "Web-Mgmt-Console": "IIS Management Console", "File-Services": "File and Storage Services",
+          "Print-Server": "Print and Document Services", "Telnet-Client": "Telnet Client",
+          "OpenSSH-Server": "OpenSSH Server", "NET-Framework-45-Core": ".NET Framework 4.5",
+          "RSAT-AD-Tools": "Remote Server Administration Tools (AD)", "Windows-Defender": "Windows Defender",
+        };
+        const svc = (dev as any).svcRunning as Set<string>;
+        const svcRow = (name: string, display: string, running: boolean): { name: string; displayName: string; status: string; startup: string } => ({
+          name, displayName: display, status: running ? "Running" : "Stopped", startup: "Automatic",
+        });
+        tables.windows = {
+          distro: osCfg.distro,
+          computerName: w.computerName || dev.cfg.hostname.toUpperCase(),
+          workgroup: w.workgroup,
+          domain: w.domain,
+          features: Object.keys(WIN_FEATURE_DISPLAY).map((k) => ({
+            name: k, displayName: WIN_FEATURE_DISPLAY[k], state: w.featureState[k] === "Installed" ? "Installed" : "Available" as "Installed" | "Available",
+          })),
+          ous: w.ous,
+          users: w.users,
+          groups: w.groups,
+          dhcpScopes: (w.dhcpScopes || []).map((s) => ({
+            ...s,
+            leases: (dev as any).dhcpLeases ? [...((dev as any).dhcpLeases as Map<string, any>).values()].length : 0,
+          })),
+          sites: w.sites,
+          firewall: w.firewall,
+          rdpEnabled: w.rdpEnabled,
+          pwshMode: !!(dev as any).pwsh,
+          services: [
+            svcRow("EventLog", "Windows Event Log", true),
+            svcRow("LanmanServer", "Server", true),
+            svcRow("Dhcp", "DHCP Client", !!(dev as any).hasDhcpLease),
+            ...(w.featureState["DNS"] === "Installed" ? [svcRow("DNS", "DNS Server", svc.has("named"))] : []),
+            ...(w.featureState["DHCP"] === "Installed" ? [svcRow("DHCPServer", "DHCP Server", svc.has("dhcpd"))] : []),
+            ...(w.featureState["Web-Server"] === "Installed" ? [svcRow("W3SVC", "World Wide Web Publishing Service", svc.has("nginx"))] : []),
+            ...(w.featureState["AD-Domain-Services"] === "Installed" ? [svcRow("NTDS", "Active Directory Domain Services", !!w.domain), svcRow("kdc", "Kerberos Key Distribution Center", !!w.domain)] : []),
+          ],
+        };
+      }
+    }
+
     // DHCP-аренды роутера
     if (dev.type === "router") {
       const leases = (dev as any).dhcpLeases as Map<string, { ip: string; mac: string; hostname?: string; expires: number }>;

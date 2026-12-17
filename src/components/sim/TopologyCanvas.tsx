@@ -15,12 +15,14 @@ const PX_PER_M = 12;              // масштаб канваса: 12 px = 1 м
 
 interface View { x: number; y: number; k: number }
 
-function linkEndpoints(nodes: TopoNodeView[], link: TopoLinkView): { x1: number; y1: number; x2: number; y2: number } | null {
+function linkEndpoints(nodes: TopoNodeView[], link: TopoLinkView, posOf?: (n: TopoNodeView) => Pt): { x1: number; y1: number; x2: number; y2: number } | null {
   const a = nodes.find((n) => n.id === link.fromNode);
   const b = nodes.find((n) => n.id === link.toNode);
   if (!a || !b) return null;
   if (a.guestOf || b.guestOf) return null;
-  return { x1: a.position.x + NODE_W / 2, y1: a.position.y + NODE_H / 2 - 8, x2: b.position.x + NODE_W / 2, y2: b.position.y + NODE_H / 2 - 8 };
+  const pa = posOf ? posOf(a) : a.position;
+  const pb = posOf ? posOf(b) : b.position;
+  return { x1: pa.x + NODE_W / 2, y1: pa.y + NODE_H / 2 - 8, x2: pb.x + NODE_W / 2, y2: pb.y + NODE_H / 2 - 8 };
 }
 
 /* ---------- физическая геометрия кабелей ---------- */
@@ -299,7 +301,7 @@ export default function TopologyCanvas() {
 
   const onPointerDownDevice = (e: React.PointerEvent, n: TopoNodeView) => {
     e.stopPropagation();
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* указатель уже неактивен */ }
     const w = toWorld(e.clientX, e.clientY);
     const p = positions[n.id] || n.position;
     dragRef.current = { id: n.id, dx: w.x - p.x, dy: w.y - p.y };
@@ -307,7 +309,7 @@ export default function TopologyCanvas() {
 
   const onPointerDownSite = (e: React.PointerEvent, site: SiteCfg) => {
     e.stopPropagation();
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* указатель уже неактивен */ }
     const w = toWorld(e.clientX, e.clientY);
     const g = siteGeom(site);
     siteDragRef.current = { id: site.id, grabX: w.x - g.x, grabY: w.y - g.y, dx: 0, dy: 0 };
@@ -419,7 +421,7 @@ export default function TopologyCanvas() {
     a: Pt; b: Pt; c: Pt; taut: boolean; needM: number; overM: number | null;
   } | null => {
     const an = anchorMap.get(l.id);
-    const ep = linkEndpoints(visibleNodes, l);
+    const ep = linkEndpoints(visibleNodes, l, renderPos);
     let A: Pt, B: Pt;
     if (an && an.a && an.b) { A = an.a; B = an.b; }
     else if (ep) { A = { x: ep.x1, y: ep.y1 }; B = { x: ep.x2, y: ep.y2 }; }
@@ -661,7 +663,7 @@ export default function TopologyCanvas() {
 
           {/* связи */}
           {links.map((l) => {
-            const ep = linkEndpoints(visibleNodes, l);
+            const ep = linkEndpoints(visibleNodes, l, renderPos);
             if (!ep) return null;
             const sel = selectedLinkId === l.id;
             const onPath = pathLinkIds.has(l.id);
@@ -786,7 +788,7 @@ export default function TopologyCanvas() {
               // по кривой кабеля (в физическом режиме пакет идёт по проводу)
               p = bezierAt(g.a, g.c, g.b, a.dir === 1 ? t : 1 - t);
             } else {
-              const ep = linkEndpoints(visibleNodes, l);
+              const ep = linkEndpoints(visibleNodes, l, renderPos);
               if (!ep) return null;
               p = a.dir === 1
                 ? { x: ep.x1 + (ep.x2 - ep.x1) * t, y: ep.y1 + (ep.y2 - ep.y1) * t }

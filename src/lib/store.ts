@@ -99,7 +99,7 @@ interface SimState {
   logs: LogRecord[];
   anims: AnimPkt[];
 
-  rightTab: "inspector" | "missions" | "journal";
+  rightTab: "inspector" | "missions" | "journal" | "diag";
   tablesTab: number; // какой под-раздел таблиц
   tables: NodeTables | null;
   missionResults: MissionResult[] | null;
@@ -142,6 +142,8 @@ interface SimState {
 
   /* окно веб-интерфейса (браузер оператора) */
   webWin: { targetId: string; url: string; x: number; y: number; w: number; h: number } | null;
+  rdpWin: { open: boolean; addr: string; connectedTo?: string } | null;
+  labJsonWin: { open: boolean; labId?: string } | null;
 
   paletteOpen: boolean;
   exam: ExamState | null;
@@ -225,10 +227,16 @@ interface SimState {
   /* веб-интерфейсы */
   openWebUi(nodeId: string, url?: string): void;
   closeWebUi(): void;
+  openRdp(addr?: string): void;
+  closeRdp(): void;
+  openLabJson(labId?: string): void;
+  closeLabJson(): void;
+  setRdpAddr(addr: string): void;
+  connectRdp(addr: string): void;
   setWebWinRect(rect: Partial<Pick<NonNullable<SimState["webWin"]>, "x" | "y" | "w" | "h">>): void;
   setWebWinUrl(url: string): void;
 
-  setRightTab(tab: "inspector" | "missions" | "journal"): void;
+  setRightTab(tab: "inspector" | "missions" | "journal" | "diag"): void;
   runMissions(): void;
   showHint(missionId: string): void;
 
@@ -512,6 +520,8 @@ export const useSim = create<SimState>((set, get) => {
     rightCollapsed: false,
     termGeom: {},
     webWin: null,
+    rdpWin: null,
+    labJsonWin: null,
 
     paletteOpen: false,
     exam: null,
@@ -670,6 +680,54 @@ export const useSim = create<SimState>((set, get) => {
 
     closeWebUi() {
       set({ webWin: null });
+    },
+
+    openLabJson(labId) {
+      set({ labJsonWin: { open: true, labId } });
+      get().focusWin("labjson");
+    },
+
+    closeLabJson() {
+      set({ labJsonWin: null });
+    },
+
+    openRdp(addr) {
+      set({ rdpWin: { open: true, addr: addr || "" } });
+      get().focusWin("rdp");
+    },
+
+    closeRdp() {
+      set({ rdpWin: null });
+    },
+
+    setRdpAddr(addr) {
+      set((s) => ({ rdpWin: s.rdpWin ? { ...s.rdpWin, addr } : { open: true, addr } }));
+    },
+
+    connectRdp(addr) {
+      const st = get();
+      const ip = addr.trim();
+      const node = st.nodes.find((n) => n.ports.some((p) => p.ip === ip));
+      if (!node) { get().toast(`mstsc: адрес «${ip}» не найден в сети (DNS_PROBE_FINISHED_NXDOMAIN)`, "error"); return; }
+      if (!node.powered) { get().toast(`mstsc: ${node.hostname} не отвечает (нет питания)`, "error"); return; }
+      if (!node.os?.includes("Windows")) { get().toast(`mstsc: ${node.hostname} (${node.os || "ОС не установлена"}) — RDP доступен только на Windows`, "error"); return; }
+      set({ rdpWin: { open: true, addr: ip, connectedTo: node.id } });
+      get().focusWin("rdp");
+      requestTables(node.id, (t) => {
+        const w = t?.windows;
+        if (w && !w.rdpEnabled) {
+          get().toast(`mstsc: подключение отклонено — RDP отключён на ${node.hostname} (Параметры → Удалённый рабочий стол)`, "error");
+          set({ rdpWin: { open: true, addr: ip } });
+          return;
+        }
+        const rule = w?.firewall?.rules?.find((r) => r.name.includes("Remote Desktop"));
+        if (w?.firewall?.enabled && rule && !rule.enabled) {
+          get().toast(`mstsc: подключение отклонено — брандмауэр Windows блокирует TCP 3389`, "error");
+          set({ rdpWin: { open: true, addr: ip } });
+        } else {
+          get().toast(`RDP-сессия установлена: ${node.hostname} (${ip})`, "success");
+        }
+      });
     },
 
     setWebWinRect(rect) {
@@ -1282,4 +1340,13 @@ export function dispatchTables(reqId: number, tables: NodeTables | null): void {
 
 export function sendRaw(msg: UiToWorker): void {
   sim?.post(msg);
+}
+/* Отладочный мост (для консоли браузера): window.saLabs.sendCli("pc-vasya", "ping 8.8.8.8") */
+if (typeof window !== "undefined") {
+  (window as any).saLabs = {
+    sendCli,
+    state: () => useSim.getState(),
+    nodes: () => useSim.getState().nodes.map((n) => ({ id: n.id, name: n.hostname, type: n.type })),
+    tables: (nodeId: string) => new Promise((res) => requestTables(nodeId, (t) => res(t))),
+  };
 }

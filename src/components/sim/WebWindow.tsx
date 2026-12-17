@@ -188,7 +188,7 @@ export default function WebWindow() {
 
   const onPointerDown = (mode: "move" | "resize") => (e: React.PointerEvent) => {
     e.stopPropagation();
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* указатель уже неактивен */ }
     const rect = boxRef.current?.getBoundingClientRect();
     if (!rect) return;
     dragRef.current = mode === "move"

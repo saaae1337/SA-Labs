@@ -97,6 +97,9 @@ export default function Toolbar() {
       </div>
       <div className="tb-spacer" />
       <div className="tb-group layout-toggles">
+        <button className="btn small ghost" onClick={() => useSim.getState().openRdp("")} title="RDP-подключение к Windows-узлам (mstsc)">
+          RDP
+        </button>
         <button className={`btn small ${sidebarRail ? "" : "ghost"} ${sidebarRail ? "primary" : ""}`} onClick={() => setSidebarRail(!sidebarRail)} title="Панель устройств: рельса / полная">
           {sidebarRail ? "▸" : "◂"} Устройства
         </button>

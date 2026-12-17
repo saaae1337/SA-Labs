@@ -6,9 +6,10 @@
    Syslog/Updates/Disks/Subscription/Permissions/Notes, noVNC-консоль. */
 "use client";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useSim } from "@/lib/store";
+import { useSim, sendCli } from "@/lib/store";
 import type { NodeTables } from "@/lib/protocol";
 import type { TopoNodeView } from "@/lib/sim/core";
+import MiniTerm from "./MiniTerm";
 
 /* ---------- типы ---------- */
 
@@ -46,6 +47,15 @@ function useLocal<T>(key: string, initial: T): [T, (v: T) => void] {
   }, [key]);
   const set = (nv: T) => { setV(nv); try { localStorage.setItem(key, JSON.stringify(nv)); } catch { /* ignore */ } };
   return [v, set];
+}
+
+/* очистка встроенной консоли (шину терминалов экспортирует store) */
+function sendCli2(nodeId: string, cmd: string): void {
+  if (cmd === "%%CLEAR%%") {
+    import("@/lib/terminal-bus").then(({ terminalBus }) => terminalBus.emitClear(nodeId));
+    return;
+  }
+  sendCli(nodeId, cmd);
 }
 
 /* ---------- RRD-график ---------- */
@@ -897,22 +907,47 @@ export default function PveApp({ node, tables, simClock }: { node: TopoNodeView;
 
   const consolePane = (targetId: string, label: string) => {
     const conn = !!consoleConn[targetId];
+    // гостевая ВМ/CT:targetId = «<nodeId>-v<vmid>»; shell узла: targetId = node.id
+    const vmid = targetId.startsWith(`${node.id}-v`) ? parseInt(targetId.slice(node.id.length + 2), 10) : undefined;
+    const g = vmid != null ? guests.find((x) => x.vmid === vmid) : undefined;
+    const stopped = g ? g.state !== "running" : false;
+    const pwshPrefix = g && g.distro.includes("Windows")
+      ? () => `C:\\Users\\${g.distro.includes("Server") ? "Administrator" : "Admin"}> `
+      : undefined;
     return (
       <div style={{ position: "relative", minHeight: 380, height: "100%" }}>
-        <div className="pvex-novnc">
-          <div className="pvex-novnc-brand">noVNC</div>
+        <div className="pvex-novnc" style={{ padding: 0, background: "transparent", display: conn ? "block" : undefined }}>
           {conn ? (
             <>
-              <div className="pvex-novnc-conn">Connected (encrypted) · xterm.js console · {label}</div>
-              <button className="pvex-btn" onClick={() => { openTerminal(targetId); }}>Открыть консоль ▸</button>
-              <div className="dim" style={{ fontSize: 11 }}>консоль живёт в панели терминалов песочницы — там есть буфер, история и Tab-дополнение</div>
+              <div className="pvex-novnc-bar">
+                <span className="pvex-novnc-brand">noVNC</span>
+                <span className="pvex-novnc-conn">Connected (encrypted) · {g && g.distro.includes("Windows") ? "VGA console" : "xterm.js console"} · {label}</span>
+                <span className="tb-spacer" />
+                <button className="pvex-btn" onClick={() => setConsoleConn((c) => ({ ...c, [targetId]: false }))} title="Отключить консоль">Disconnect</button>
+                <button className="pvex-btn" onClick={() => sendCli2(targetId, "%%CLEAR%%")} title="Очистить">Clear</button>
+              </div>
+              {stopped ? (
+                <div className="pvex-novnc-stopped">
+                  <div className="pvex-novnc-brand">noVNC</div>
+                  <div style={{ fontSize: 13, color: "#555", marginTop: 8 }}>Консоль недоступна: {g?.kind === "vm" ? "ВМ" : "CT"} {g?.vmid} ({g?.name}) остановлена</div>
+                  <button className="pvex-btn" onClick={() => { guestState(node.id, g!.vmid, "running"); runTask(`vzstart ${g!.vmid}`, 1200); }}>Start</button>
+                </div>
+              ) : (
+                <MiniTerm
+                  nodeId={targetId}
+                  extraListen={guests.map((x) => `${node.id}-v${x.vmid}`)}
+                  fontSize={12.5}
+                  onInputPrefix={pwshPrefix || (() => vmid != null ? `${g?.name}:~# ` : `root@${node.hostname}:~# `)}
+                />
+              )}
             </>
           ) : (
-            <>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: 340, gap: 10 }}>
+              <div className="pvex-novnc-brand">noVNC</div>
               <div style={{ fontSize: 12.5, color: "#777" }}>{label} — консоль отключена</div>
               <button className="pvex-btn" onClick={() => setConsoleConn((c) => ({ ...c, [targetId]: true }))}>Start Console</button>
               <div className="dim" style={{ fontSize: 11 }}>noVNC подключится к {label} через websocket /api2/json/ws</div>
-            </>
+            </div>
           )}
         </div>
       </div>

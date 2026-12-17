@@ -223,7 +223,7 @@ function TerminalWindow({ nodeId }: { nodeId: string }) {
   const onPointerDown = (mode: "move" | "resize") => (e: React.PointerEvent) => {
     if (geom.min) return;
     e.stopPropagation();
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* указатель уже неактивен */ }
     const rect = boxRef.current?.getBoundingClientRect();
     if (!rect) return;
     dragRef.current = mode === "move"
