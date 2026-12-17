@@ -1,6 +1,6 @@
 /* SA Labs — service worker: офлайн-режим (network-first с кеш-фолбэком) */
-const CACHE = "sa-labs-v6";
-const CORE = ["/", "/app", "/docs", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE = "sa-labs-v7";
+const CORE = ["/", "/app", "/documentation", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon-512-maskable.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

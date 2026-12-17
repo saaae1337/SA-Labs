@@ -1,16 +1,16 @@
 /* SA Labs — SVG-иконки устройств v2: чертёжный стиль, жёсткие линии,
    без градиентов и свечения. Палитра консоли: графит + янтарь. */
 
-const STROKE = "#C7BCA4";
+const STROKE = "#C5CCD8";
 
 export function IconPC({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="7" y="9" width="34" height="22" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
-      <rect x="10.5" y="12.5" width="27" height="15" fill="none" stroke="#B06A28" strokeWidth="1" opacity="0.85" />
-      <path d="M10.5 21.5h27M14 12.5v9M20 12.5v9" stroke="#B06A28" strokeWidth="0.9" opacity="0.4" />
+      <rect x="7" y="9" width="34" height="22" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="10.5" y="12.5" width="27" height="15" fill="none" stroke="#2C64ED" strokeWidth="1" opacity="0.85" />
+      <path d="M10.5 21.5h27M14 12.5v9M20 12.5v9" stroke="#2C64ED" strokeWidth="0.9" opacity="0.4" />
       <path d="M22 31v4M26 31v4" stroke={STROKE} strokeWidth="1.6" />
-      <rect x="16" y="35" width="16" height="4" fill="#1B150C" stroke={STROKE} strokeWidth="1.4" />
+      <rect x="16" y="35" width="16" height="4" fill="#14161C" stroke={STROKE} strokeWidth="1.4" />
     </svg>
   );
 }
@@ -18,11 +18,11 @@ export function IconPC({ size = 44 }: { size?: number }) {
 export function IconServer({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="9" y="7" width="30" height="34" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="9" y="7" width="30" height="34" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
       {[11.5, 19.5, 27.5].map((y, i) => (
         <g key={i}>
           <rect x="12.5" y={y} width="23" height="5.4" fill="none" stroke={STROKE} strokeWidth="1.1" opacity={0.9 - i * 0.18} />
-          <circle cx="15.6" cy={y + 2.7} r="1.1" fill={i === 2 ? "#B06A28" : "#57855B"} />
+          <circle cx="15.6" cy={y + 2.7} r="1.1" fill={i === 2 ? "#2C64ED" : "#188038"} />
         </g>
       ))}
       <path d="M18 38h12M18 40.5h7" stroke={STROKE} strokeWidth="1.2" opacity="0.6" />
@@ -33,12 +33,12 @@ export function IconServer({ size = 44 }: { size?: number }) {
 export function IconSwitch({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="5" y="15" width="38" height="18" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="5" y="15" width="38" height="18" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
       {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-        <rect key={i} x={8.6 + i * 4.1} y={i % 2 ? 25 : 18} width="2.6" height="5" fill={i % 3 === 0 ? "#B06A28" : STROKE} opacity={i % 3 === 0 ? 0.95 : 0.55} />
+        <rect key={i} x={8.6 + i * 4.1} y={i % 2 ? 25 : 18} width="2.6" height="5" fill={i % 3 === 0 ? "#2C64ED" : STROKE} opacity={i % 3 === 0 ? 0.95 : 0.55} />
       ))}
       <path d="M5 38h38M38 15v-5M10 15v-5" stroke={STROKE} strokeWidth="1.2" opacity="0.5" />
-      <circle cx="10" cy="8" r="1.6" fill="#B06A28" />
+      <circle cx="10" cy="8" r="1.6" fill="#2C64ED" />
       <circle cx="38" cy="8" r="1.6" fill="none" stroke={STROKE} strokeWidth="1.1" />
     </svg>
   );
@@ -47,12 +47,12 @@ export function IconSwitch({ size = 44 }: { size?: number }) {
 export function IconRouter({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="8" y="14" width="32" height="20" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
-      <circle cx="24" cy="24" r="6.5" fill="none" stroke="#B06A28" strokeWidth="1.3" />
-      <path d="M24 20.5v7M20.5 24h7" stroke="#B06A28" strokeWidth="1.3" />
+      <rect x="8" y="14" width="32" height="20" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
+      <circle cx="24" cy="24" r="6.5" fill="none" stroke="#2C64ED" strokeWidth="1.3" />
+      <path d="M24 20.5v7M20.5 24h7" stroke="#2C64ED" strokeWidth="1.3" />
       <path d="M11 18.5h5M11 29.5h5M32 18.5h5M32 29.5h5" stroke={STROKE} strokeWidth="1.3" opacity="0.6" />
       <path d="M16 41c2.6 0 2.6-2 5.3-2s2.7 2 5.4 2 2.6-2 5.3-2" stroke={STROKE} strokeWidth="1.3" opacity="0.7" />
-      <path d="M8 8.5h6M8 11.5h4" stroke="#B06A28" strokeWidth="1.1" opacity="0.75" />
+      <path d="M8 8.5h6M8 11.5h4" stroke="#2C64ED" strokeWidth="1.1" opacity="0.75" />
     </svg>
   );
 }
@@ -61,15 +61,15 @@ export function IconRouter({ size = 44 }: { size?: number }) {
 export function IconMikrotik({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="7" y="15" width="34" height="18" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="7" y="15" width="34" height="18" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
       <path d="M7 20.5h34" stroke={STROKE} strokeWidth="1" opacity="0.55" />
       {[11, 16, 21, 26, 31].map((x, i) => (
         <g key={i}>
-          <rect x={x} y={23.5} width="3" height="6" fill="#1B150C" stroke={STROKE} strokeWidth="1" />
-          <circle cx={x + 1.5} cy={22.4} r="1" fill={i === 0 ? "#57855B" : "#B06A28"} />
+          <rect x={x} y={23.5} width="3" height="6" fill="#14161C" stroke={STROKE} strokeWidth="1" />
+          <circle cx={x + 1.5} cy={22.4} r="1" fill={i === 0 ? "#188038" : "#2C64ED"} />
         </g>
       ))}
-      <text x="24" y="40" textAnchor="middle" style={{ font: "700 7px 'IBM Plex Mono', monospace", fill: "#B06A28", letterSpacing: "0.1em" }}>MT</text>
+      <text x="24" y="40" textAnchor="middle" style={{ font: "700 7px 'IBM Plex Mono', monospace", fill: "#2C64ED", letterSpacing: "0.1em" }}>MT</text>
     </svg>
   );
 }
@@ -77,11 +77,11 @@ export function IconMikrotik({ size = 44 }: { size?: number }) {
 export function IconLaptop({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="11" y="10" width="26" height="18" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
-      <rect x="14" y="13" width="20" height="12" fill="none" stroke="#B06A28" strokeWidth="0.9" opacity="0.75" />
-      <path d="M6 33h36l-3 4H9l-3-4z" fill="#1B150C" stroke={STROKE} strokeWidth="1.5" />
+      <rect x="11" y="10" width="26" height="18" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="14" y="13" width="20" height="12" fill="none" stroke="#2C64ED" strokeWidth="0.9" opacity="0.75" />
+      <path d="M6 33h36l-3 4H9l-3-4z" fill="#14161C" stroke={STROKE} strokeWidth="1.5" />
       <path d="M21 35h6" stroke={STROKE} strokeWidth="1.2" />
-      <path d="M30 16h9M30 19h6" stroke="#B06A28" strokeWidth="1" opacity="0.6" />
+      <path d="M30 16h9M30 19h6" stroke="#2C64ED" strokeWidth="1" opacity="0.6" />
     </svg>
   );
 }
@@ -89,9 +89,9 @@ export function IconLaptop({ size = 44 }: { size?: number }) {
 export function IconPhone({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="15" y="6" width="18" height="36" rx="1" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
-      <rect x="18" y="11" width="12" height="24" fill="none" stroke="#B06A28" strokeWidth="0.9" opacity="0.8" />
-      <path d="M18 15h12M18 20h12" stroke="#B06A28" strokeWidth="0.8" opacity="0.35" />
+      <rect x="15" y="6" width="18" height="36" rx="1" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="18" y="11" width="12" height="24" fill="none" stroke="#2C64ED" strokeWidth="0.9" opacity="0.8" />
+      <path d="M18 15h12M18 20h12" stroke="#2C64ED" strokeWidth="0.8" opacity="0.35" />
       <circle cx="24" cy="38.6" r="1.6" stroke={STROKE} strokeWidth="1.1" />
       <path d="M36 14v8M36 26v2" stroke={STROKE} strokeWidth="1.3" opacity="0.6" />
     </svg>
@@ -101,14 +101,14 @@ export function IconPhone({ size = 44 }: { size?: number }) {
 export function IconFirewall({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="6" y="13" width="36" height="22" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="6" y="13" width="36" height="22" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
       {[0, 1, 2].map((r) =>
         [0, 1, 2, 3, 4].map((c) => (
-          <rect key={`${r}-${c}`} x={9 + c * 6.8} y={16 + r * 6} width="5.6" height="4.6" fill={(r + c) % 2 ? "#B5533F" : "#1B150C"} stroke={(r + c) % 2 ? "#B5533F" : STROKE} strokeWidth={0.8} opacity={(r + c) % 2 ? 0.85 : 0.6} />
+          <rect key={`${r}-${c}`} x={9 + c * 6.8} y={16 + r * 6} width="5.6" height="4.6" fill={(r + c) % 2 ? "#E03E3E" : "#14161C"} stroke={(r + c) % 2 ? "#E03E3E" : STROKE} strokeWidth={0.8} opacity={(r + c) % 2 ? 0.85 : 0.6} />
         )),
       )}
       <path d="M6 40h36" stroke={STROKE} strokeWidth="1.3" opacity="0.55" />
-      <path d="M40 7v5M33 7v3" stroke="#B06A28" strokeWidth="1.1" opacity="0.7" />
+      <path d="M40 7v5M33 7v3" stroke="#2C64ED" strokeWidth="1.1" opacity="0.7" />
     </svg>
   );
 }
@@ -116,13 +116,13 @@ export function IconFirewall({ size = 44 }: { size?: number }) {
 export function IconProxmox({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="7" y="8" width="34" height="32" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
-      <rect x="11" y="12" width="26" height="7" fill="none" stroke="#B5533F" strokeWidth="1.1" />
-      <rect x="11" y="22" width="12" height="7" fill="none" stroke="#B06A28" strokeWidth="1.1" />
-      <rect x="25" y="22" width="12" height="7" fill="none" stroke="#5F7E96" strokeWidth="1.1" />
+      <rect x="7" y="8" width="34" height="32" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="11" y="12" width="26" height="7" fill="none" stroke="#E03E3E" strokeWidth="1.1" />
+      <rect x="11" y="22" width="12" height="7" fill="none" stroke="#2C64ED" strokeWidth="1.1" />
+      <rect x="25" y="22" width="12" height="7" fill="none" stroke="#1A73E8" strokeWidth="1.1" />
       <rect x="11" y="32" width="26" height="4" fill="none" stroke={STROKE} strokeWidth="1" opacity="0.7" />
-      <path d="M31 25.5l3 0m0 0l-1.6-1.6M34 25.5l-1.6 1.6" stroke="#5F7E96" strokeWidth="0.9" />
-      <path d="M17 25.5h-3m0 0 1.6-1.6M14 25.5l1.6 1.6" stroke="#B06A28" strokeWidth="0.9" />
+      <path d="M31 25.5l3 0m0 0l-1.6-1.6M34 25.5l-1.6 1.6" stroke="#1A73E8" strokeWidth="0.9" />
+      <path d="M17 25.5h-3m0 0 1.6-1.6M14 25.5l1.6 1.6" stroke="#2C64ED" strokeWidth="0.9" />
     </svg>
   );
 }
@@ -131,15 +131,15 @@ export function IconPdu({ size = 44 }: { size?: number }) {
   // PDU стойки: вертикальный блок с розетками C13
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="14" y="5" width="20" height="38" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="14" y="5" width="20" height="38" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
       {[10, 17, 24, 31].map((y, i) => (
         <g key={i}>
-          <rect x="18" y={y} width="12" height="4.6" rx="0.6" fill="none" stroke={i === 0 ? "#B06A28" : STROKE} strokeWidth="1.1" />
-          <circle cx="21" cy={y + 2.3} r="0.8" fill={i === 0 ? "#B06A28" : STROKE} opacity={i === 0 ? 1 : 0.6} />
-          <circle cx="27" cy={y + 2.3} r="0.8" fill={i === 0 ? "#B06A28" : STROKE} opacity={i === 0 ? 1 : 0.6} />
+          <rect x="18" y={y} width="12" height="4.6" rx="0.6" fill="none" stroke={i === 0 ? "#2C64ED" : STROKE} strokeWidth="1.1" />
+          <circle cx="21" cy={y + 2.3} r="0.8" fill={i === 0 ? "#2C64ED" : STROKE} opacity={i === 0 ? 1 : 0.6} />
+          <circle cx="27" cy={y + 2.3} r="0.8" fill={i === 0 ? "#2C64ED" : STROKE} opacity={i === 0 ? 1 : 0.6} />
         </g>
       ))}
-      <path d="M24 1.5v3.5M17 1.5v2M31 1.5v2" stroke="#B06A28" strokeWidth="1.2" opacity="0.8" />
+      <path d="M24 1.5v3.5M17 1.5v2M31 1.5v2" stroke="#2C64ED" strokeWidth="1.2" opacity="0.8" />
       <path d="M14 43h20" stroke={STROKE} strokeWidth="1.4" opacity="0.6" />
     </svg>
   );
@@ -243,9 +243,9 @@ export function IconPrinter({ size = 44 }: { size?: number }) {
   // сетевой принтер: корпус + лоток бумаги + мигающий индикатор
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="14" y="6" width="20" height="10" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
-      <rect x="8" y="16" width="32" height="16" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
-      <circle cx="13.5" cy="20.5" r="1.5" fill="#B06A28" />
+      <rect x="14" y="6" width="20" height="10" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="8" y="16" width="32" height="16" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
+      <circle cx="13.5" cy="20.5" r="1.5" fill="#2C64ED" />
       <rect x="27" y="19" width="10" height="2.6" fill="none" stroke={STROKE} strokeWidth="1" opacity="0.7" />
       <rect x="27" y="23.5" width="10" height="2.6" fill="none" stroke={STROKE} strokeWidth="1" opacity="0.7" />
       <rect x="13" y="32" width="22" height="8" fill="none" stroke={STROKE} strokeWidth="1.3" />
@@ -258,11 +258,11 @@ export function IconAP({ size = 44 }: { size?: number }) {
   // точка доступа: коробка с двумя дугами радиосигнала
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="12" y="26" width="24" height="14" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
-      <rect x="16" y="30" width="16" height="6" fill="none" stroke="#B06A28" strokeWidth="1" opacity="0.8" />
-      <path d="M17 22a14 14 0 0 1 14 0" stroke="#B06A28" strokeWidth="1.6" strokeLinecap="square" />
-      <path d="M12 16a21 21 0 0 1 24 0" stroke="#B06A28" strokeWidth="1.3" opacity="0.55" strokeLinecap="square" />
-      <circle cx="24" cy="26" r="2.2" fill="#B06A28" />
+      <rect x="12" y="26" width="24" height="14" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="16" y="30" width="16" height="6" fill="none" stroke="#2C64ED" strokeWidth="1" opacity="0.8" />
+      <path d="M17 22a14 14 0 0 1 14 0" stroke="#2C64ED" strokeWidth="1.6" strokeLinecap="square" />
+      <path d="M12 16a21 21 0 0 1 24 0" stroke="#2C64ED" strokeWidth="1.3" opacity="0.55" strokeLinecap="square" />
+      <circle cx="24" cy="26" r="2.2" fill="#2C64ED" />
       <path d="M24 40v4" stroke={STROKE} strokeWidth="1.4" opacity="0.6" />
     </svg>
   );
@@ -272,8 +272,8 @@ export function IconCloud({ size = 44 }: { size?: number }) {
   // облако провайдера: жёсткий чертёжный контур + антенна
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <path d="M12 32h26a6 6 0 0 0 0-12 9 9 0 0 0-17-4 7 7 0 0 0-9 7 5 5 0 0 0 0 9z" fill="#1B150C" stroke="#B06A28" strokeWidth="1.6" strokeLinejoin="round" />
-      <path d="M18 22h12M18 26h12M18 30h8" stroke="#B06A28" strokeWidth="1.1" opacity="0.65" />
+      <path d="M12 32h26a6 6 0 0 0 0-12 9 9 0 0 0-17-4 7 7 0 0 0-9 7 5 5 0 0 0 0 9z" fill="#14161C" stroke="#2C64ED" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M18 22h12M18 26h12M18 30h8" stroke="#2C64ED" strokeWidth="1.1" opacity="0.65" />
       <path d="M24 32v6M24 38l-3 3M24 38l3 3" stroke={STROKE} strokeWidth="1.3" opacity="0.7" />
     </svg>
   );
@@ -301,15 +301,15 @@ export function IconGlobe({ size = 14 }: { size?: number }) {
 export function IconNas({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="7" y="9" width="34" height="30" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="7" y="9" width="34" height="30" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
       {[13, 20.5, 28].map((y, i) => (
         <g key={i}>
           <rect x="10.5" y={y} width="27" height="5" fill="none" stroke={STROKE} strokeWidth="1.1" opacity={0.85 - i * 0.1} />
-          <circle cx={13.6 + i * 0} cy={y + 2.5} r="1.05" fill="#57855B" />
+          <circle cx={13.6 + i * 0} cy={y + 2.5} r="1.05" fill="#188038" />
           <path d={`M${20 + i * 4} ${y + 2.5}h${11 - i * 2}`} stroke={STROKE} strokeWidth="1" opacity="0.5" />
         </g>
       ))}
-      <circle cx="35" cy="34.8" r="1.5" fill="#B06A28" />
+      <circle cx="35" cy="34.8" r="1.5" fill="#2C64ED" />
       <path d="M12 36.5h14" stroke={STROKE} strokeWidth="1.1" opacity="0.6" />
     </svg>
   );
@@ -318,13 +318,13 @@ export function IconNas({ size = 44 }: { size?: number }) {
 export function IconCamera({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <circle cx="24" cy="22" r="13" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
+      <circle cx="24" cy="22" r="13" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
       <circle cx="24" cy="22" r="8.5" fill="none" stroke={STROKE} strokeWidth="1.1" opacity="0.8" />
-      <circle cx="24" cy="22" r="4.5" fill="none" stroke="#B06A28" strokeWidth="1.2" />
-      <circle cx="24" cy="22" r="1.8" fill="#B06A28" />
+      <circle cx="24" cy="22" r="4.5" fill="none" stroke="#2C64ED" strokeWidth="1.2" />
+      <circle cx="24" cy="22" r="1.8" fill="#2C64ED" />
       <path d="M37 13l6-4v22l-6-4" fill="none" stroke={STROKE} strokeWidth="1.4" />
       <path d="M18 41h12M24 35v6" stroke={STROKE} strokeWidth="1.6" />
-      <path d="M20 9.5c1.5-1.8 6.5-1.8 8 0" stroke="#57855B" strokeWidth="1.1" opacity="0.85" />
+      <path d="M20 9.5c1.5-1.8 6.5-1.8 8 0" stroke="#188038" strokeWidth="1.1" opacity="0.85" />
     </svg>
   );
 }
@@ -332,15 +332,15 @@ export function IconCamera({ size = 44 }: { size?: number }) {
 export function IconPi({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      <rect x="9" y="14" width="30" height="24" fill="#1B150C" stroke={STROKE} strokeWidth="1.6" />
+      <rect x="9" y="14" width="30" height="24" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
       {[14.5, 20, 25.5, 31].map((x, i) => (
         <rect key={i} x={x} y="17.5" width="3" height="5.5" fill="none" stroke={STROKE} strokeWidth="0.9" opacity="0.8" />
       ))}
-      <rect x="26" y="24" width="9" height="8" fill="none" stroke="#B06A28" strokeWidth="1" opacity="0.85" />
-      <path d="M28 26h5M28 28.5h5M28 31h3" stroke="#B06A28" strokeWidth="0.8" opacity="0.7" />
-      <rect x="13" y="28" width="9" height="6" fill="none" stroke="#5F7E96" strokeWidth="1" opacity="0.8" />
-      <path d="M15 30h5M15 32h5" stroke="#5F7E96" strokeWidth="0.8" opacity="0.7" />
-      <circle cx="36.5" cy="34.5" r="1.5" fill="#57855B" />
+      <rect x="26" y="24" width="9" height="8" fill="none" stroke="#2C64ED" strokeWidth="1" opacity="0.85" />
+      <path d="M28 26h5M28 28.5h5M28 31h3" stroke="#2C64ED" strokeWidth="0.8" opacity="0.7" />
+      <rect x="13" y="28" width="9" height="6" fill="none" stroke="#1A73E8" strokeWidth="1" opacity="0.8" />
+      <path d="M15 30h5M15 32h5" stroke="#1A73E8" strokeWidth="0.8" opacity="0.7" />
+      <circle cx="36.5" cy="34.5" r="1.5" fill="#188038" />
     </svg>
   );
 }
@@ -371,7 +371,7 @@ export function deviceIcon(type: string, size = 44) {
 
 export function ConnectorGlyph({ connector, size = 13 }: { connector?: string; size?: number }) {
   const c = connector || "rj45";
-  const col = c === "sfp" ? "#5F7E96" : c === "qsfp" ? "#EFC06F" : c === "console" || c === "usba" || c === "usbc" ? "#8A6D3B" : c === "c13" || c === "c14" ? "#B5533F" : "#B9B4A4";
+  const col = c === "sfp" ? "#1A73E8" : c === "qsfp" ? "#FDD663" : c === "console" || c === "usba" || c === "usbc" ? "#E8710A" : c === "c13" || c === "c14" ? "#E03E3E" : "#B7C0D1";
   if (c === "sfp") {
     return (
       <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
@@ -438,14 +438,14 @@ export function ConnectorGlyph({ connector, size = 13 }: { connector?: string; s
 
 export function CableGlyph({ cable, size = 13 }: { cable?: string; size?: number }) {
   const id = cable || "utp-cat5e";
-  const col = id === "smf-lc" || id === "smf-er" ? "#EFC06F"
-    : id.startsWith("mmf") ? "#FF8A5E"
-    : id === "dac-40g" ? "#EFC06F"
-    : id.startsWith("dac") || id.startsWith("aoc") ? "#5F7E96"
-    : id === "console" || id === "console-c" || id === "usb-eth-c" ? "#8A6D3B"
-    : id === "power" ? "#B5533F"
-    : id === "utp-crossover" ? "#B06A28"
-    : "#B9B4A4";
+  const col = id === "smf-lc" || id === "smf-er" ? "#FDD663"
+    : id.startsWith("mmf") ? "#FA903E"
+    : id === "dac-40g" ? "#FDD663"
+    : id.startsWith("dac") || id.startsWith("aoc") ? "#1A73E8"
+    : id === "console" || id === "console-c" || id === "usb-eth-c" ? "#E8710A"
+    : id === "power" ? "#E03E3E"
+    : id === "utp-crossover" ? "#2C64ED"
+    : "#B7C0D1";
   return (
     <svg width={size} height={size} viewBox="0 0 14 14" fill="none">
       <path d="M1.5 11c3 0 4-8 5.5-8s2.5 8 5.5 8" stroke={col} strokeWidth="1.5" />

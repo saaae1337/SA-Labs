@@ -93,7 +93,7 @@ export default function Header() {
       <div className="agy-nav" data-menu-open={openMenu ?? undefined}>
         <div className="agy-nav-inner">
           <Link href="/" className="agy-logo" aria-label="SA Labs — на главную">
-            <span className="agy-logo-mark material-symbols-rounded">hub</span>
+            <span className="agy-logo-mark">SA</span>
             <span className="agy-logo-text">SA&nbsp;Labs</span>
           </Link>
 

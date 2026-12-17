@@ -50,7 +50,7 @@ export default function Footer() {
         </Reveal>
         <div className="agy-footer-bottom">
           <span className="agy-footer-logo">
-            <span className="material-symbols-rounded">hub</span>
+            <span className="agy-footer-logo-mark">SA</span>
             SA&nbsp;Labs
           </span>
           <nav className="agy-footer-legal" aria-label="Правовая информация">

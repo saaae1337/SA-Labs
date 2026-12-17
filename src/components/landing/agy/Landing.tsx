@@ -80,7 +80,7 @@ function LogoContextMenu() {
           setOpen(true);
         }}
       >
-        <span className="agy-hero-logo-mark material-symbols-rounded">hub</span>
+        <span className="agy-hero-logo-mark">SA</span>
         SA&nbsp;Labs
       </button>
     </div>

@@ -22,16 +22,16 @@ async function loadXterm() {
   return xtermPromise;
 }
 
-/* тёплая палитра терминала — под дизайн-систему */
+/* палитра терминала — тёмный экран как код-блоки документации (#121317) */
 const TERM_THEME = {
-  background: "#16110A",
-  foreground: "#EFE7D5",
-  cursor: "#E9AC62",
-  cursorAccent: "#16110A",
-  selectionBackground: "#463B2A",
-  black: "#16110A", brightBlack: "#7D7563",
-  green: "#96C294", yellow: "#E9AC62", red: "#DC8471", cyan: "#9FC0B8",
-  blue: "#A7BDCF", magenta: "#CFA183", white: "#EFE7D5",
+  background: "#121317",
+  foreground: "#E8EAED",
+  cursor: "#8AB4F8",
+  cursorAccent: "#121317",
+  selectionBackground: "#2E3B52",
+  black: "#121317", brightBlack: "#8B909C",
+  green: "#81C995", yellow: "#FDD663", red: "#F28B82", cyan: "#78D9EC",
+  blue: "#8AB4F8", magenta: "#C58AF9", white: "#E8EAED",
 };
 
 function TerminalView({ nodeId }: { nodeId: string }) {
