@@ -1,11 +1,37 @@
 {
   "name": "sa-labs",
-  "version": "0.1.0",
+  "version": "0.1712",
   "private": true,
+  "description": "Открытый веб-симулятор компьютерных сетей: Cisco IOS, MikroTik RouterOS, OpenWrt, Linux, Windows, Proxmox VE — физическая и логическая топологии, DES-ядро в Web Worker, лаборатории в JSON.",
+  "keywords": [
+    "network-simulator",
+    "packet-tracer",
+    "cisco-ios",
+    "routeros",
+    "proxmox",
+    "des",
+    "networking",
+    "education"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "SA Labs",
+    "url": "https://github.com/saaae1337"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/saaae1337/SA-Labs.git"
+  },
+  "homepage": "https://github.com/saaae1337/SA-Labs#readme",
+  "bugs": "https://github.com/saaae1337/SA-Labs/issues",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start -p 3000",
+    "typecheck": "tsc --noEmit",
     "test:sim": "tsx scripts/test-sim.ts"
   },
   "dependencies": {

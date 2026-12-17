@@ -1,0 +1,1544 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SA Labs — Полный план разработки</title>
+<style>
+  :root {
+    --bg: #0a0e1a;
+    --bg-alt: #111827;
+    --card: #151b2e;
+    --card-hover: #1a2138;
+    --border: #2a3350;
+    --text: #e2e8f0;
+    --text-muted: #94a3b8;
+    --accent: #3b82f6;
+    --accent-2: #06b6d4;
+    --accent-3: #8b5cf6;
+    --success: #10b981;
+    --warning: #f59e0b;
+    --danger: #ef4444;
+    --p1: #06b6d4;
+    --p2: #3b82f6;
+    --p3: #8b5cf6;
+    --p4: #ec4899;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    font-size: 15px;
+  }
+  .container { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
+
+  /* Header */
+  header {
+    background: linear-gradient(135deg, #0a0e1a 0%, #1a1f3a 50%, #0a0e1a 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 60px 0 40px;
+    position: relative;
+    overflow: hidden;
+  }
+  header::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(circle at 20% 50%, rgba(6,182,212,0.15) 0%, transparent 50%),
+      radial-gradient(circle at 80% 50%, rgba(139,92,246,0.15) 0%, transparent 50%);
+    pointer-events: none;
+  }
+  header .container { position: relative; }
+  header h1 {
+    font-size: 2.8rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    background: linear-gradient(135deg, #06b6d4, #3b82f6, #8b5cf6);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin-bottom: 12px;
+  }
+  header .subtitle { color: var(--text-muted); font-size: 1.1rem; max-width: 800px; }
+  header .meta {
+    margin-top: 24px; display: flex; gap: 24px; flex-wrap: wrap;
+    font-size: 0.85rem; color: var(--text-muted);
+  }
+  header .meta span { display: flex; align-items: center; gap: 6px; }
+  header .meta span::before { content: '▸'; color: var(--accent-2); }
+
+  /* TOC */
+  .toc {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px 28px;
+    margin: 32px 0;
+  }
+  .toc h2 { font-size: 1.1rem; margin-bottom: 16px; color: var(--accent-2); text-transform: uppercase; letter-spacing: 0.1em; }
+  .toc ol { list-style: none; counter-reset: toc; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; }
+  .toc li { counter-increment: toc; }
+  .toc li a {
+    color: var(--text); text-decoration: none; display: block; padding: 6px 10px;
+    border-radius: 6px; transition: background 0.2s;
+    font-size: 0.92rem;
+  }
+  .toc li a::before { content: counter(toc, decimal-leading-zero) '  '; color: var(--accent); font-weight: 700; margin-right: 8px; }
+  .toc li a:hover { background: var(--card-hover); color: var(--accent-2); }
+
+  /* Sections */
+  section {
+    margin: 48px 0;
+    scroll-margin-top: 24px;
+  }
+  section > h2 {
+    font-size: 1.8rem;
+    font-weight: 700;
+    margin-bottom: 8px;
+    display: flex; align-items: center; gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 2px solid var(--border);
+  }
+  section > h2 .num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 40px; height: 40px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-3));
+    font-size: 1rem; color: white; font-weight: 800;
+    flex-shrink: 0;
+  }
+  section > .lead { color: var(--text-muted); margin-bottom: 24px; font-size: 1.02rem; }
+  h3 {
+    font-size: 1.25rem;
+    margin: 32px 0 12px;
+    color: var(--accent-2);
+    display: flex; align-items: center; gap: 8px;
+  }
+  h3::before { content: '◆'; font-size: 0.7em; color: var(--accent); }
+  h4 { font-size: 1.05rem; margin: 20px 0 8px; color: var(--text); font-weight: 700; }
+  p { margin-bottom: 12px; }
+  ul, ol { margin: 8px 0 16px 24px; }
+  li { margin-bottom: 6px; }
+  code {
+    background: rgba(59,130,246,0.12); color: #7dd3fc;
+    padding: 2px 6px; border-radius: 4px; font-size: 0.88em;
+    font-family: 'SF Mono', Monaco, Consolas, monospace;
+  }
+  pre {
+    background: #0d1220; border: 1px solid var(--border); border-radius: 8px;
+    padding: 16px; overflow-x: auto; margin: 12px 0; font-size: 0.85rem;
+    font-family: 'SF Mono', Monaco, Consolas, monospace;
+    color: #a5b4fc; line-height: 1.5;
+  }
+  a { color: var(--accent-2); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* Cards */
+  .grid { display: grid; gap: 16px; margin: 16px 0; }
+  .grid-2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+  .grid-3 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .grid-4 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    transition: all 0.2s;
+  }
+  .card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .card h4 { margin-top: 0; color: var(--accent-2); }
+  .card .icon { font-size: 1.8rem; margin-bottom: 8px; display: block; }
+
+  /* Tables */
+  table {
+    width: 100%; border-collapse: collapse; margin: 16px 0;
+    background: var(--card); border-radius: 8px; overflow: hidden;
+    font-size: 0.9rem;
+  }
+  th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--bg-alt); color: var(--accent-2); font-weight: 700; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.05em; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--card-hover); }
+
+  /* Badges */
+  .badge {
+    display: inline-block; padding: 3px 10px; border-radius: 999px;
+    font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+  }
+  .b-p1 { background: rgba(6,182,212,0.15); color: var(--p1); border: 1px solid var(--p1); }
+  .b-p2 { background: rgba(59,130,246,0.15); color: var(--p2); border: 1px solid var(--p2); }
+  .b-p3 { background: rgba(139,92,246,0.15); color: var(--p3); border: 1px solid var(--p3); }
+  .b-p4 { background: rgba(236,72,153,0.15); color: var(--p4); border: 1px solid var(--p4); }
+  .b-ok { background: rgba(16,185,129,0.15); color: var(--success); border: 1px solid var(--success); }
+  .b-warn { background: rgba(245,158,11,0.15); color: var(--warning); border: 1px solid var(--warning); }
+  .b-danger { background: rgba(239,68,68,0.15); color: var(--danger); border: 1px solid var(--danger); }
+
+  /* Timeline */
+  .timeline { position: relative; padding-left: 32px; margin: 24px 0; }
+  .timeline::before {
+    content: ''; position: absolute; left: 12px; top: 0; bottom: 0;
+    width: 2px; background: linear-gradient(180deg, var(--p1), var(--p2), var(--p3), var(--p4));
+  }
+  .tl-item { position: relative; margin-bottom: 28px; padding-left: 16px; }
+  .tl-item::before {
+    content: ''; position: absolute; left: -27px; top: 6px;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--bg); border: 3px solid var(--accent);
+  }
+  .tl-item.p1::before { border-color: var(--p1); }
+  .tl-item.p2::before { border-color: var(--p2); }
+  .tl-item.p3::before { border-color: var(--p3); }
+  .tl-item.p4::before { border-color: var(--p4); }
+  .tl-item h4 { margin: 0 0 4px; }
+  .tl-item .period { color: var(--text-muted); font-size: 0.85rem; margin-bottom: 8px; }
+
+  /* Callouts */
+  .callout {
+    border-left: 4px solid var(--accent);
+    background: rgba(59,130,246,0.06);
+    padding: 16px 20px; border-radius: 0 8px 8px 0;
+    margin: 16px 0;
+  }
+  .callout.warn { border-color: var(--warning); background: rgba(245,158,11,0.06); }
+  .callout.danger { border-color: var(--danger); background: rgba(239,68,68,0.06); }
+  .callout.ok { border-color: var(--success); background: rgba(16,185,129,0.06); }
+  .callout strong { color: var(--accent-2); }
+  .callout.warn strong { color: var(--warning); }
+  .callout.danger strong { color: var(--danger); }
+  .callout.ok strong { color: var(--success); }
+
+  /* Metric boxes */
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 16px 0; }
+  .metric {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px; text-align: center;
+  }
+  .metric .value { font-size: 1.8rem; font-weight: 800; background: linear-gradient(135deg, var(--accent-2), var(--accent-3)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+  .metric .label { font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-top: 4px; }
+
+  /* Accordion */
+  details {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px 16px; margin: 8px 0;
+  }
+  details summary { cursor: pointer; font-weight: 700; color: var(--accent-2); list-style: none; }
+  details summary::before { content: '▸ '; }
+  details[open] summary::before { content: '▾ '; }
+  details > *:not(summary) { margin-top: 12px; }
+
+  /* Progress bars */
+  .bar { height: 8px; background: var(--bg-alt); border-radius: 4px; overflow: hidden; margin: 4px 0; }
+  .bar > span { display: block; height: 100%; border-radius: 4px; }
+
+  /* Structure diagram */
+  .diagram {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 20px; font-family: 'SF Mono', Monaco, monospace;
+    font-size: 0.8rem; line-height: 1.6; color: var(--text-muted);
+    overflow-x: auto; white-space: pre;
+  }
+
+  /* Footer */
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 40px 0;
+    margin-top: 80px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.88rem;
+  }
+
+  /* Print styles */
+  @media print {
+    body { background: white; color: black; }
+    header { background: white; }
+    header h1 { -webkit-text-fill-color: #0a0e1a; }
+    .card, table, details { border: 1px solid #ccc; }
+  }
+
+  @media (max-width: 768px) {
+    header h1 { font-size: 2rem; }
+    section > h2 { font-size: 1.4rem; }
+    .toc ol { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="container">
+    <h1>SA Labs</h1>
+    <p class="subtitle">Полный план разработки открытого веб-симулятора сетей — от домашней лаборатории до дата-центра. Детальная дорожная карта, архитектура, спецификации и стратегия.</p>
+    <div class="meta">
+      <span>Версия плана: 1.0</span>
+      <span>Статус: черновик к утверждению</span>
+      <span>Формат: продуктово-технический план</span>
+      <span>Горизонт: 18 месяцев</span>
+    </div>
+  </div>
+</header>
+
+<div class="container">
+
+<nav class="toc">
+  <h2>Содержание</h2>
+  <ol>
+    <li><a href="#vision">Видение и цели</a></li>
+    <li><a href="#market">Анализ рынка и позиционирование</a></li>
+    <li><a href="#personas">Целевые пользователи</a></li>
+    <li><a href="#scope">Объём продукта (scope)</a></li>
+    <li><a href="#arch">Архитектура системы</a></li>
+    <li><a href="#sim-core">Ядро симуляции (DES)</a></li>
+    <li><a href="#devices">Симуляция устройств</a></li>
+    <li><a href="#protocols">Поддержка протоколов</a></li>
+    <li><a href="#os">Операционные системы</a></li>
+    <li><a href="#ui">UI/UX и редактор топологии</a></li>
+    <li><a href="#pedagogy">Педагогический движок</a></li>
+    <li><a href="#backend">Бэкенд и инфраструктура</a></li>
+    <li><a href="#data">Модель данных и формат лабораторий</a></li>
+    <li><a href="#security">Безопасность</a></li>
+    <li><a href="#testing">Тестирование и QA</a></li>
+    <li><a href="#devops">DevOps, CI/CD, релизы</a></li>
+    <li><a href="#phases">Фазы и дорожная карта</a></li>
+    <li><a href="#team">Команда и роли</a></li>
+    <li><a href="#budget">Бюджет и ресурсы</a></li>
+    <li><a href="#risks">Риски и митигация</a></li>
+    <li><a href="#kpi">Метрики и KPI</a></li>
+    <li><a href="#community">Сообщество и открытый код</a></li>
+    <li><a href="#gtm">Выход на рынок (GTM)</a></li>
+    <li><a href="#appendix">Приложения</a></li>
+  </ol>
+</nav>
+
+<!-- ============================================================ -->
+<section id="vision">
+  <h2><span class="num">01</span>Видение и цели</h2>
+  <p class="lead">Что мы строим, зачем и для кого.</p>
+
+  <h3>1.1. Формулировка видения</h3>
+  <div class="callout">
+    <strong>SA Labs</strong> — открытый веб-симулятор сетей, который позволяет пройти путь от «первого кабеля в домашней сети» до «управления spine-leaf дата-центром» в одном браузере. Мы делаем акцент на <strong>реализме CLI, реальных протоколах и педагогической проверке результата</strong>, а не только на визуальной анимации пакетов.
+  </div>
+
+  <h3>1.2. Проблема, которую решаем</h3>
+  <ul>
+    <li><strong>Packet Tracer</strong> — платный, закрытый, ограничен по масштабу и не покрывает реальные Linux/Windows-серверы.</li>
+    <li><strong>GNS3 / EVE-NG</strong> — мощные, но требуют установки тяжёлого клиента, виртуализации и мощного железа. Не для «просто открыть в браузере».</li>
+    <li><strong>Онлайн-курсы</strong> — дают теорию и «симуляцию-игрушку», но не дают реального опыта CLI и диагностики.</li>
+    <li><strong>Реальные лаборатории</strong> — дорогие, недоступны 24/7, требуют физического присутствия.</li>
+  </ul>
+
+  <h3>1.3. Ключевые цели (SMART)</h3>
+  <table>
+    <thead><tr><th>Цель</th><th>Метрика</th><th>Срок</th></tr></thead>
+    <tbody>
+      <tr><td>Запустить MVP с базовой топологией и CLI Cisco</td><td>3 типа устройств, 40+ команд CLI, сохранение/загрузка JSON</td><td>Месяц 4</td></tr>
+      <tr><td>Довести поддержку Linux-утилит в браузере</td><td>WASM-сборка iproute2, ping, iptables работает офлайн</td><td>Месяц 8</td></tr>
+      <tr><td>Запустить педагогический движок с автопроверкой</td><td>20+ миссий с проверкой состояния сети</td><td>Месяц 10</td></tr>
+      <tr><td>Добавить дата-центр (spine-leaf)</td><td>Топология 100+ устройств, OSPF/BGP/VLAN</td><td>Месяц 14</td></tr>
+      <tr><td>Выйти на 10 000 MAU</td><td>10 000 активных пользователей/мес, 500 лабораторий в маркетплейсе</td><td>Месяц 18</td></tr>
+    </tbody>
+  </table>
+
+  <h3>1.4. Принципы продукта</h3>
+  <div class="grid grid-2">
+    <div class="card"><span class="icon">🔬</span><h4>Реализм прежде всего</h4><p>Если реальный Cisco IOS выдаёт <code>% Invalid input</code> — мы тоже. Если Linux требует <code>sudo</code> — мы тоже. Никаких «упрощений ради удобства».</p></div>
+    <div class="card"><span class="icon">🌐</span><h4>Открытость</h4><p>Ядро — open-source. Формат лабораторий — открытый JSON. Возможность экспортировать конфиги в реальное оборудование.</p></div>
+    <div class="card"><span class="icon">📚</span><h4>Обучение через практику</h4><p>Каждая миссия проверяет <em>конечное состояние</em> сети, а не последовательность команд. Студент свободен в решениях.</p></div>
+    <div class="card"><span class="icon">⚡</span><h4>Работает в браузере</h4><p>PWA, офлайн-режим, без установки. Гибрид: лёгкое — в браузере, тяжёлое — на бэкенде по требованию.</p></div>
+    <div class="card"><span class="icon">🎯</span><h4>Масштабируется</h4><p>От 3 устройств до 500+. Ленивая симуляция, шардинг, уровни детализации.</p></div>
+    <div class="card"><span class="icon">🤝</span><h4>Сообщество</h4><p>Маркетплейс лабораторий, контрибьюторы, преподаватели как авторы контента.</p></div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="market">
+  <h2><span class="num">02</span>Анализ рынка и позиционирование</h2>
+  <p class="lead">Кто уже есть, их слабости и наша ниша.</p>
+
+  <h3>2.1. Конкурентная матрица</h3>
+  <table>
+    <thead>
+      <tr><th>Продукт</th><th>Тип</th><th>Сильные стороны</th><th>Слабые стороны</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Cisco Packet Tracer</td><td>Десктоп, платный</td><td>CLI IOS, анимация пакетов, курсы Cisco</td><td>Закрытый, не покрывает Linux/DC, ограничен масштаб</td></tr>
+      <tr><td>GNS3 / EVE-NG</td><td>Клиент+сервер</td><td>Реальные образы ОС, масштаб</td><td>Тяжёлый, требует железа, не для новичков</td></tr>
+      <tr><td>NetSim (open-source)</td><td>Веб</td><td>WASM Linux, реальный синтаксис</td><td>Нет Cisco IOS, нет дата-центра</td></tr>
+      <tr><td>PackeTTrino / клоны</td><td>Веб</td><td>Открытый код, браузер</td><td>Узкий функционал, нет серверов</td></tr>
+      <tr><td>NVIDIA Air</td><td>Облако, платный</td><td>Реальный ДЦ в браузере</td><td>Не для обучения с нуля, закрытый</td></tr>
+      <tr><td><strong>SA Labs (наш)</strong></td><td>Веб + гибрид</td><td>Открытый, весь путь от дома до ДЦ, реализм, педагогика</td><td>Нужно доказать качество и набрать контент</td></tr>
+    </tbody>
+  </table>
+
+  <h3>2.2. Уникальное торговое предложение (USP)</h3>
+  <ul>
+    <li><strong>Единственный открытый симулятор</strong>, покрывающий весь стек: Cisco IOS + Mikrotik + OpenWRT + Debian/Ubuntu + Windows Server.</li>
+    <li><strong>Гибридная архитектура</strong>: лёгкое в браузере (offline PWA), тяжёлое — на бэкенде по требованию.</li>
+    <li><strong>Педагогический движок</strong>: миссии с автопроверкой, генератор неисправностей, режим экзамена.</li>
+    <li><strong>Экспорт в реальное оборудование</strong>: сгенерированный конфиг можно применить на физическом устройстве.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="personas">
+  <h2><span class="num">03</span>Целевые пользователи</h2>
+  <p class="lead">Кто будет пользоваться и как.</p>
+
+  <div class="grid grid-2">
+    <div class="card">
+      <h4>🎓 Студент-новичок</h4>
+      <p><strong>Цель:</strong> понять основы сетей, подготовиться к сертификации (CCNA, Network+).</p>
+      <p><strong>Боли:</strong> нет доступа к оборудованию, страшно «сломать», непонятно, с чего начать.</p>
+      <p><strong>Что даём:</strong> миссии с нуля, песочница, автопроверка, подсказки.</p>
+    </div>
+    <div class="card">
+      <h4>👨‍🏫 Преподаватель</h4>
+      <p><strong>Цель:</strong> вести курс, давать лабораторные, проверять автоматически.</p>
+      <p><strong>Боли:</strong> подготовка лабораторий — рутина, проверка — долго, студенты «списывают».</p>
+      <p><strong>Что даём:</strong> конструктор миссий, автогрейдер, дифф-режим, режим экзамена.</p>
+    </div>
+    <div class="card">
+      <h4>🧑‍💻 Джуниор-сисадмин</h4>
+      <p><strong>Цель:</strong> попрактиковаться перед реальной работой, подготовиться к собеседованию.</p>
+      <p><strong>Боли:</strong> на работе не дают «поэкспериментировать», а дома нет стенда.</p>
+      <p><strong>Что даём:</strong> реалистичные сценарии (сломанная сеть, миграция, ДЦ), CTF.</p>
+    </div>
+    <div class="card">
+      <h4>🏢 Учебный центр / вуз</h4>
+      <p><strong>Цель:</strong> заменить/дополнить физическую лабораторию, снизить затраты.</p>
+      <p><strong>Боли:</strong> дорогое оборудование, ограниченный доступ, обновление ОС.</p>
+      <p><strong>Что даём:</strong> on-prem развёртывание, SSO, LMS-интеграция (LTI), отчёты.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="scope">
+  <h2><span class="num">04</span>Объём продукта (scope)</h2>
+  <p class="lead">Что входит в v1.0 и что — вне scope.</p>
+
+  <h3>4.1. Входит (in scope)</h3>
+  <table>
+    <thead><tr><th>Категория</th><th>Функционал</th><th>Приоритет</th></tr></thead>
+    <tbody>
+      <tr><td>Редактор топологии</td><td>Drag-and-drop, соединения, зоны, метки, комментарии</td><td><span class="badge b-p1">P1</span></td></tr>
+      <tr><td>Устройства</td><td>ПК, ноутбук, сервер, коммутатор L2/L3, роутер, firewall, AP, кабели (прямой/кросс/оптика)</td><td><span class="badge b-p1">P1</span></td></tr>
+      <tr><td>ОС: ПК/сервер</td><td>Debian, Ubuntu, Windows 10/Server 2019 (симуляция CLI + WASM Linux)</td><td><span class="badge b-p2">P2</span></td></tr>
+      <tr><td>ОС: сетевое</td><td>Cisco IOS (15.x), Mikrotik RouterOS (7.x), OpenWRT (23.x)</td><td><span class="badge b-p1">P1</span> / <span class="badge b-p2">P2</span></td></tr>
+      <tr><td>Протоколы L2</td><td>Ethernet, ARP, VLAN 802.1Q, STP/RSTP, LACP</td><td><span class="badge b-p1">P1</span></td></tr>
+      <tr><td>Протоколы L3</td><td>IPv4/IPv6, ICMP, статическая маршрутизация, OSPF, EIGRP, BGP</td><td><span class="badge b-p2">P2</span> / <span class="badge b-p3">P3</span></td></tr>
+      <tr><td>Сервисы</td><td>DHCP, DNS, NAT/PAT, HTTP/HTTPS, SSH, NTP, Syslog, TFTP</td><td><span class="badge b-p2">P2</span></td></tr>
+      <tr><td>Безопасность</td><td>ACL, firewall (iptables/nftables), VPN IPsec/WireGuard, 802.1X (эмуляция)</td><td><span class="badge b-p3">P3</span></td></tr>
+      <tr><td>Диагностика</td><td>ping, traceroute, telnet, ssh, show-команды, Wireshark-инспектор</td><td><span class="badge b-p1">P1</span> / <span class="badge b-p2">P2</span></td></tr>
+      <tr><td>Педагогика</td><td>Миссии, автопроверка, генератор неисправностей, режим экзамена, дифф</td><td><span class="badge b-p2">P2</span></td></tr>
+      <tr><td>Сохранение</td><td>JSON-формат, импорт/экспорт, облако, git-интеграция</td><td><span class="badge b-p1">P1</span></td></tr>
+      <tr><td>Мультиплеер</td><td>Совместная работа над топологией, роли</td><td><span class="badge b-p4">P4</span></td></tr>
+      <tr><td>CTF</td><td>Захват флага, поиск уязвимостей в конфигах</td><td><span class="badge b-p4">P4</span></td></tr>
+      <tr><td>Маркетплейс</td><td>Библиотека лабораторий, рейтинги, категории</td><td><span class="badge b-p3">P3</span></td></tr>
+    </tbody>
+  </table>
+
+  <h3>4.2. НЕ входит в v1.0 (out of scope)</h3>
+  <ul>
+    <li>Реальная виртуализация с полноценными VM (v86/WebContainers) — только после v1.5.</li>
+    <li>Полноценный Windows GUI (только CLI/PowerShell-симуляция).</li>
+    <li>Wi-Fi с физическим моделированием радиоволн — только упрощённая RSSI-модель.</li>
+    <li>SDN/OpenFlow-контроллеры — после v2.</li>
+    <li>Мобильные приложения (iOS/Android) — только PWA.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="arch">
+  <h2><span class="num">05</span>Архитектура системы</h2>
+  <p class="lead">Высокоуровневая архитектура и компоненты.</p>
+
+  <h3>5.1. Общая схема</h3>
+  <div class="diagram">
+┌─────────────────────────────────────────────────────────────────────┐
+│                        БРАУЗЕР (PWA)                                │
+│  ┌────────────────┐  ┌────────────────┐  ┌──────────────────────┐  │
+│  │  UI / React    │  │  Редактор      │  │  Терминал (xterm.js) │  │
+│  │  (топология)   │  │  топологии     │  │  + CLI-эмулятор      │  │
+│  └────────────────┘  └────────────────┘  └──────────────────────┘  │
+│  ┌──────────────────────────────────────────────────────────────┐  │
+│  │            DES-ЯДРО (Web Worker, TypeScript)                 │  │
+│  │   Пакеты • Протоколы • Таблицы • События • Таймеры          │  │
+│  └──────────────────────────────────────────────────────────────┘  │
+│  ┌──────────────────────────────────────────────────────────────┐  │
+│  │   WASM-СЛОЙ (busybox, iproute2, nftables, openssl)           │  │
+│  └──────────────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────────┘
+                              │ WebSocket / REST (опционально)
+┌─────────────────────────────────────────────────────────────────────┐
+│                     ГИБРИДНЫЙ БЭКЕНД (опционально)                  │
+│  ┌────────────┐  ┌────────────┐  ┌────────────┐  ┌──────────────┐  │
+│  │ Docker     │  │ Kubernetes │  │ Аутентифи- │  │ Маркетплейс  │  │
+│  │ (Linux/    │  │ (масштаб)  │  │ кация/SSO  │  │ лабораторий  │  │
+│  │  Windows)  │  │            │  │            │  │              │  │
+│  └────────────┘  └────────────┘  └────────────┘  └──────────────┘  │
+└─────────────────────────────────────────────────────────────────────┘</div>
+
+  <h3>5.2. Компоненты браузерной части</h3>
+  <table>
+    <thead><tr><th>Компонент</th><th>Технология</th><th>Ответственность</th></tr></thead>
+    <tbody>
+      <tr><td>UI-фреймворк</td><td>React 18 + TypeScript + Vite</td><td>Рендер интерфейса, состояние</td></tr>
+      <tr><td>Канвас топологии</td><td>Konva.js (или PixiJS для больших сцен)</td><td>Drag-and-drop, зум, соединения</td></tr>
+      <tr><td>Терминал</td><td>xterm.js + fit-addon</td><td>Эмуляция терминала, ввод-вывод</td></tr>
+      <tr><td>DES-ядро</td><td>TypeScript, Web Worker</td><td>Симуляция пакетов и протоколов</td></tr>
+      <tr><td>WASM-слой</td><td>Emscripten-сборки busybox, iproute2, nftables</td><td>Реальные Linux-утилиты</td></tr>
+      <tr><td>Хранилище</td><td>IndexedDB (Dexie.js)</td><td>Локальные лаборатории, кэш</td></tr>
+      <tr><td>PWA</td><td>Workbox</td><td>Офлайн-режим, установка</td></tr>
+    </tbody>
+  </table>
+
+  <h3>5.3. Компоненты бэкенда (опционально)</h3>
+  <table>
+    <thead><tr><th>Компонент</th><th>Технология</th><th>Ответственность</th></tr></thead>
+    <tbody>
+      <tr><td>API Gateway</td><td>Node.js (Fastify) / Go</td><td>REST + WebSocket</td></tr>
+      <tr><td>Оркестратор ВМ</td><td>Docker API + Nomad/K8s</td><td>Запуск Linux/Windows-контейнеров</td></tr>
+      <tr><td>Аутентификация</td><td>Keycloak (OIDC, SSO, LTI 1.3)</td><td>Пользователи, роли, интеграция с LMS</td></tr>
+      <tr><td>Хранилище лабораторий</td><td>PostgreSQL + S3-совместимое</td><td>Метаданные, JSON, ассеты</td></tr>
+      <tr><td>Маркетплейс</td><td>PostgreSQL + Elasticsearch</td><td>Поиск, рейтинги, категории</td></tr>
+      <tr><td>Мониторинг</td><td>Prometheus + Grafana + Loki</td><td>Метрики, логи, алерты</td></tr>
+    </tbody>
+  </table>
+
+  <h3>5.4. Потоки данных</h3>
+  <ol>
+    <li><strong>Пользователь</strong> создаёт/открывает лабораторию → JSON загружается в IndexedDB → DES-ядро инициализирует устройства.</li>
+    <li><strong>Пользователь</strong> вводит CLI-команду → парсер CLI → изменение состояния устройства → DES пересчитывает таблицы (ARP, маршруты) → UI обновляется.</li>
+    <li><strong>Пакет</strong> отправляется → DES-событие → устройство-получатель обрабатывает → ответное событие → анимация и лог в инспекторе.</li>
+    <li><strong>Тяжёлый сценарий</strong> (Windows Server, полноценный Linux) → запрос к бэкенду → контейнер запускается → WebSocket-стрим терминала в xterm.js.</li>
+    <li><strong>Проверка миссии</strong> → сравнение текущего состояния с целевым → отчёт студенту.</li>
+  </ol>
+
+  <div class="callout warn">
+    <strong>Критично:</strong> вся логика симуляции должна быть детерминированной и воспроизводимой. Один и тот же JSON + одинаковые действия = одинаковый результат. Это основа для автопроверки и отладки.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sim-core">
+  <h2><span class="num">06</span>Ядро симуляции (DES)</h2>
+  <p class="lead">Сердце проекта — дискретно-событийная модель.</p>
+
+  <h3>6.1. Принцип работы</h3>
+  <p>Дискретно-событийная симуляция (Discrete Event Simulation, DES) продвигает время от события к событию. Каждое событие — это «пакет прибыл на порт», «таймер OSPF истёк», «link down», «DHCP-аренда истекла». Между событиями время «прыгает», экономя вычисления.</p>
+
+  <h3>6.2. Модель времени</h3>
+  <ul>
+    <li><strong>Виртуальное время</strong> (мс), не привязанное к реальному.</li>
+    <li><strong>Очередь событий</strong> (min-heap по времени) — O(log n) на вставку/извлечение.</li>
+    <li><strong>Скорость</strong>: 1x, 5x, 10x, «до следующего события».</li>
+    <li><strong>Пауза/шаг</strong>: остановка в любой момент, шаг вперёд, откат назад по истории событий.</li>
+  </ul>
+
+  <h3>6.3. Устройство (узел) как конечный автомат</h3>
+  <pre>interface SimNode {
+  id: string;
+  type: NodeType;
+  ports: Port[];
+  state: Record&lt;string, unknown&gt;;  // конфиг, таблицы, counters
+  onEvent(event: SimEvent): SimEvent[];
+  getConfig(): string;             // running-config
+  applyConfig(cmd: string): Result; // парсер CLI
+}</pre>
+
+  <h3>6.4. Обработка пакета (упрощённо)</h3>
+  <ol>
+    <li>Пакет сформирован на узле-источнике → событие «отправить в порт».</li>
+    <li>Через <code>propagationDelay</code> (зависит от длины кабеля) → событие «прибыл на порт».</li>
+    <li>Узел-получатель: проверка FCS, MAC-таблицы, VLAN, ACL → решение: drop/forward/process.</li>
+    <li>Если forward — новое событие «отправить в порт» для каждого порта.</li>
+    <li>Если process — передача в стек протоколов (ARP, IP, TCP, app).</li>
+  </ol>
+
+  <h3>6.5. Оптимизации производительности</h3>
+  <ul>
+    <li><strong>Ленивая симуляция</strong>: устройство «просыпается» только при событии, иначе спит.</li>
+    <li><strong>Батчинг событий</strong>: несколько событий в одном тике, если они не влияют друг на друга.</li>
+    <li><strong>Шардинг по зонам</strong>: большая топология делится на зоны (офис/ДЦ/филиал), симулируются независимо, обмен — через виртуальные «каналы».</li>
+    <li><strong>LOD (Level of Detail)</strong>: на дальнем масштабе — агрегированная статистика, на ближнем — полная детализация.</li>
+    <li><strong>Web Worker</strong>: DES не блокирует UI, обмен через postMessage.</li>
+  </ul>
+
+  <h3>6.6. Воспроизводимость</h3>
+  <ul>
+    <li>Функция <code>simulate(seed, initialState, actions[]) → finalState, eventLog</code> — чистая, детерминированная.</li>
+    <li>Сид для случайности (потери пакетов, выбор порта в ECMP).</li>
+    <li>Возможность «проиграть» лог событий для отладки и сравнения решений.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="devices">
+  <h2><span class="num">07</span>Симуляция устройств</h2>
+  <p class="lead">Какие устройства и на каком уровне реализма.</p>
+
+  <h3>7.1. Каталог устройств v1.0</h3>
+  <table>
+    <thead><tr><th>Устройство</th><th>Уровень реализма</th><th>Ключевые функции</th></tr></thead>
+    <tbody>
+      <tr><td>ПК (Linux)</td><td>WASM + симуляция</td><td>iproute2, ping, ssh, nftables, systemd-эмуляция, файловая система</td></tr>
+      <tr><td>ПК (Windows)</td><td>Симуляция CLI</td><td>cmd, PowerShell, ipconfig, netsh, ping, tracert, firewall</td></tr>
+      <tr><td>Сервер (Linux)</td><td>WASM + Docker (опц.)</td><td>nginx, bind9, isc-dhcp-server, sshd, systemd</td></tr>
+      <tr><td>Сервер (Windows Server)</td><td>Симуляция CLI/GUI</td><td>AD DS, DNS, DHCP, IIS, GPO (PowerShell)</td></tr>
+      <tr><td>Коммутатор L2</td><td>DES + CLI</td><td>VLAN, STP, MAC-таблица, 802.1Q, LACP</td></tr>
+      <tr><td>Коммутатор L3</td><td>DES + CLI</td><td>+ SVI, маршрутизация, ACL</td></tr>
+      <tr><td>Роутер (Cisco IOS)</td><td>DES + CLI</td><td>Интерфейсы, статика, OSPF, EIGRP, BGP, NAT, ACL, DHCP</td></tr>
+      <tr><td>Роутер (Mikrotik)</td><td>DES + CLI/WebFig</td><td>RouterOS 7: bridge, firewall, NAT, routing</td></tr>
+      <tr><td>Роутер (OpenWRT)</td><td>DES + CLI/LuCI</td><td>UCI, iptables, dnsmasq, hostapd (Wi-Fi)</td></tr>
+      <tr><td>Firewall (pfSense/OPNsense)</td><td>DES + Web UI</td><td>NAT, правила, VPN, IDS/IPS (эмуляция)</td></tr>
+      <tr><td>Точка доступа Wi-Fi</td><td>DES + упрощённая RSSI</td><td>SSID, WPA2/WPA3, каналы, интерференция</td></tr>
+      <tr><td>Кабели</td><td>Физический слой</td><td>Прямой/кросс, витая пара/оптика, длина, затухание, ошибки</td></tr>
+    </tbody>
+  </table>
+
+  <h3>7.2. Модель каждого устройства</h3>
+  <h4>7.2.1. Интерфейсы</h4>
+  <pre>interface Port {
+  name: string;            // "Gi0/1", "eth0"
+  mac: string;
+  mtu: number;
+  speed: number;           // Mbps
+  duplex: 'half'|'full'|'auto';
+  adminUp: boolean;
+  operUp: boolean;         // зависит от link
+  mode: 'access'|'trunk'|'routed';
+  vlan?: number;
+  allowedVlans?: number[];
+  counters: { rx: number; tx: number; errors: number; drops: number; };
+}</pre>
+
+  <h4>7.2.2. Таблицы состояния</h4>
+  <ul>
+    <li><strong>MAC-таблица</strong> (коммутатор): MAC → порт, с таймаутом (300 с).</li>
+    <li><strong>ARP-таблица</strong>: IP → MAC, с таймаутом.</li>
+    <li><strong>Таблица маршрутизации</strong>: destination/prefix → next-hop/iface, с метриками и AD.</li>
+    <li><strong>NAT-таблица</strong>: internal IP:port → external IP:port, с таймаутом.</li>
+    <li><strong>DHCP-аренды</strong>: IP → MAC, срок.</li>
+    <li><strong>STP-состояние</strong>: роль порта (root/designated/blocked), таймеры.</li>
+    <li><strong>OSPF-соседство</strong>: neighbor ID → state, timers, LSDB.</li>
+  </ul>
+
+  <h3>7.3. CLI-парсер</h3>
+  <ul>
+    <li><strong>Дерево команд</strong> (trie) для каждого режима (user, enable, config, config-if, config-router).</li>
+    <li><strong>Контекст</strong>: текущий режим, выбранный интерфейс, VRF.</li>
+    <li><strong>Проверка синтаксиса</strong>: возврат <code>% Invalid input detected at '^' marker.</code></li>
+    <li><strong>Автодополнение</strong> по Tab, подсказка по <code>?</code>.</li>
+    <li><strong>История</strong> команд (стрелки).</li>
+    <li><strong>Сохранение</strong>: <code>copy run start</code>, <code>write memory</code>.</li>
+    <li><strong>Откат</strong>: <code>reload</code> без сохранения возвращает к startup-config.</li>
+  </ul>
+
+  <div class="callout">
+    <strong>Пример:</strong> 40 команд CLI для MVP, 200+ для v1.0, 500+ для v2.0 (по каждой ОС отдельно).
+  </div>
+
+  <h3>7.4. Уровни детализации устройств</h3>
+  <div class="metrics">
+    <div class="metric"><div class="value">L1</div><div class="label">Симуляция CLI (машина состояний)</div></div>
+    <div class="metric"><div class="value">L2</div><div class="label">WASM-утилиты (iproute2, nftables)</div></div>
+    <div class="metric"><div class="value">L3</div><div class="label">Полная ОС в контейнере/VM</div></div>
+  </div>
+  <p>Устройство может переключаться между уровнями: для обучения достаточно L1, для реализма — L2/L3.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="protocols">
+  <h2><span class="num">08</span>Поддержка протоколов</h2>
+  <p class="lead">Матрица протоколов по фазам.</p>
+
+  <table>
+    <thead>
+      <tr><th>Протокол</th><th>Уровень</th><th>Функции</th><th>Фаза</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Ethernet / 802.3</td><td>L1-L2</td><td>Frame, FCS, MAC</td><td><span class="badge b-p1">P1</span></td></tr>
+      <tr><td>ARP</td><td>L2.5</td><td>IP→MAC, gratuitous ARP, proxy ARP</td><td><span class="badge b-p1">P1</span></td></tr>
+      <tr><td>ICMP</td><td>L3</td><td>ping, traceroute, unreachable</td><td><span class="badge b-p1">P1</span></td></tr>
+      <tr><td>IPv4</td><td>L3</td><td>Адресация, subnetting, TTL, фрагментация</td><td><span class="badge b-p1">P1</span></td></tr>
+      <tr><td>802.1Q VLAN</td><td>L2</td><td>Тегирование, trunk/access</td><td><span class="badge b-p2">P2</span></td></tr>
+      <tr><td>STP / RSTP</td><td>L2</td><td>Root bridge, BPU, сходимость</td><td><span class="badge b-p2">P2</span></td></tr>
+      <tr><td>LACP</td><td>L2</td><td>Агрегация каналов</td><td><span class="badge b-p3">P3</span></td></tr>
+      <tr><td>DHCP</td><td>L7</td><td>DORA, relay, аренды</td><td><span class="badge b-p2">P2</span></td></tr>
+      <tr><td>DNS</td><td>L7</td><td>A/AAAA/CNAME/MX, рекурсия, зоны</td><td><span class="badge b-p2">P2</span></td></tr>
+      <tr><td>NAT / PAT</td><td>L3-L4</td><td>Static/dynamic, overload</td><td><span class="badge b-p2">P2</span></td></tr>
+      <tr><td>Статическая маршрутизация</td><td>L3</td><td>Next-hop, distance</td><td><span class="badge b-p1">P1</span></td></tr>
+      <tr><td>OSPFv2</td><td>L3</td><td>Соседство, DR/BDR, LSA, areas</td><td><span class="badge b-p2">P2</span></td></tr>
+      <tr><td>EIGRP</td><td>L3</td><td>Соседство, DUAL, метрики</td><td><span class="badge b-p3">P3</span></td></tr>
+      <tr><td>BGP</td><td>L3</td><td>eBGP/iBGP, AS-path, атрибуты</td><td><span class="badge b-p3">P3</span></td></tr>
+      <tr><td>TCP / UDP</td><td>L4</td><td>Порты, handshake, окна, retransmit</td><td><span class="badge b-p2">P2</span></td></tr>
+      <tr><td>HTTP / HTTPS</td><td>L7</td><td>Запросы, ответы, TLS (эмуляция)</td><td><span class="badge b-p2">P2</span></td></tr>
+      <tr><td>SSH</td><td>L7</td><td>Аутентификация, ключи, сессии</td><td><span class="badge b-p2">P2</span></td></tr>
+      <tr><td>NTP</td><td>L7</td><td>Синхронизация, stratum</td><td><span class="badge b-p3">P3</span></td></tr>
+      <tr><td>Syslog</td><td>L7</td><td>Сообщения, severity</td><td><span class="badge b-p3">P3</span></td></tr>
+      <tr><td>ACL</td><td>L3-L4</td><td>Standard/extended, порядок</td><td><span class="badge b-p3">P3</span></td></tr>
+      <tr><td>IPsec / IKEv2</td><td>L3</td><td>Туннели, SA</td><td><span class="badge b-p3">P3</span></td></tr>
+      <tr><td>WireGuard</td><td>L3</td><td>Пиры, ключи</td><td><span class="badge b-p4">P4</span></td></tr>
+      <tr><td>IPv6</td><td>L3</td><td>Адресация, ND, SLAAC</td><td><span class="badge b-p3">P3</span></td></tr>
+      <tr><td>802.1X</td><td>L2</td><td>EAP, RADIUS (эмуляция)</td><td><span class="badge b-p4">P4</span></td></tr>
+      <tr><td>VXLAN / EVPN</td><td>L2-L3</td><td>Overlay для ДЦ</td><td><span class="badge b-p4">P4</span></td></tr>
+    </tbody>
+  </table>
+
+  <h3>8.1. Визуализация протоколов</h3>
+  <ul>
+    <li><strong>Анимация DHCP DORA</strong>: 4 шага с подсветкой.</li>
+    <li><strong>STP-сходимость</strong>: анимация выбора корневого моста, блокировки портов.</li>
+    <li><strong>OSPF-соседство</strong>: диаграмма состояний и таймеров.</li>
+    <li><strong>TCP handshake</strong>: SYN → SYN-ACK → ACK с таймингами.</li>
+    <li><strong>NAT-таблица</strong>: живое обновление при трафике.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="os">
+  <h2><span class="num">09</span>Операционные системы</h2>
+  <p class="lead">Детали реализации каждой ОС.</p>
+
+  <h3>9.1. Cisco IOS (15.x)</h3>
+  <ul>
+    <li><strong>Режимы</strong>: user exec (<code>&gt;</code>), privileged (<code>#</code>), global config <code>(config)#</code>, interface <code>(config-if)#</code>, router <code>(config-router)#</code>.</li>
+    <li><strong>Команды MVP</strong>: <code>enable</code>, <code>configure terminal</code>, <code>hostname</code>, <code>interface</code>, <code>ip address</code>, <code>no shutdown</code>, <code>ip route</code>, <code>show ip route</code>, <code>show ip interface brief</code>, <code>show running-config</code>, <code>ping</code>, <code>copy run start</code>.</li>
+    <li><strong>Команды v1.0</strong>: VLAN (<code>vlan</code>, <code>switchport</code>), OSPF (<code>router ospf</code>, <code>network</code>), NAT (<code>ip nat inside/outside</code>), ACL (<code>access-list</code>), DHCP (<code>ip dhcp pool</code>).</li>
+    <li><strong>Сообщения</strong>: <code>%SYS-5-CONFIG_I: Configured from console by console</code>, <code>%LINK-3-UPDOWN</code>.</li>
+  </ul>
+
+  <h3>9.2. Mikrotik RouterOS 7.x</h3>
+  <ul>
+    <li>CLI: <code>/ip address add</code>, <code>/interface bridge</code>, <code>/ip firewall nat</code>.</li>
+    <li>WebFig-эмуляция (опционально в v2) — упрощённый веб-интерфейс.</li>
+    <li>Ключевые функции: bridge, VLAN filtering, firewall (filter/nat/mangle), routing (static, OSPF, BGP), queues.</li>
+  </ul>
+
+  <h3>9.3. OpenWRT 23.x</h3>
+  <ul>
+    <li>CLI: <code>uci set</code>, <code>uci commit</code>, <code>/etc/init.d/network reload</code>.</li>
+    <li>LuCI-эмуляция (опционально в v2).</li>
+    <li>Функции: dnsmasq, firewall (nftables), hostapd (Wi-Fi), VLAN.</li>
+  </ul>
+
+  <h3>9.4. Debian / Ubuntu</h3>
+  <ul>
+    <li><strong>WASM-утилиты</strong>: busybox, iproute2 (<code>ip</code>), nftables/iptables, iputils (<code>ping</code>, <code>traceroute</code>), bind9-utils (<code>dig</code>), openssh.</li>
+    <li><strong>Файловая система</strong>: виртуальная (IndexedDB), <code>/etc/network/interfaces</code>, <code>/etc/hosts</code>, <code>/etc/resolv.conf</code>.</li>
+    <li><strong>systemd-эмуляция</strong>: <code>systemctl start/stop/status</code> для сервисов (nginx, bind9, dhcpd, sshd).</li>
+    <li><strong>Пакеты</strong>: виртуальный <code>apt</code> — установка из курируемого репозитория (эмуляция).</li>
+  </ul>
+
+  <h3>9.5. Windows 10 / Windows Server 2019</h3>
+  <ul>
+    <li><strong>CLI</strong>: <code>cmd</code> (ipconfig, netsh, ping, tracert, route), <code>PowerShell</code> (базовые cmdlets: Get-NetIPAddress, New-NetRoute, Set-NetFirewallRule).</li>
+    <li><strong>GUI-эмуляция</strong> (упрощённая): панель управления, сетевые настройки — через HTML-мокап.</li>
+    <li><strong>Windows Server</strong>: AD DS (пользователи, группы, OU), DNS Server, DHCP Server, IIS, GPO (упрощённо).</li>
+  </ul>
+
+  <div class="callout ok">
+    <strong>Интеграция:</strong> всё через единый интерфейс <code>Terminal</code>, но с разными парсерами и разными движками выполнения (WASM vs state machine).
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ui">
+  <h2><span class="num">10</span>UI/UX и редактор топологии</h2>
+  <p class="lead">Как пользователь строит сеть и взаимодействует с ней.</p>
+
+  <h3>10.1. Основные экраны</h3>
+  <div class="grid grid-3">
+    <div class="card"><h4>Экран лаборатории</h4><p>Канвас топологии + панель устройств + инспектор.</p></div>
+    <div class="card"><h4>Редактор топологии</h4><p>Drag-and-drop, соединения, зоны, метки.</p></div>
+    <div class="card"><h4>Терминал устройства</h4><p>xterm.js с CLI-парсером.</p></div>
+    <div class="card"><h4>Инспектор пакетов</h4><p>Wireshark-стиль, анимация пути.</p></div>
+    <div class="card"><h4>Диагностика</h4><p>ping/traceroute/show-панели.</p></div>
+    <div class="card"><h4>Миссии</h4><p>Список задач, прогресс, автопроверка.</p></div>
+    <div class="card"><h4>Экзамен</h4><p>Таймер, блокировка подсказок.</p></div>
+    <div class="card"><h4>Маркетплейс</h4><p>Каталог лабораторий с рейтингами.</p></div>
+    <div class="card"><h4>Настройки</h4><p>Тема, язык, размер шрифта, офлайн.</p></div>
+  </div>
+
+  <h3>10.2. Редактор топологии</h3>
+  <h4>Функции</h4>
+  <ul>
+    <li><strong>Drag-and-drop</strong> устройств из палитры.</li>
+    <li><strong>Соединение</strong>: клик по порту → клик по порту другого устройства.</li>
+    <li><strong>Валидация</strong>: нельзя соединить несовместимые порты (оптика с медью), нельзя создать петлю в STP-зоне без предупреждения.</li>
+    <li><strong>Автоматическая раскладка</strong> (force-directed layout) для больших топологий.</li>
+    <li><strong>Зоны</strong>: офис, ДЦ, филиал — визуальные группы.</li>
+    <li><strong>Метки и комментарии</strong>: текстовые аннотации на канвасе.</li>
+    <li><strong>Мини-карта</strong> для навигации по большой топологии.</li>
+    <li><strong>Зум/панорамирование</strong>: колесо мыши, drag по фону.</li>
+    <li><strong>Поиск</strong>: по имени устройства, IP, MAC.</li>
+  </ul>
+
+  <h4>Режимы канваса</h4>
+  <table>
+    <thead><tr><th>Режим</th><th>Что видно</th></tr></thead>
+    <tbody>
+      <tr><td>Логический</td><td>Устройства и соединения (по умолчанию)</td></tr>
+      <tr><td>Физический</td><td>Стойки, кабели, расстояния</td></tr>
+      <tr><td>Рентген</td><td>MAC-таблицы, ARP, VLAN-теги на портах</td></tr>
+      <tr><td>Маршруты</td><td>Пути между сетями, метрики</td></tr>
+      <tr><td>Трафик</td><td>Анимация пакетов, загрузка каналов</td></tr>
+    </tbody>
+  </table>
+
+  <h3>10.3. Терминал</h3>
+  <ul>
+    <li><strong>xterm.js</strong> с темами и настройкой шрифта.</li>
+    <li><strong>Вкладки</strong>: несколько терминалов одновременно.</li>
+    <li><strong>Сплит</strong>: два терминала рядом (для сравнения).</li>
+    <li><strong>Копирование</strong> вывода (например, <code>show run</code>).</li>
+    <li><strong>Автодополнение</strong> по Tab, подсказки по <code>?</code>.</li>
+    <li><strong>Поиск</strong> по истории вывода.</li>
+    <li><strong>Горячие клавиши</strong>: Ctrl+C (прервать), Ctrl+Z (выход из режима).</li>
+  </ul>
+
+  <h3>10.4. Инспектор пакетов (Wireshark-стиль)</h3>
+  <ul>
+    <li>Список пакетов: время, src, dst, protocol, length, info.</li>
+    <li>Раскрытие заголовков: Ethernet → IP → TCP → app.</li>
+    <li>Фильтры: <code>ip.addr == 192.168.1.1</code>, <code>tcp.port == 80</code>.</li>
+    <li>Цветовая раскраска по протоколу.</li>
+    <li>Экспорт в pcap (для использования в реальном Wireshark).</li>
+    <li>«Заморозка» пакета и изучение.</li>
+  </ul>
+
+  <h3>10.5. Горячие клавиши и доступность</h3>
+  <ul>
+    <li><code>Ctrl+S</code> — сохранить, <code>Ctrl+Z</code> — отменить, <code>Ctrl+Shift+Z</code> — повторить.</li>
+    <li><code>Ctrl+K</code> — командная палитра (быстрый доступ к функциям).</li>
+    <li><strong>Полное клавиатурное управление</strong> — для доступности.</li>
+    <li><strong>Web Speech API</strong> — озвучка CLI для незрячих (v2).</li>
+    <li><strong>Тёмная/светлая тема</strong>, контрастный режим.</li>
+  </ul>
+
+  <h3>10.6. Дизайн-система</h3>
+  <ul>
+    <li><strong>Компоненты</strong>: кнопки, поля, дропдауны, модалки, тултипы, тосты.</li>
+    <li><strong>Токены</strong>: цвета, отступы, типографика (CSS-переменные).</li>
+    <li><strong>Стиль</strong>: тёмный «сетевой» вайб, моноширинный шрифт для терминалов, акценты cyan/violet.</li>
+    <li><strong>Иконки</strong>: SVG-иконки устройств (роутер, коммутатор, сервер, firewall).</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="pedagogy">
+  <h2><span class="num">11</span>Педагогический движок</h2>
+  <p class="lead">Как мы учим, а не просто симулируем.</p>
+
+  <h3>11.1. Структура миссии</h3>
+  <pre>{
+  "id": "mission-001",
+  "title": "Интернет пропал у Васи",
+  "difficulty": "beginner",
+  "description": "У ПК Васи нет доступа в интернет. Найдите и устраните неисправность.",
+  "initialTopology": "topology.json",
+  "brokenState": { "device": "pc-vasya", "issue": "wrong-gateway" },
+  "goal": {
+    "type": "connectivity",
+    "checks": [
+      { "from": "pc-vasya", "to": "8.8.8.8", "protocol": "icmp" },
+      { "from": "pc-vasya", "to": "google.com", "protocol": "dns" }
+    ]
+  },
+  "hints": [
+    "Проверьте настройки IP на ПК.",
+    "Проверьте, совпадает ли шлюз с адресом роутера."
+  ],
+  "solution": "ip route add default via 192.168.1.1",
+  "timeLimit": 600
+}</pre>
+
+  <h3>11.2. Типы проверок</h3>
+  <table>
+    <thead><tr><th>Тип</th><th>Что проверяет</th></tr></thead>
+    <tbody>
+      <tr><td>Connectivity</td><td>ping/traceroute между узлами</td></tr>
+      <tr><td>ConfigDiff</td><td>Сравнение running-config с эталоном</td></tr>
+      <tr><td>State</td><td>Наличие маршрута, ARP, DHCP-аренды</td></tr>
+      <tr><td>Packet</td><td>Прохождение пакета с определёнными заголовками</td></tr>
+      <tr><td>Security</td><td>Порт закрыт/открыт, пароль установлен</td></tr>
+      <tr><td>Performance</td><td>Задержка, потери в пределах нормы</td></tr>
+    </tbody>
+  </table>
+
+  <h3>11.3. Автопроверка</h3>
+  <ul>
+    <li><strong>Проверка конечного состояния</strong>, а не последовательности команд — студент свободен в решениях.</li>
+    <li><strong>Дифф</strong>: сравнение running-config с эталоном, с учётом допустимых вариантов.</li>
+    <li><strong>Сид</strong>: для случайных элементов (IP-адреса, порядок) — фиксированный, чтобы проверка была воспроизводимой.</li>
+    <li><strong>Отчёт</strong>: какие проверки пройдены/провалены, что ожидалось.</li>
+  </ul>
+
+  <h3>11.4. Генератор неисправностей</h3>
+  <ul>
+    <li><strong>Каталог неисправностей</strong>: обрыв кабеля, неверная маска, конфликт IP, петля STP, неверный VLAN, ACL блокирует трафик, DNS не отвечает, NAT не настроен.</li>
+    <li><strong>Случайная генерация</strong>: выбор N неисправностей из каталога, применение к случайным устройствам.</li>
+    <li><strong>Сложность</strong>: 1 неисправность (новичок) → 5+ (продвинутый).</li>
+    <li><strong>Подсказки</strong>: по запросу, с штрафом к рейтингу.</li>
+  </ul>
+
+  <h3>11.5. Режим экзамена</h3>
+  <ul>
+    <li>Таймер, блокировка подсказок, блокировка просмотра решения.</li>
+    <li>Случайная топология и задание.</li>
+    <li>Отчёт после экзамена: что получилось, что нет, рекомендации.</li>
+  </ul>
+
+  <h3>11.6. Дифф-режим</h3>
+  <ul>
+    <li>Показ изменений в сети после действий студента (как <code>git diff</code> для конфигов).</li>
+    <li>Возможность откатить к предыдущему состоянию.</li>
+    <li>История действий с таймлайном.</li>
+  </ul>
+
+  <h3>11.7. Геймификация</h3>
+  <ul>
+    <li><strong>Дерево навыков</strong>: от «воткни кабель» до «настрой BGP в ДЦ».</li>
+    <li><strong>Достижения</strong>: бейджи за прохождение миссий, серии, скорость.</li>
+    <li><strong>Рейтинг решений</strong>: после миссии — оценка эффективности (команды, время, оптимальность).</li>
+    <li><strong>Лидерборд</strong>: по миссиям, по курсам.</li>
+  </ul>
+
+  <h3>11.8. Курсы и учебные траектории</h3>
+  <ul>
+    <li><strong>«Основы сетей»</strong> — от кабеля до первого ping.</li>
+    <li><strong>«Linux-администратор»</strong> — iproute2, nftables, ssh.</li>
+    <li><strong>«Cisco CCNA»</strong> — VLAN, OSPF, ACL, NAT.</li>
+    <li><strong>«Дата-центр»</strong> — spine-leaf, BGP, VXLAN.</li>
+    <li><strong>«Безопасность»</strong> — firewall, VPN, 802.1X.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="backend">
+  <h2><span class="num">12</span>Бэкенд и инфраструктура</h2>
+  <p class="lead">Что нужно для гибридного режима и продакшена.</p>
+
+  <h3>12.1. Сервисы</h3>
+  <table>
+    <thead><tr><th>Сервис</th><th>Технология</th><th>Назначение</th></tr></thead>
+    <tbody>
+      <tr><td>API</td><td>Node.js (Fastify) + TypeScript</td><td>REST + WebSocket</td></tr>
+      <tr><td>Аутентификация</td><td>Keycloak</td><td>OIDC, SSO, LTI 1.3</td></tr>
+      <tr><td>База данных</td><td>PostgreSQL 16</td><td>Пользователи, лаборатории, метаданные</td></tr>
+      <tr><td>Хранилище</td><td>S3-совместимое (MinIO)</td><td>JSON, ассеты, pcap</td></tr>
+      <tr><td>Поиск</td><td>Elasticsearch / Meilisearch</td><td>Маркетплейс</td></tr>
+      <tr><td>Оркестратор</td><td>Nomad или Kubernetes</td><td>Запуск Linux/Windows-контейнеров</td></tr>
+      <tr><td>Очередь</td><td>Redis / NATS</td><td>Задачи, события</td></tr>
+      <tr><td>Мониторинг</td><td>Prometheus + Grafana + Loki</td><td>Метрики, логи, алерты</td></tr>
+      <tr><td>CI/CD</td><td>GitLab CI / GitHub Actions</td><td>Сборка, тесты, деплой</td></tr>
+    </tbody>
+  </table>
+
+  <h3>12.2. Гибридный режим</h3>
+  <ul>
+    <li><strong>Лёгкий режим</strong>: всё в браузере, offline PWA. Для 90% сценариев.</li>
+    <li><strong>Тяжёлый режим</strong>: контейнер с полноценной ОС на бэкенде, доступ через WebSocket + xterm.js.</li>
+    <li><strong>Бесплатный лимит</strong>: 1 тяжёлый контейнер, 30 мин/день.</li>
+    <li><strong>Платный</strong>: несколько контейнеров, дольше, приоритет.</li>
+  </ul>
+
+  <h3>12.3. On-prem развёртывание</h3>
+  <ul>
+    <li><strong>Docker Compose</strong> — для учебных центров, желающих развернуть у себя.</li>
+    <li><strong>Helm-чарты</strong> — для вузов с K8s.</li>
+    <li><strong>Без телеметрии</strong> — опция для приватности.</li>
+  </ul>
+
+  <h3>12.4. Масштабирование</h3>
+  <ul>
+    <li><strong>Горизонтальное</strong>: API — stateless, реплики за балансировщиком.</li>
+    <li><strong>Контейнеры</strong>: пул из N нод, автоскейлинг по загрузке.</li>
+    <li><strong>БД</strong>: реплики, шардинг по tenant (для B2B).</li>
+    <li><strong>CDN</strong>: статика, WASM-ассеты.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="data">
+  <h2><span class="num">13</span>Модель данных и формат лабораторий</h2>
+  <p class="lead">Открытый формат — залог экосистемы.</p>
+
+  <h3>13.1. JSON-формат топологии</h3>
+  <pre>{
+  "version": "1.0",
+  "meta": {
+    "id": "lab-001",
+    "title": "Домашняя сеть",
+    "author": "instructor@example.com",
+    "license": "CC-BY-4.0",
+    "created": "2026-01-15T10:00:00Z",
+    "tags": ["beginner", "home", "nat"],
+    "difficulty": "beginner"
+  },
+  "simulation": {
+    "seed": 42,
+    "timeScale": 1,
+    "lod": "full"
+  },
+  "nodes": [
+    {
+      "id": "pc-1",
+      "type": "pc",
+      "os": "ubuntu-22.04",
+      "position": { "x": 100, "y": 200 },
+      "config": {
+        "hostname": "pc-1",
+        "interfaces": [
+          { "name": "eth0", "ip": "192.168.1.10/24", "gateway": "192.168.1.1" }
+        ]
+      }
+    },
+    {
+      "id": "sw-1",
+      "type": "switch-l2",
+      "os": "cisco-ios-15",
+      "position": { "x": 300, "y": 200 },
+      "config": {
+        "hostname": "sw-1",
+        "vlans": [{ "id": 10, "name": "LAN" }],
+        "interfaces": [
+          { "name": "Gi0/1", "mode": "access", "vlan": 10 }
+        ]
+      }
+    }
+  ],
+  "links": [
+    { "id": "l1", "from": "pc-1:eth0", "to": "sw-1:Gi0/1", "type": "copper", "length": 5 }
+  ],
+  "missions": [
+    { "id": "m1", "goal": { "type": "connectivity", "from": "pc-1", "to": "8.8.8.8" } }
+  ]
+}</pre>
+
+  <h3>13.2. Версионирование</h3>
+  <ul>
+    <li><code>version</code> — семантическое версионирование формата.</li>
+    <li><strong>Миграции</strong>: скрипты для конвертации старых версий.</li>
+    <li><strong>Обратная совместимость</strong>: новые поля — опциональны.</li>
+  </ul>
+
+  <h3>13.3. Git-интеграция</h3>
+  <ul>
+    <li>Каждая лаборатория — репозиторий.</li>
+    <li>Студент коммитит изменения конфигов.</li>
+    <li>Преподаватель видит историю и диффы.</li>
+    <li>Возможность PR-ревью конфигураций.</li>
+  </ul>
+
+  <h3>13.4. Импорт/экспорт</h3>
+  <ul>
+    <li><strong>Экспорт в JSON</strong> — стандартный формат.</li>
+    <li><strong>Экспорт конфигов</strong>: <code>running-config</code> (Cisco), <code>/etc/network/interfaces</code> (Linux), <code>export</code> (Mikrotik).</li>
+    <li><strong>Импорт из GNS3/EVE-NG</strong> (частично) — привлечение сообщества.</li>
+    <li><strong>Экспорт pcap</strong> — для анализа в реальном Wireshark.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="security">
+  <h2><span class="num">14</span>Безопасность</h2>
+  <p class="lead">Безопасность платформы и симуляция безопасности.</p>
+
+  <h3>14.1. Безопасность платформы</h3>
+  <ul>
+    <li><strong>Аутентификация</strong>: OIDC, MFA (TOTP), SSO для B2B.</li>
+    <li><strong>Авторизация</strong>: RBAC (студент, преподаватель, админ, гость).</li>
+    <li><strong>Изоляция контейнеров</strong>: отдельная сеть, ограничение ресурсов, seccomp/AppArmor.</li>
+    <li><strong>Защита от инъекций</strong>: парсер CLI не должен выполнять реальные команды на хосте.</li>
+    <li><strong>Аудит</strong>: логи действий пользователей.</li>
+    <li><strong>GDPR</strong>: согласие, удаление данных, экспорт.</li>
+    <li><strong>Rate limiting</strong>: защита API.</li>
+    <li><strong>WAF</strong>: Cloudflare или аналог.</li>
+  </ul>
+
+  <h3>14.2. Симуляция безопасности (обучение)</h3>
+  <ul>
+    <li><strong>Уязвимости в конфигах</strong>: открытый Telnet, слабый пароль, неправильный ACL, отсутствие NAT, дефолтные креды.</li>
+    <li><strong>CTF-миссии</strong>: «найди уязвимость и получи флаг».</li>
+    <li><strong>Атаки (эмуляция)</strong>: ARP-спуфинг, DHCP starvation, VLAN hopping — учебные сценарии с защитой (DAI, port-security, private VLAN).</li>
+    <li><strong>Изоляция</strong>: всё в песочнице, никакого реального воздействия.</li>
+  </ul>
+
+  <div class="callout danger">
+    <strong>Важно:</strong> симулятор не должен позволять использовать себя как платформу для реальных атак. Изоляция контейнеров и запрет на исходящий трафик из песочницы — обязательны.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="testing">
+  <h2><span class="num">15</span>Тестирование и QA</h2>
+  <p class="lead">Как обеспечить качество реализма.</p>
+
+  <h3>15.1. Уровни тестирования</h3>
+  <table>
+    <thead><tr><th>Уровень</th><th>Что тестируется</th><th>Инструменты</th></tr></thead>
+    <tbody>
+      <tr><td>Unit</td><td>DES-ядро, парсеры CLI, протоколы</td><td>Vitest, Jest</td></tr>
+      <tr><td>Integration</td><td>Взаимодействие устройств, сходимость протоколов</td><td>Vitest + Playwright</td></tr>
+      <tr><td>E2E</td><td>UI-сценарии, миссии</td><td>Playwright, Cypress</td></tr>
+      <tr><td>Visual</td><td>Скриншот-тесты канваса и UI</td><td>Playwright + Percy</td></tr>
+      <tr><td>Performance</td><td>Скорость симуляции 100+ устройств</td><td>k6, WebPageTest</td></tr>
+      <tr><td>Security</td><td>Изоляция, инъекции</td><td>OWASP ZAP, Semgrep</td></tr>
+    </tbody>
+  </table>
+
+  <h3>15.2. Специфичные тесты реализма</h3>
+  <ul>
+    <li><strong>Golden tests</strong>: эталонные конфиги и выводы команд сравниваются с реальными устройствами (Cisco, Linux) — записываются в фикстуры.</li>
+    <li><strong>Property-based testing</strong>: для протоколов (например, STP всегда сходится, OSPF всегда находит соседа при корректной конфигурации).</li>
+    <li><strong>Fuzz-тестирование</strong>: парсер CLI должен корректно обрабатывать любой ввод без падений.</li>
+    <li><strong>Сравнение с реальностью</strong>: периодически запускать сценарии на реальном оборудовании и сравнивать выводы.</li>
+  </ul>
+
+  <h3>15.3. Тестовые данные</h3>
+  <ul>
+    <li><strong>Библиотека топологий</strong>: дом, офис, ДЦ, филиал — с эталонными конфигами.</li>
+    <li><strong>Библиотека миссий</strong>: 100+ сценариев с известными решениями.</li>
+    <li><strong>Библиотека неисправностей</strong>: каталог с ожидаемыми симптомами.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="devops">
+  <h2><span class="num">16</span>DevOps, CI/CD, релизы</h2>
+  <p class="lead">Как мы поставляем и поддерживаем.</p>
+
+  <h3>16.1. Репозитории</h3>
+  <ul>
+    <li><code>netsim-core</code> — DES-ядро (публичный).</li>
+    <li><code>netsim-ui</code> — React-приложение (публичный).</li>
+    <li><code>netsim-devices</code> — модели устройств и CLI-парсеры (публичный).</li>
+    <li><code>netsim-backend</code> — API и оркестратор (публичный, AGPL).</li>
+    <li><code>netsim-labs</code> — библиотека лабораторий (CC-BY).</li>
+  </ul>
+
+  <h3>16.2. CI/CD пайплайн</h3>
+  <ol>
+    <li><strong>Pre-commit</strong>: линтеры (ESLint, Prettier), typecheck, unit-тесты.</li>
+    <li><strong>PR</strong>: полный набор тестов, preview-деплой (Vercel/Netlify), визуальные диффы.</li>
+    <li><strong>Merge в main</strong>: сборка, публикация пакетов (npm), деплой на staging.</li>
+    <li><strong>Релиз</strong>: семантическое версионирование, changelog, тег, деплой на prod.</li>
+  </ol>
+
+  <h3>16.3. Окружения</h3>
+  <table>
+    <thead><tr><th>Окружение</th><th>Назначение</th></tr></thead>
+    <tbody>
+      <tr><td>dev</td><td>Локальная разработка</td></tr>
+      <tr><td>preview</td><td>PR-превью</td></tr>
+      <tr><td>staging</td><td>Тестирование перед релизом</td></tr>
+      <tr><td>prod</td><td>Продакшен</td></tr>
+    </tbody>
+  </table>
+
+  <h3>16.4. Релизный цикл</h3>
+  <ul>
+    <li><strong>Еженедельные</strong> минорные релизы (новые фичи).</li>
+    <li><strong>Ежемесячные</strong> мажорные (новые устройства, протоколы).</li>
+    <li><strong>Хотфиксы</strong> — по необходимости.</li>
+    <li><strong>LTS-версии</strong> — раз в полгода, для B2B.</li>
+  </ul>
+
+  <h3>16.5. Мониторинг</h3>
+  <ul>
+    <li><strong>Метрики</strong>: DAU/MAU, ошибки, latency, использование контейнеров.</li>
+    <li><strong>Логи</strong>: структурированные (JSON), корреляция по trace ID.</li>
+    <li><strong>Алерты</strong>: PagerDuty/Slack при деградации.</li>
+    <li><strong>RUM</strong>: Real User Monitoring для UI.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="phases">
+  <h2><span class="num">17</span>Фазы и дорожная карта</h2>
+  <p class="lead">18 месяцев от MVP до v2.0.</p>
+
+  <div class="timeline">
+    <div class="tl-item p1">
+      <h4><span class="badge b-p1">Фаза 1</span> MVP — «Первая сеть»</h4>
+      <div class="period">Месяцы 1–4</div>
+      <ul>
+        <li>DES-ядро на TypeScript (Web Worker).</li>
+        <li>Редактор топологии: drag-and-drop, соединения.</li>
+        <li>3 устройства: ПК (Linux WASM), коммутатор L2, роутер Cisco IOS.</li>
+        <li>40 команд CLI Cisco, ping, ARP, статическая маршрутизация.</li>
+        <li>Терминал (xterm.js), сохранение/загрузка JSON.</li>
+        <li>Инспектор пакетов (базовый).</li>
+        <li>Деплой: Vercel + PWA.</li>
+      </ul>
+      <div class="metrics">
+        <div class="metric"><div class="value">3</div><div class="label">Устройства</div></div>
+        <div class="metric"><div class="value">40+</div><div class="label">CLI-команд</div></div>
+        <div class="metric"><div class="value">4</div><div class="label">Месяца</div></div>
+      </div>
+    </div>
+
+    <div class="tl-item p2">
+      <h4><span class="badge b-p2">Фаза 2</span> v1.0 — «Домашняя лаборатория»</h4>
+      <div class="period">Месяцы 5–8</div>
+      <ul>
+        <li>WASM-сборки iproute2, nftables, busybox, dig.</li>
+        <li>Серверы: Debian/Ubuntu (nginx, bind9, dhcpd).</li>
+        <li>VLAN, STP, DHCP, DNS, NAT.</li>
+        <li>Mikrotik RouterOS, OpenWRT (базовые команды).</li>
+        <li>Инспектор пакетов Wireshark-стиль с фильтрами.</li>
+        <li>Миссии с автопроверкой (10+ сценариев).</li>
+        <li>PWA офлайн-режим.</li>
+      </ul>
+      <div class="metrics">
+        <div class="metric"><div class="value">8</div><div class="label">Устройств</div></div>
+        <div class="metric"><div class="value">150+</div><div class="label">CLI-команд</div></div>
+        <div class="metric"><div class="value">10+</div><div class="label">Миссий</div></div>
+      </div>
+    </div>
+
+    <div class="tl-item p3">
+      <h4><span class="badge b-p3">Фаза 3</span> v1.5 — «Офис и филиал»</h4>
+      <div class="period">Месяцы 9–12</div>
+      <ul>
+        <li>OSPF, EIGRP, ACL, NAT с перегрузкой.</li>
+        <li>Firewall (pfSense-эмуляция), VPN (IPsec).</li>
+        <li>Windows Server (AD, DNS, DHCP, IIS — симуляция).</li>
+        <li>Генератор неисправностей, режим экзамена.</li>
+        <li>Дифф-режим, история действий.</li>
+        <li>Бэкенд: аутентификация, облачное хранение, гибридный режим (Docker).</li>
+        <li>Маркетплейс лабораторий (v1).</li>
+      </ul>
+      <div class="metrics">
+        <div class="metric"><div class="value">15</div><div class="label">Устройств</div></div>
+        <div class="metric"><div class="value">300+</div><div class="label">CLI-команд</div></div>
+        <div class="metric"><div class="value">50+</div><div class="label">Миссий</div></div>
+      </div>
+    </div>
+
+    <div class="tl-item p4">
+      <h4><span class="badge b-p4">Фаза 4</span> v2.0 — «Дата-центр»</h4>
+      <div class="period">Месяцы 13–18</div>
+      <ul>
+        <li>Spine-leaf топологии, BGP, VXLAN (эмуляция).</li>
+        <li>Масштаб 100+ устройств: шардинг, LOD, ленивая симуляция.</li>
+        <li>Мультиплеер: совместная работа, роли.</li>
+        <li>CTF-режим, уязвимости в конфигах.</li>
+        <li>Wi-Fi с RSSI-моделью, интерференция.</li>
+        <li>Экспорт конфигов в реальное оборудование.</li>
+        <li>LTI-интеграция с LMS, SSO для вузов.</li>
+        <li>On-prem развёртывание (Docker Compose, Helm).</li>
+      </ul>
+      <div class="metrics">
+        <div class="metric"><div class="value">25+</div><div class="label">Устройств</div></div>
+        <div class="metric"><div class="value">500+</div><div class="label">CLI-команд</div></div>
+        <div class="metric"><div class="value">100+</div><div class="label">Миссий</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="team">
+  <h2><span class="num">18</span>Команда и роли</h2>
+  <p class="lead">Кто нужен для реализации.</p>
+
+  <h3>18.1. Минимальная команда MVP (4–5 чел.)</h3>
+  <table>
+    <thead><tr><th>Роль</th><th>Зона ответственности</th><th>FTE</th></tr></thead>
+    <tbody>
+      <tr><td>Tech Lead / Архитектор</td><td>Архитектура, DES-ядро, ревью</td><td>1.0</td></tr>
+      <tr><td>Frontend-разработчик</td><td>UI, редактор топологии, терминал</td><td>1.0</td></tr>
+      <tr><td>Backend / DevOps</td><td>API, инфраструктура, CI/CD</td><td>0.5–1.0</td></tr>
+      <tr><td>Сетевой инженер / контент</td><td>Модели устройств, CLI, миссии</td><td>1.0</td></tr>
+      <tr><td>UX/UI-дизайнер</td><td>Дизайн-система, прототипы</td><td>0.5</td></tr>
+    </tbody>
+  </table>
+
+  <h3>18.2. Расширенная команда (v1.5+)</h3>
+  <ul>
+    <li>+2 frontend (сложный UI, мультиплеер).</li>
+    <li>+1 backend (оркестратор, масштаб).</li>
+    <li>+1 QA-инженер (тесты реализма).</li>
+    <li>+1 технический писатель (документация, курсы).</li>
+    <li>+1 продакт-менеджер (приоритеты, GTM).</li>
+    <li>+1 community-менеджер (маркетплейс, контрибьюторы).</li>
+  </ul>
+
+  <h3>18.3. Внешние подрядчики</h3>
+  <ul>
+    <li>Дизайн иконок устройств — фриланс.</li>
+    <li>Запись видеокурсов — партнёр.</li>
+    <li>Юридические консультации (open-source лицензии, GDPR).</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="budget">
+  <h2><span class="num">19</span>Бюджет и ресурсы</h2>
+  <p class="lead">Оценка затрат на 18 месяцев.</p>
+
+  <h3>19.1. Инфраструктура (ежемесячно)</h3>
+  <table>
+    <thead><tr><th>Статья</th><th>MVP</th><th>v1.0</th><th>v2.0</th></tr></thead>
+    <tbody>
+      <tr><td>Хостинг фронтенда (Vercel)</td><td>$20</td><td>$50</td><td>$200</td></tr>
+      <tr><td>API + БД (Railway/Fly.io)</td><td>$25</td><td>$150</td><td>$500</td></tr>
+      <tr><td>Контейнеры (гибрид)</td><td>$0</td><td>$200</td><td>$1 000</td></tr>
+      <tr><td>Object Storage + CDN</td><td>$10</td><td>$50</td><td>$200</td></tr>
+      <tr><td>Мониторинг (Grafana Cloud)</td><td>$0</td><td>$50</td><td>$200</td></tr>
+      <tr><td>Прочее (домен, SSL, инструменты)</td><td>$20</td><td>$50</td><td>$100</td></tr>
+      <tr><td><strong>Итого/мес</strong></td><td><strong>$75</strong></td><td><strong>$550</strong></td><td><strong>$2 200</strong></td></tr>
+    </tbody>
+  </table>
+
+  <h3>19.2. Команда (ориентир, $)</h3>
+  <p>В зависимости от региона — от $5k до $15k на человека в месяц. Для оценки возьмём среднее $8k.</p>
+  <ul>
+    <li>MVP (5 чел., 4 мес.): ~$160k.</li>
+    <li>v1.0 (6 чел., 4 мес.): ~$192k.</li>
+    <li>v1.5 (8 чел., 4 мес.): ~$256k.</li>
+    <li>v2.0 (10 чел., 6 мес.): ~$480k.</li>
+    <li><strong>Итого на 18 мес.</strong>: ~$1.1M (без учёта инфраструктуры и маркетинга).</li>
+  </ul>
+
+  <h3>19.3. Источники финансирования</h3>
+  <ul>
+    <li><strong>Open-source гранты</strong>: NLnet, Mozilla, Open Technology Fund.</li>
+    <li><strong>Образовательные гранты</strong>: Erasmus+, вузы.</li>
+    <li><strong>Венчурные инвестиции</strong>: EdTech-фонды.</li>
+    <li><strong>Revenue</strong>: подписка B2B (вузы), платные паки лабораторий, сертификация.</li>
+    <li><strong>Партнёрства</strong>: Cisco, Mikrotik, учебные центры.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="risks">
+  <h2><span class="num">20</span>Риски и митигация</h2>
+  <p class="lead">Что может пойти не так и как реагируем.</p>
+
+  <table>
+    <thead><tr><th>Риск</th><th>Вероятность</th><th>Влияние</th><th>Митигация</th></tr></thead>
+    <tbody>
+      <tr><td>Слишком большой scope → не запустим MVP</td><td><span class="badge b-danger">Высокая</span></td><td><span class="badge b-danger">Критично</span></td><td>Строгая фазировка, MVP за 4 мес., заморозка scope</td></tr>
+      <tr><td>DES-ядро не справится с масштабом 500+ устройств</td><td><span class="badge b-warn">Средняя</span></td><td><span class="badge b-warn">Высокое</span></td><td>LOD, шардинг, Web Workers, ранние бенчмарки</td></tr>
+      <tr><td>WASM Linux не даст нужного реализма</td><td><span class="badge b-warn">Средняя</span></td><td><span class="badge b-warn">Среднее</span></td><td>Гибрид с бэкендом как fallback</td></tr>
+      <tr><td>Юридические ограничения на эмуляцию Cisco IOS</td><td><span class="badge b-warn">Средняя</span></td><td><span class="badge b-danger">Высокое</span></td><td>Не использовать проприетарные образы, только CLI-симуляция; консультация с юристом</td></tr>
+      <tr><td>Конкуренты выпустят похожий продукт</td><td><span class="badge b-warn">Средняя</span></td><td><span class="badge b-warn">Среднее</span></td><td>Открытость и сообщество как ров; быстрый темп</td></tr>
+      <tr><td>Сообщество не подхватит</td><td><span class="badge b-warn">Средняя</span></td><td><span class="badge b-warn">Среднее</span></td><td>Активная работа с образовательными сообществами, гранты контрибьюторам</td></tr>
+      <tr><td>Стоимость контейнеров превысит бюджет</td><td><span class="badge b-warn">Средняя</span></td><td><span class="badge b-warn">Среднее</span></td><td>Freemium-лимиты, автоскейлинг, оптимизация</td></tr>
+      <tr><td>Утечка данных пользователей</td><td><span class="badge b-ok">Низкая</span></td><td><span class="badge b-danger">Критично</span></td><td>Минимум PII, шифрование, аудит</td></tr>
+      <tr><td>Технический долг затормозит развитие</td><td><span class="badge b-warn">Средняя</span></td><td><span class="badge b-warn">Среднее</span></td><td>Code review, тесты, рефакторинг-спринты</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================ -->
+<section id="kpi">
+  <h2><span class="num">21</span>Метрики и KPI</h2>
+  <p class="lead">Как измеряем успех.</p>
+
+  <h3>21.1. Продуктовые метрики</h3>
+  <div class="metrics">
+    <div class="metric"><div class="value">10k</div><div class="label">MAU к 18 мес.</div></div>
+    <div class="metric"><div class="value">40%</div><div class="label">Retention D30</div></div>
+    <div class="metric"><div class="value">100+</div><div class="label">Миссий</div></div>
+    <div class="metric"><div class="value">500+</div><div class="label">Лабораторий в маркетплейсе</div></div>
+  </div>
+
+  <h3>21.2. Технические метрики</h3>
+  <ul>
+    <li><strong>Производительность</strong>: 100 устройств — 60 FPS в UI, &lt;100 мс на событие.</li>
+    <li><strong>Uptime</strong>: 99.9% для API.</li>
+    <li><strong>Latency</strong>: P95 API &lt; 200 мс.</li>
+    <li><strong>Размер бандла</strong>: initial &lt; 500 KB gzip, WASM-модули lazy-load.</li>
+    <li><strong>Покрытие тестами</strong>: ядро &gt; 80%, UI &gt; 60%.</li>
+  </ul>
+
+  <h3>21.3. Педагогические метрики</h3>
+  <ul>
+    <li><strong>Completion rate</strong>: % студентов, завершивших курс.</li>
+    <li><strong>Time to solve</strong>: среднее время миссии vs. эталон.</li>
+    <li><strong>Success rate</strong>: % миссий, решённых с первой попытки.</li>
+    <li><strong>NPS</strong>: &gt; 50 среди преподавателей.</li>
+  </ul>
+
+  <h3>21.4. Бизнес-метрики</h3>
+  <ul>
+    <li><strong>Конверсия free → paid</strong>: 5% (B2C), 20% (B2B).</li>
+    <li><strong>ARPU</strong>: $5 (B2C), $2000/год (B2B вуз).</li>
+    <li><strong>CAC &lt; LTV/3</strong>.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="community">
+  <h2><span class="num">22</span>Сообщество и открытый код</h2>
+  <p class="lead">Как строим экосистему.</p>
+
+  <h3>22.1. Лицензирование</h3>
+  <ul>
+    <li><strong>Ядро (DES, устройства)</strong>: MIT — максимальная свобода для интеграций.</li>
+    <li><strong>UI</strong>: AGPL — защита от закрытых форков SaaS.</li>
+    <li><strong>Лаборатории</strong>: CC-BY-4.0 — преподаватели могут свободно использовать и адаптировать.</li>
+    <li><strong>Документация</strong>: CC-BY-SA.</li>
+  </ul>
+
+  <h3>22.2. Управление проектом</h3>
+  <ul>
+    <li><strong>Roadmap</strong> публичный (GitHub Projects).</li>
+    <li><strong>RFC-процесс</strong> для крупных изменений.</li>
+    <li><strong>Maintainers</strong> — из активных контрибьюторов.</li>
+    <li><strong>Code of Conduct</strong> — Contributor Covenant.</li>
+  </ul>
+
+  <h3>22.3. Привлечение контрибьюторов</h3>
+  <ul>
+    <li><strong>Good first issues</strong> — простые задачи для новичков.</li>
+    <li><strong>Hacktoberfest</strong> — участие.</li>
+    <li><strong>Bug bounty</strong> — за критические уязвимости.</li>
+    <li><strong>Гранты</strong> — микрогранты за крупные фичи.</li>
+    <li><strong>Митапы и конференции</strong> — доклады.</li>
+  </ul>
+
+  <h3>22.4. Маркетплейс лабораторий</h3>
+  <ul>
+    <li><strong>Авторы</strong>: преподаватели, студенты, энтузиасты.</li>
+    <li><strong>Модерация</strong>: ревью, проверка на качество и безопасность.</li>
+    <li><strong>Монетизация</strong>: бесплатные и платные лаборатории (комиссия платформы 20%).</li>
+    <li><strong>Рейтинги и отзывы</strong>.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="gtm">
+  <h2><span class="num">23</span>Выход на рынок (GTM)</h2>
+  <p class="lead">Как приводим пользователей.</p>
+
+  <h3>23.1. Целевые сегменты</h3>
+  <ol>
+    <li><strong>B2C студенты</strong> — через контент-маркетинг, YouTube, Reddit.</li>
+    <li><strong>B2B вузы</strong> — прямые продажи, пилоты, LTI-интеграция.</li>
+    <li><strong>B2B учебные центры</strong> — партнёрства, white-label.</li>
+    <li><strong>B2B компании</strong> — тесты для джунов.</li>
+  </ol>
+
+  <h3>23.2. Каналы</h3>
+  <ul>
+    <li><strong>Контент</strong>: блог, YouTube-туториалы, статьи на Habr/Medium.</li>
+    <li><strong>SEO</strong>: «симулятор сетей онлайн», «packet tracer альтернатива».</li>
+    <li><strong>Сообщества</strong>: Reddit r/networking, r/ccna, Discord-серверы.</li>
+    <li><strong>Партнёрства</strong>: Cisco NetAcad, Mikrotik, учебные центры.</li>
+    <li><strong>События</strong>: вебинары, хакатоны, конференции.</li>
+    <li><strong>Реферальная программа</strong>: бонусы за приглашения.</li>
+  </ul>
+
+  <h3>23.3. План запуска</h3>
+  <table>
+    <thead><tr><th>Месяц</th><th>Активность</th></tr></thead>
+    <tbody>
+      <tr><td>M3</td><td>Landing page, сбор email (waitlist)</td></tr>
+      <tr><td>M4</td><td>Запуск MVP, Product Hunt, Hacker News</td></tr>
+      <tr><td>M6</td><td>Первый бесплатный курс, YouTube-канал</td></tr>
+      <tr><td>M8</td><td>Пилоты с 3–5 вузами</td></tr>
+      <tr><td>M12</td><td>Первый платный тариф, B2B-продажи</td></tr>
+      <tr><td>M18</td><td>Масштабирование, международная экспансия</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================ -->
+<section id="appendix">
+  <h2><span class="num">24</span>Приложения</h2>
+  <p class="lead">Дополнительные материалы.</p>
+
+  <h3>Приложение A. Технологический стек (сводка)</h3>
+  <table>
+    <thead><tr><th>Слой</th><th>Технологии</th></tr></thead>
+    <tbody>
+      <tr><td>Frontend</td><td>React 18, TypeScript, Vite, Konva.js, xterm.js, Dexie.js</td></tr>
+      <tr><td>Симуляция</td><td>TypeScript, Web Workers, Emscripten (WASM)</td></tr>
+      <tr><td>Backend</td><td>Node.js (Fastify), PostgreSQL, Redis, MinIO</td></tr>
+      <tr><td>Оркестрация</td><td>Docker, Kubernetes / Nomad</td></tr>
+      <tr><td>Аутентификация</td><td>Keycloak (OIDC, SSO, LTI 1.3)</td></tr>
+      <tr><td>Мониторинг</td><td>Prometheus, Grafana, Loki</td></tr>
+      <tr><td>CI/CD</td><td>GitLab CI / GitHub Actions</td></tr>
+      <tr><td>Хостинг</td><td>Vercel (frontend), Fly.io / Railway (backend)</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Приложение B. Глоссарий</h3>
+  <details>
+    <summary>DES (Discrete Event Simulation)</summary>
+    <p>Дискретно-событийная симуляция — метод моделирования, при котором время продвигается от события к событию, а не непрерывно.</p>
+  </details>
+  <details>
+    <summary>WASM (WebAssembly)</summary>
+    <p>Бинарный формат, позволяющий запускать код на C/C++/Rust в браузере с высокой производительностью.</p>
+  </details>
+  <details>
+    <summary>LOD (Level of Detail)</summary>
+    <p>Уровень детализации — приём, при котором дальние объекты симулируются упрощённо, а ближние — полностью.</p>
+  </details>
+  <details>
+    <summary>PWA (Progressive Web App)</summary>
+    <p>Веб-приложение, которое можно установить на устройство и использовать офлайн.</p>
+  </details>
+  <details>
+    <summary>Spine-Leaf</summary>
+    <p>Архитектура дата-центра, при которой каждый leaf-коммутатор соединён с каждым spine-коммутатором.</p>
+  </details>
+
+  <h3>Приложение C. Чек-лист готовности MVP</h3>
+  <ul>
+    <li>☐ DES-ядро работает в Web Worker, не блокирует UI.</li>
+    <li>☐ Редактор: drag-and-drop, соединения, валидация.</li>
+    <li>☐ 3 устройства: ПК (Linux), коммутатор, роутер Cisco.</li>
+    <li>☐ CLI: 40 команд, автодополнение, история.</li>
+    <li>☐ ping, ARP, статическая маршрутизация работают.</li>
+    <li>☐ Сохранение/загрузка JSON.</li>
+    <li>☐ Инспектор пакетов (базовый).</li>
+    <li>☐ PWA, офлайн-режим.</li>
+    <li>☐ Деплой на прод, домен, SSL.</li>
+    <li>☐ Landing page, документация, 3 демо-лаборатории.</li>
+  </ul>
+
+  <h3>Приложение D. Рекомендуемая литература и источники вдохновения</h3>
+  <ul>
+    <li><strong>Network Simulator проекты</strong>: NetSim (michael-borck), PackeTTrino, Isothrum.</li>
+    <li><strong>DES-библиотеки</strong>: SimPy (Python), JaamSim, AnyLogic.</li>
+    <li><strong>WASM-проекты</strong>: v86, WebContainers, Emscripten.</li>
+    <li><strong>Сетевые эмуляторы</strong>: GNS3, EVE-NG, ContainerLab.</li>
+    <li><strong>Книги</strong>: «Computer Networking: A Top-Down Approach» (Kurose, Ross), «TCP/IP Illustrated» (Stevens).</li>
+    <li><strong>Стандарты</strong>: RFC 791 (IP), RFC 826 (ARP), RFC 2328 (OSPF), RFC 4271 (BGP).</li>
+  </ul>
+
+  <h3>Приложение E. Следующие шаги</h3>
+  <ol>
+    <li>Утвердить план и scope MVP.</li>
+    <li>Собрать команду (4–5 чел.).</li>
+    <li>Создать репозитории и настроить CI/CD.</li>
+    <li>Спроектировать JSON-формат и DES-ядро.</li>
+    <li>Запустить разработку MVP (4 мес.).</li>
+    <li>Параллельно — landing page и waitlist.</li>
+    <li>Запуск MVP, сбор обратной связи, итерации.</li>
+  </ol>
+</section>
+
+</div>
+
+<footer>
+  <div class="container">
+    <p><strong>SA Labs</strong> — Полный план разработки, версия 1.0</p>
+    <p>Документ подготовлен как основа для обсуждения и утверждения. Все оценки — ориентировочные и подлежат уточнению.</p>
+    <p style="margin-top: 16px;">© 2026 · Открытый проект · MIT / AGPL / CC-BY</p>
+  </div>
+</footer>
+
+</body>
+</html>

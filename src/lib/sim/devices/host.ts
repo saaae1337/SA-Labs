@@ -1035,14 +1035,11 @@ export class Host extends SimDevice {
     if (this.os.state === "installing") return "";
     const k = this.os.kind;
     if (k === "windows") {
-      if (this.pwsh) {
-        const isSrv = this.os.distro.includes("Server");
-        return `PS C:\\Users\\${isSrv ? "Administrator" : "Admin"}>`;
-      }
-      const isSrv2 = this.os.distro.includes("Server");
-      const u = isSrv2 ? "Administrator" : "Admin";
-      const cn = this.win.computerName || this.cfg.hostname.toUpperCase();
-      return `${cn}\\${u}> `;
+      // cmd.exe показывает текущий каталог (как в реальной Windows),
+      // PowerShell добавляет префикс PS; имя ПК — только в whoami/net use и т.д.
+      const isSrv = this.os.distro.includes("Server");
+      const u = isSrv ? "Administrator" : "Admin";
+      return this.pwsh ? `PS C:\\Users\\${u}>` : `C:\\Users\\${u}>`;
     }
     if (k === "android") return `u0_a@${this.cfg.hostname}:/ $ `;
     if (this.os.user === "root") return `root@${this.cfg.hostname}:~# `;
