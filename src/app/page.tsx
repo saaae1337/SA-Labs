@@ -1,65 +1,15 @@
-/* SA Labs — лендинг «техпаспорт»: тёплая инженерная бумага, чертёжная схема сети.
-   Ревизия 7.0 — светлая дизайн-система «Тёплый верстак» + физическая топология. */
+/* SA Labs — лендинг REV 8.0 «Живая сеть»: тёмная NOC-эстетика,
+   интерактивное поле топологии (canvas), терминал-автодемо,
+   минималистичная типографика. Контент и факты — без изменений. */
+import type { Viewport } from "next";
 import Link from "next/link";
+import NetField from "@/components/landing/NetField";
+import Terminal from "@/components/landing/Terminal";
 
 /* HTML всегда свежий: старый HTML ссылается на хешированные чанки, удалённые новым билдом */
 export const dynamic = "force-dynamic";
 
-function HeroScheme() {
-  return (
-    <svg viewBox="0 0 1100 300" style={{ display: "block", width: "100%", height: "auto" }} role="img" aria-label="Схема лабораторной сети">
-      <defs>
-        <marker id="dot" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="4" markerHeight="4">
-          <circle cx="4" cy="4" r="3" fill="#9C5B00" />
-        </marker>
-      </defs>
-      {/* сетка */}
-      {Array.from({ length: 21 }, (_, i) => (
-        <line key={`v${i}`} x1={i * 55} y1="0" x2={i * 55} y2="300" stroke="#D9D3C1" strokeWidth="0.6" />
-      ))}
-      {Array.from({ length: 6 }, (_, i) => (
-        <line key={`h${i}`} x1="0" y1={i * 60} x2="1100" y2={i * 60} stroke="#D9D3C1" strokeWidth="0.6" />
-      ))}
-      {/* линки */}
-      <line x1="150" y1="150" x2="380" y2="150" stroke="#201D14" strokeWidth="2" />
-      <line x1="470" y1="150" x2="690" y2="150" stroke="#201D14" strokeWidth="2" />
-      <line x1="780" y1="150" x2="950" y2="150" stroke="#201D14" strokeWidth="2" />
-      <line x1="380" y1="230" x2="380" y2="238" stroke="#D9D3C1" strokeWidth="1.4" />
-      <line x1="690" y1="230" x2="690" y2="238" stroke="#D9D3C1" strokeWidth="1.4" />
-      {/* пакеты */}
-      <rect x="240" y="145" width="10" height="10" fill="#9C5B00">
-        <animate attributeName="x" values="150;380;150" dur="4s" repeatCount="indefinite" />
-      </rect>
-      <rect x="540" y="145" width="10" height="10" fill="#2E6D42">
-        <animate attributeName="x" values="470;690;470" dur="3.2s" repeatCount="indefinite" />
-      </rect>
-      <rect x="830" y="145" width="10" height="10" fill="#201D14">
-        <animate attributeName="x" values="780;950;780" dur="3.6s" repeatCount="indefinite" />
-      </rect>
-      {/* узлы */}
-      {[
-        { x: 105, y: 120, w: 90, h: 60, t: "PC-Вася", s: "linux" },
-        { x: 335, y: 120, w: 90, h: 60, t: "SW-1", s: "vlan·stp" },
-        { x: 595, y: 120, w: 130, h: 60, t: "MT-1 · hEX", s: "routeros 7 · nat" },
-        { x: 860, y: 120, w: 130, h: 60, t: "PVE-1", s: "proxmox ve · vm/ct" },
-      ].map((n, i) => (
-        <g key={i}>
-          <rect x={n.x} y={n.y} width={n.w} height={n.h} fill="#FAF8F1" stroke="#201D14" strokeWidth="1.6" />
-          <path d={`M${n.x} ${n.y + 8}V${n.y}H${n.x + 8}`} stroke="#9C5B00" strokeWidth="1.6" fill="none" />
-          <path d={`M${n.x + n.w - 8} ${n.y}H${n.x + n.w}V${n.y + 8}`} stroke="#9C5B00" strokeWidth="1.6" fill="none" />
-          <rect x={n.x + 8} y={n.y + 8} width="6" height="6" fill="#2E6D42" />
-          <text x={n.x + n.w / 2} y={n.y + 32} textAnchor="middle" style={{ font: "600 13px 'IBM Plex Sans', sans-serif", fill: "#201D14" }}>{n.t}</text>
-          <text x={n.x + n.w / 2} y={n.y + 48} textAnchor="middle" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#6E6957", letterSpacing: "0.08em" }}>{n.s}</text>
-        </g>
-      ))}
-      {/* аннотации */}
-      <text x="150" y="105" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#9C5B00", letterSpacing: "0.1em" }}>ETH0 · DHCP</text>
-      <text x="470" y="105" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#9C5B00", letterSpacing: "0.1em" }}>TRUNK VLAN 10,20</text>
-      <text x="780" y="105" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#9C5B00", letterSpacing: "0.1em" }}>MASQUERADE · WAN DHCP</text>
-      <text x="905" y="215" style={{ font: "400 9px 'IBM Plex Mono', monospace", fill: "#6E6957", letterSpacing: "0.1em" }}>FIG. 01 — ЛАБОРАТОРНЫЙ СТЕНД</text>
-    </svg>
-  );
-}
+export const viewport: Viewport = { themeColor: "#07090C" };
 
 const FEATURES = [
   {
@@ -99,17 +49,26 @@ const FEATURES = [
     meta: "каждый хоп виден · инспектор кадров Wireshark-стиль",
   },
   {
-    no: "08",
+    no: "07",
     title: "Физическая топология как в Packet Tracer",
     text: "Отдельный физический мир: города → здания → помещения → стойки 42U → передние панели устройств. Кликните здание — увидите серверные и монтажные шкафы; кликните стойку — чертёж с юнитами и LED портов; кликните порт — куда воткнут кабель и где дальний конец. Лоток неразмещённого оборудования: взяли устройство — поставили в стойку.",
     meta: "локации любого уровня · стойки · передние панели · лоток",
   },
   {
-    no: "07",
+    no: "08",
     title: "Педагогический движок",
     text: "34 миссии в 13 лабораториях с автопроверкой конечного состояния сети. Режим экзамена с таймером, генератор случайных неисправностей, журнал команд, снимки состояния с диффом и откатом — как git для вашей сети.",
     meta: "автогрейдер · экзамен · поломки · диффы",
   },
+];
+
+const SHELLS = [
+  { name: "Cisco IOS 15.x", note: "режимы, сокращения, Tab, «?»" },
+  { name: "MikroTik RouterOS 7", note: "дерево меню, /export, фирменный ping" },
+  { name: "Linux · iproute2", note: "systemctl, tcpdump, iperf3" },
+  { name: "OpenWrt 23.05", note: "uci, LuCI" },
+  { name: "Proxmox VE 8.2", note: "qm/pct, ВМ и LXC" },
+  { name: "Windows 11", note: "PowerShell, netsh" },
 ];
 
 const CLI_MATRIX = [
@@ -158,116 +117,161 @@ const PHASES = [
   },
 ];
 
+const STATS = [
+  { v: "200", plus: true, k: "CLI-команд" },
+  { v: "14", k: "протоколов" },
+  { v: "17", k: "типов устройств" },
+  { v: "19", k: "кабелей в каталоге" },
+  { v: "10", k: "ОС для установки" },
+  { v: "43", k: "миссии с автопроверкой" },
+  { v: "268", k: "проверок ядра — 0 падений" },
+];
+
 export default function Landing() {
   return (
     <div className="landing">
-      <header className="landing-header">
-        <Link href="/" className="logo"><span className="logo-mark paper">SA</span> SA Labs</Link>
-        <span className="doc-id">SPEC · NL-SIM-2026 · REV 7.0</span>
+      <header className="l-header">
+        <Link href="/" className="l-logo">
+          <span className="l-logo-mark">SA</span>
+          <span className="l-logo-name">SA&nbsp;Labs</span>
+          <span className="l-led" aria-hidden="true" />
+        </Link>
+        <span className="l-rev">NL-SIM-2026 · REV 8.0</span>
         <nav>
           <Link href="/docs">Документация</Link>
           <a href="#spec">Спецификация</a>
           <a href="#cli">CLI-матрица</a>
           <a href="#roadmap">Дорожная карта</a>
-          <Link href="/app" className="btn-cta">Открыть симулятор</Link>
+          <Link href="/app" className="l-btn-cta">Открыть симулятор</Link>
         </nav>
       </header>
 
-      <section className="hero">
-        <div className="hero-inner">
-          <div className="hero-tag">Открытый веб-симулятор сетей · v0.1713</div>
+      <section className="l-hero">
+        <NetField />
+        <div className="l-hero-scrim" aria-hidden="true" />
+        <div className="l-hero-inner">
+          <div className="l-hero-tag">
+            <span className="nl-dot" aria-hidden="true" />
+            Открытый веб-симулятор сетей · v0.1714
+          </div>
           <h1>
             От первого кабеля<br />
-            <span className="amber">до стойки в доме</span> —<br />
-            как в реальной сети
+            <span className="accent">до стойки 42U</span> —<br />
+            сеть как в жизни<span className="l-cursor" aria-hidden="true" />
           </h1>
-          <p className="lead">
-            SA Labs — симулятор компьютерных сетей с реалистичным CLI Cisco IOS, MikroTik RouterOS
-            и Linux, дискретно-событийным ядром и автоматической проверкой лабораторных.
-            Логическая топология — схема; физическая — города, здания, монтажные шкафы и стойки:
-            провайдер → дата-центр → узлы → города → дома → квартиры. Ставьте ОС на голое железо,
-            превращайте сервер в гипервизор Proxmox с ВМ и контейнерами, подключайте 19 видов
-            настоящих кабелей и смотрите, как пакет идёт от и до.
+          <p className="l-lead">
+            SA Labs — симулятор компьютерных сетей в браузере: настоящий CLI Cisco IOS,
+            MikroTik RouterOS и Linux, дискретно-событийное ядро, которое считает каждый пакет,
+            и автопроверка лабораторных. Ставьте ОС на голое железо, поднимайте Proxmox с ВМ
+            и контейнерами, соединяйте устройства 19 видами кабелей — и смотрите, как пакет
+            проходит от и до.
           </p>
-          <div className="hero-cta">
-            <Link href="/app" className="btn-main">Запустить симулятор →</Link>
-            <Link href="/docs" className="btn-alt">читать документацию</Link>
+          <div className="l-hero-cta">
+            <Link href="/app" className="l-btn-main">Запустить симулятор<span className="arr">→</span></Link>
+            <Link href="/docs" className="l-btn-alt">Читать документацию</Link>
           </div>
-          <div className="hero-scheme">
-            <span className="scheme-cap">SA LABS · ЛАБОРАТОРНЫЙ СТЕНД · МАСШТАБ 1:1</span>
-            <HeroScheme />
+          <div className="l-hero-hint">
+            <b>// сеть позади — живая:</b> курсор — это трафик, клик — ping
           </div>
         </div>
       </section>
 
-      <div className="spec-row" id="spec">
-        <div className="spec-cell"><div className="v">200<small>+</small></div><div className="k">CLI-команд</div></div>
-        <div className="spec-cell"><div className="v">14</div><div className="k">протоколов</div></div>
-        <div className="spec-cell"><div className="v">17</div><div className="k">типов устройств</div></div>
-        <div className="spec-cell"><div className="v">19</div><div className="k">кабелей в каталоге</div></div>
-        <div className="spec-cell"><div className="v">10</div><div className="k">ОС для установки</div></div>
-        <div className="spec-cell"><div className="v">43</div><div className="k">миссии с автопроверкой</div></div>
-        <div className="spec-cell"><div className="v">268</div><div className="k">проверок ядра — 0 падений</div></div>
-      </div>
-
-      <section className="section" id="features">
-        <div className="section-head"><span className="no">01 /</span><h2>Спецификация</h2></div>
-        <p className="section-sub">
-          Каждая функция покрыта интеграционным тестом ядра (268 проверок) и сценариями в браузере.
-          Никаких «псевдо»-возможностей: если команда напечатана — она выполнена.
-        </p>
-        <div className="grid-3">
-          {FEATURES.map((f) => (
-            <div key={f.no} className="feature-card">
-              <span className="f-no">§ {f.no}</span>
-              <h3>{f.title}</h3>
-              <p>{f.text}</p>
-              <div className="f-meta">{f.meta}</div>
+      <div className="l-body">
+        <div className="l-stats" id="spec">
+          {STATS.map((s) => (
+            <div key={s.k} className="l-stat">
+              <div className="v">{s.v}{s.plus ? <small>+</small> : null}</div>
+              <div className="k">{s.k}</div>
             </div>
           ))}
         </div>
-      </section>
 
-      <section className="section" id="cli">
-        <div className="section-head"><span className="no">02 /</span><h2>CLI-матрица</h2></div>
-        <p className="section-sub">Что уже работает в ядре и что появится в следующих фазах дорожной карты.</p>
-        <table className="cli-matrix">
-          <thead>
-            <tr><th>Область</th><th>Функционал</th><th>Статус</th></tr>
-          </thead>
-          <tbody>
-            {CLI_MATRIX.map((r) => (
-              <tr key={r.area}>
-                <td>{r.area}</td>
-                <td>{r.items}</td>
-                <td><span className={`tag ${r.status[0]}`}>{r.status[1]}</span></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      <section className="section" id="roadmap">
-        <div className="section-head"><span className="no">03 /</span><h2>Дорожная карта</h2></div>
-        <p className="section-sub">18 месяцев от MVP до дата-центра по исходному плану разработки. Фазы 1–3 выполнены.</p>
-        <div className="phases">
-          {PHASES.map((p, i) => (
-            <div key={i} className={`phase-card ${p.status === "выполнено" ? "done" : ""}`}>
-              <div className="ph-tag"><span>{p.tag}</span><span className="ph-status">{p.status}</span></div>
-              <h3>«{p.title}»</h3>
-              <ul>
-                {p.items.map((it) => <li key={it}>{it}</li>)}
+        <section className="l-section" id="cli-live">
+          <div className="l-term-grid">
+            <div>
+              <div className="l-sec-head"><span className="no">01 /</span><h2>Живой CLI</h2></div>
+              <p className="l-sec-sub">
+                Командные строки воспроизведены до деталей: режимы и сокращения Cisco,
+                дерево меню RouterOS, iproute2 в Linux — с историей, Tab-дополнением
+                и честными ошибками. Ниже — сессия в формате вывода симулятора.
+              </p>
+              <ul className="l-shells">
+                {SHELLS.map((s) => (
+                  <li key={s.name}>
+                    <span className="l-sh-name">{s.name}</span>
+                    <span className="l-sh-note">{s.note}</span>
+                  </li>
+                ))}
               </ul>
             </div>
-          ))}
-        </div>
-      </section>
+            <Terminal />
+          </div>
+        </section>
 
-      <footer className="landing-footer">
-        <span><b>SA Labs</b> · открытый симулятор сетей · v0.1713</span>
-        <span>MIT · формат лабораторий — открытый JSON</span>
-        <span>2026</span>
-      </footer>
+        <section className="l-section" id="features">
+          <div className="l-sec-head"><span className="no">02 /</span><h2>Спецификация</h2></div>
+          <p className="l-sec-sub">
+            Каждая функция покрыта интеграционным тестом ядра (268 проверок) и сценариями в браузере.
+            Никаких «псевдо»-возможностей: если команда напечатана — она выполнена.
+          </p>
+          <div className="l-grid">
+            {FEATURES.map((f) => (
+              <div key={f.no} className="l-feature">
+                <span className="f-no">§ {f.no}</span>
+                <h3>{f.title}</h3>
+                <p>{f.text}</p>
+                <div className="f-meta">{f.meta}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="l-section" id="cli">
+          <div className="l-sec-head"><span className="no">03 /</span><h2>CLI-матрица</h2></div>
+          <p className="l-sec-sub">Что уже работает в ядре и что появится в следующих фазах дорожной карты.</p>
+          <div className="l-table-wrap">
+            <table className="l-matrix">
+              <thead>
+                <tr><th>Область</th><th>Функционал</th><th>Статус</th></tr>
+              </thead>
+              <tbody>
+                {CLI_MATRIX.map((r) => (
+                  <tr key={r.area}>
+                    <td className="area">{r.area}</td>
+                    <td>{r.items}</td>
+                    <td><span className={`tag ${r.status[0]}`}>{r.status[1]}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="l-section" id="roadmap">
+          <div className="l-sec-head"><span className="no">04 /</span><h2>Дорожная карта</h2></div>
+          <p className="l-sec-sub">18 месяцев от MVP до дата-центра по исходному плану разработки. Фазы 1–3 выполнены.</p>
+          <div className="l-phases">
+            {PHASES.map((p, i) => (
+              <div key={i} className={`l-phase${p.status === "выполнено" ? " done" : ""}`}>
+                <div className="ph-tag"><span>{p.tag}</span><span className="ph-status">{p.status}</span></div>
+                <h3>«{p.title}»</h3>
+                <ul>
+                  {p.items.map((it) => <li key={it}>{it}</li>)}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <footer className="l-footer">
+          <span><b>SA Labs</b> · открытый симулятор сетей · v0.1714</span>
+          <span>
+            MIT · лаборатории — открытый JSON ·{" "}
+            <a href="https://github.com/saaae1337/SA-Labs" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          </span>
+          <span>2026</span>
+        </footer>
+      </div>
     </div>
   );
 }
