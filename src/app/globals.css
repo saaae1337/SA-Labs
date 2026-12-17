@@ -522,7 +522,7 @@ select.input { cursor: pointer; }
 
 /* ---------- выбор порта при прокладке кабеля ---------- */
 .port-pick {
-  position: fixed; z-index: 250; width: 270px;
+  position: fixed; z-index: 950; width: 270px;
   background: var(--panel); border: 1px solid var(--accent);
   box-shadow: var(--sh-3); padding: 9px; border-radius: var(--r);
   animation: layer-in 0.15s ease;
@@ -789,7 +789,7 @@ select.input { cursor: pointer; }
 
 /* ---------- контекстное меню ---------- */
 .ctx-menu {
-  position: fixed; z-index: 300; min-width: 210px;
+  position: fixed; z-index: 1050; min-width: 210px;
   border: 1px solid var(--line-2);
   box-shadow: var(--sh-3); padding: 4px; border-radius: var(--r);
   font-size: 12.5px;
@@ -832,7 +832,7 @@ select.input { cursor: pointer; }
 
 /* ---------- плавающее окно устройства ---------- */
 .dw {
-  position: fixed; z-index: 200; display: flex; flex-direction: column;
+  position: fixed; z-index: 400; display: flex; flex-direction: column;
   background: var(--panel); border: 1px solid var(--line-2);
   box-shadow: var(--sh-win); border-radius: var(--r-l); overflow: hidden;
   min-width: 380px; min-height: 260px;
@@ -957,7 +957,7 @@ select.input { cursor: pointer; }
 .term-fold.closed { transform: rotate(180deg); }
 .term-win {
   position: fixed; background: var(--panel); border: 1px solid var(--line-2);
-  display: flex; flex-direction: column; z-index: 180;
+  display: flex; flex-direction: column; z-index: 400;
   border-radius: var(--r-l); overflow: hidden; box-shadow: var(--sh-win);
   min-width: 340px; min-height: 200px;
 }
@@ -1000,7 +1000,7 @@ select.input { cursor: pointer; }
 }
 
 /* ---------- тосты, палитра, подсказка ---------- */
-.toast-stack { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 100; }
+.toast-stack { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 1200; }
 .toast {
   background: var(--panel); border: 1px solid var(--line-2); color: var(--ink);
   border-left: 3px solid var(--cool); padding: 8px 14px; border-radius: var(--r);
@@ -1015,7 +1015,7 @@ select.input { cursor: pointer; }
   font-family: var(--mono); letter-spacing: 0.06em; pointer-events: none; z-index: 1;
 }
 .palette-overlay {
-  position: fixed; inset: 0; background: rgba(42, 36, 24, 0.35); z-index: 90;
+  position: fixed; inset: 0; background: rgba(42, 36, 24, 0.35); z-index: 1150;
   backdrop-filter: blur(2px);
   display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh;
 }
@@ -1116,7 +1116,7 @@ select.input { cursor: pointer; }
 /* ============ Браузер оператора (веб-интерфейсы устройств) ============ */
 .webwin {
   position: fixed; background: var(--panel); border: 1px solid var(--line-2);
-  display: flex; flex-direction: column; z-index: 210;
+  display: flex; flex-direction: column; z-index: 400;
   box-shadow: var(--sh-win); border-radius: var(--r-l); overflow: hidden;
 }
 .webwin-head {
@@ -1924,6 +1924,13 @@ select.input { cursor: pointer; }
 /* ---------- добор: классы, найденные при кросс-проверке ---------- */
 .grid-rect { pointer-events: all; }
 .term-box { width: 100%; height: 100%; }
+
+/* встроенный веб-интерфейс Proxmox VE 1:1 внутри окна устройства */
+.dw-pve-embed {
+  height: 100%; min-height: 0; display: flex; flex-direction: column;
+  overflow: auto; background: #F5F5F5;
+}
+.dw-pve-embed .pvex { flex: 1; min-height: 0; }
 .live-dot {
   display: inline-block; width: 7px; height: 7px; border-radius: 50%;
   background: var(--accent); margin-right: 6px; animation: cam-blink 1.4s infinite;
@@ -1950,3 +1957,297 @@ select.input { cursor: pointer; }
 /* PhysicalView добор */
 .pv-inside, .pv-room { display: flex; flex-direction: column; }
 .pv-room-side { display: flex; flex-direction: column; gap: 0; }
+
+/* ============================================================
+   Proxmox VE 1:1 — светлая ExtJS-тема веб-интерфейса pveproxy.
+   Изолировано в namespace .pvex, чтобы не задевать другие страницы.
+   ============================================================ */
+.pvex {
+  min-height: 100%;
+  display: flex; flex-direction: column;
+  background: #F5F5F5; color: #000;
+  font: 13px/1.35 "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  user-select: none;
+}
+.pvex button { font: inherit; cursor: pointer; }
+.pvex input, .pvex select { font: inherit; }
+.pvex *, .pvex *::before, .pvex *::after { box-sizing: border-box; }
+
+/* ---------- шапка ---------- */
+.pvex-top {
+  display: flex; align-items: center; gap: 10px;
+  height: 38px; padding: 0 10px;
+  background: linear-gradient(#3a3a3a, #262626 55%, #1f1f1f);
+  border-bottom: 1px solid #000; color: #fff; flex-shrink: 0;
+}
+.pvex-logo { display: flex; align-items: center; gap: 8px; }
+.pvex-logo-mark { width: 20px; height: 20px; background: #E6702E; clip-path: polygon(0 0, 100% 0, 100% 65%, 65% 100%, 0 100%); display: inline-block; }
+.pvex-logo-word { font-weight: 700; letter-spacing: .08em; font-size: 14px; color: #fff; }
+.pvex-ver { font-size: 12px; color: #bbb; margin-right: 6px; }
+.pvex-search { position: relative; margin-left: 14px; }
+.pvex-search input {
+  width: 180px; height: 24px; padding: 0 24px 0 8px; font-size: 12px;
+  background: #191919; color: #ddd; border: 1px solid #444; border-radius: 3px; outline: none;
+}
+.pvex-search input:focus { border-color: #E6702E; }
+.pvex-search-drop {
+  position: absolute; top: 26px; left: 0; min-width: 230px; z-index: 60;
+  background: #fff; border: 1px solid #999; box-shadow: 0 4px 10px rgba(0,0,0,.3);
+  color: #000; font-size: 12px;
+}
+.pvex-search-row { padding: 5px 10px; display: flex; gap: 8px; align-items: center; }
+.pvex-search-row:hover { background: #deecf9; }
+.pvex-search-row .mono { font-family: var(--mono); color: #666; }
+.pvex-top-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.pvex-top-btn {
+  height: 26px; padding: 0 10px; font-size: 12px; color: #eee;
+  background: linear-gradient(#4a4a4a, #383838); border: 1px solid #555; border-radius: 3px;
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.pvex-top-btn:hover { background: #555; }
+.pvex-top-btn.doc { border-color: transparent; background: transparent; }
+.pvex-top-btn.doc:hover { background: #3a3a3a; }
+.pvex-top-btn.vm { background: linear-gradient(#2b6cb0, #1f4f85); border-color: #17497f; }
+.pvex-top-btn.vm:hover { background: #2b6cb0; }
+.pvex-top-btn.ct { background: linear-gradient(#3b8dbd, #2b6f97); border-color: #266480; }
+.pvex-user { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #ddd; padding: 4px 8px; border-radius: 3px; cursor: pointer; }
+.pvex-user:hover { background: #3a3a3a; }
+
+/* ---------- основная сетка ---------- */
+.pvex-main { display: flex; flex: 1; min-height: 0; }
+.pvex-side {
+  width: 248px; flex-shrink: 0; background: #fff; border-right: 1px solid #c8c8c8;
+  display: flex; flex-direction: column;
+}
+.pvex-side-head {
+  padding: 5px 10px; font-size: 12px; font-weight: 600; color: #333;
+  background: linear-gradient(#fdfdfd, #ededed); border-bottom: 1px solid #ddd;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.pvex-tree { flex: 1; overflow: auto; padding: 6px 0; }
+.pvex-tree-row {
+  display: flex; align-items: center; gap: 6px;
+  padding: 3px 10px; font-size: 12.5px; color: #222; white-space: nowrap;
+}
+.pvex-tree-row:hover { background: #efefef; }
+.pvex-tree-row.sel { background: #d8e8f8; box-shadow: inset 1px 0 #b5cfe8; }
+.pvex-tree-ico { width: 15px; text-align: center; flex-shrink: 0; font-size: 12px; color: #555; }
+.pvex-tree-row.g { padding-left: 26px; }
+.pvex-tree-row.gg { padding-left: 42px; }
+.pvex-tstate { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.pvex-tstate.run { background: #21a821; box-shadow: 0 0 0 2px rgba(33,168,33,.15); }
+.pvex-tstate.stop { background: #b9b9b9; }
+.pvex-tstate.pause { background: #E6702E; }
+.pvex-tree-count { color: #888; font-size: 11px; margin-left: 2px; }
+
+/* ---------- контент ---------- */
+.pvex-body { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #fff; }
+.pvex-crumbs {
+  display: flex; align-items: center; height: 30px; padding: 0 12px;
+  background: linear-gradient(#fdfdfd, #ececec); border-bottom: 1px solid #d5d5d5;
+  font-size: 12px; color: #444; flex-shrink: 0; gap: 6px;
+}
+.pvex-crumbs b { color: #000; }
+.pvex-tabs {
+  display: flex; padding: 4px 8px 0; background: #f0f0f0;
+  border-bottom: 1px solid #c8c8c8; flex-shrink: 0; flex-wrap: wrap;
+}
+.pvex-tab {
+  padding: 5px 14px 6px; font-size: 12.5px; color: #333;
+  border: 1px solid transparent; border-bottom: none;
+  border-radius: 4px 4px 0 0; background: transparent;
+}
+.pvex-tab:hover { background: #e2e2e2; }
+.pvex-tab.act {
+  background: #fff; border-color: #c8c8c8; color: #10497c; font-weight: 600;
+  margin-bottom: -1px; padding-bottom: 7px;
+}
+.pvex-pane { flex: 1; overflow: auto; background: #fff; }
+
+/* ---------- тулбар над таблицей ---------- */
+.pvex-tb { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: #fafafa; border-bottom: 1px solid #e5e5e5; flex-wrap: wrap; }
+.pvex-btn {
+  height: 26px; padding: 0 11px; font-size: 12.5px; color: #222;
+  background: linear-gradient(#fdfdfd, #e8e8e8); border: 1px solid #bbb; border-radius: 3px;
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+}
+.pvex-btn:hover { background: #e8e8e8; border-color: #999; }
+.pvex-btn:active { background: #dcdcdc; }
+.pvex-btn:disabled { opacity: .45; cursor: default; pointer-events: none; }
+.pvex-btn.pri { background: linear-gradient(#3e89d5, #24609e); border-color: #1f5a99; color: #fff; }
+.pvex-btn.pri:hover { background: #3e89d5; }
+.pvex-btn.danger { color: #a11; }
+.pvex-caret { font-size: 9px; color: inherit; opacity: .7; }
+.pvex-tb-sp { flex: 1; }
+.pvex-tb-label { font-size: 12px; color: #777; }
+
+/* ---------- таблицы ExtJS ---------- */
+.pvex-grid { width: 100%; border-collapse: collapse; font-size: 12.5px; background: #fff; }
+.pvex-grid th {
+  text-align: left; padding: 5px 10px; font-weight: 400; color: #555; font-size: 12px;
+  background: linear-gradient(#fdfdfd, #ededed); border-bottom: 1px solid #cfcfcf;
+  border-right: 1px solid #e7e7e7; white-space: nowrap; position: sticky; top: 0; z-index: 2;
+}
+.pvex-grid td { padding: 5px 10px; border-bottom: 1px solid #ededed; border-right: 1px solid #f6f6f6; color: #222; }
+.pvex-grid tr:hover td { background: #efefef; }
+.pvex-grid tr.selrow td { background: #d8e8f8; }
+.pvex-grid .dim { color: #888; }
+.pvex-grid .mono { font-family: var(--mono); font-size: 11.5px; }
+.pvex-empty { padding: 24px; text-align: center; color: #999; font-size: 12.5px; }
+
+/* ---------- статусные точки / чипы ---------- */
+.pvex-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: baseline; }
+.pvex-dot.run { background: #21a821; }
+.pvex-dot.stop { background: #b9b9b9; }
+.pvex-ok { color: #1a7a1a; }
+.pvex-chip { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 10.5px; background: #e4e4e4; color: #444; border: 1px solid #d0d0d0; }
+.pvex-chip.g { background: #e2f2e2; color: #1a7a1a; border-color: #bfe0bf; }
+.pvex-chip.o { background: #fdeadd; color: #b05a17; border-color: #f3d1b3; }
+
+/* ---------- панели и формы ---------- */
+.pvex-form { display: grid; grid-template-columns: 150px 1fr; gap: 8px 12px; align-items: center; padding: 4px 0; }
+.pvex-form label { text-align: right; color: #444; font-size: 12.5px; }
+.pvex-inp, .pvex-sel {
+  height: 26px; padding: 0 8px; font-size: 12.5px; background: #fff; color: #000;
+  border: 1px solid #b5b5b5; border-radius: 3px; outline: none; width: 100%;
+}
+.pvex-inp:focus, .pvex-sel:focus { border-color: #4d8bc9; box-shadow: 0 0 3px rgba(77,139,201,.5); }
+.pvex-inp.err { border-color: #d33; background: #fff4f4; }
+.pvex-note-input { height: 120px; padding: 6px 8px; resize: vertical; font-family: inherit; }
+.pvex-fieldset { border: 1px solid #cfcfcf; border-radius: 3px; padding: 10px 12px; margin-bottom: 12px; }
+.pvex-fieldset > b { display: block; color: #10497c; font-size: 12px; margin-bottom: 8px; font-weight: 600; }
+.pvex-hint { font-size: 11px; color: #888; }
+.pvex-req { color: #c00; margin-left: 2px; }
+
+/* ---------- Summary-страница ---------- */
+.pvex-sum { padding: 12px; }
+.pvex-sum-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.pvex-chart {
+  border: 1px solid #cfcfcf; background: #fff;
+}
+.pvex-chart-head {
+  display: flex; align-items: center; gap: 6px; padding: 4px 8px;
+  background: linear-gradient(#fdfdfd, #ededed); border-bottom: 1px solid #dcdcdc;
+  font-size: 12px; color: #333;
+}
+.pvex-chart-head b { font-weight: 600; }
+.pvex-ranges { margin-left: auto; display: flex; }
+.pvex-range {
+  padding: 1px 7px; font-size: 11px; border: 1px solid #c4c4c4; background: #f7f7f7; color: #444;
+}
+.pvex-range:first-child { border-radius: 3px 0 0 3px; }
+.pvex-range:last-child { border-radius: 0 3px 3px 0; }
+.pvex-range + .pvex-range { border-left: none; }
+.pvex-range.act { background: #d8e8f8; color: #10497c; font-weight: 600; }
+.pvex-chart svg { display: block; width: 100%; }
+.pvex-kv { border: 1px solid #cfcfcf; }
+.pvex-kv-row { display: flex; border-bottom: 1px solid #ececec; }
+.pvex-kv-row:last-child { border-bottom: none; }
+.pvex-kv-k { width: 220px; padding: 5px 10px; color: #555; background: #fafafa; border-right: 1px solid #e5e5e5; font-size: 12.5px; flex-shrink: 0; }
+.pvex-kv-v { padding: 5px 10px; color: #111; font-size: 12.5px; flex: 1; }
+.pvex-kv-v b { color: #000; }
+.pvex-kv-v .mono { font-family: var(--mono); font-size: 11.5px; }
+
+/* ---------- окно (модальный диалог ExtJS) ---------- */
+.pvex-mask { position: absolute; inset: 0; background: rgba(0,0,0,.25); z-index: 80; display: flex; align-items: center; justify-content: center; }
+.pvex-win {
+  background: #f2f2f2; border: 1px solid #8a8a8a; border-radius: 4px;
+  box-shadow: 0 8px 30px rgba(0,0,0,.4); min-width: 420px; max-width: 92%;
+  max-height: 94%; display: flex; flex-direction: column;
+}
+.pvex-win.wide { min-width: 640px; }
+.pvex-win-head {
+  display: flex; align-items: center; padding: 6px 10px;
+  background: linear-gradient(#3e89d5, #24609e); color: #fff; font-size: 12.5px; font-weight: 600;
+  border-radius: 3px 3px 0 0;
+}
+.pvex-win-head.err { background: linear-gradient(#c66, #a33); }
+.pvex-win-x { margin-left: auto; background: none; border: none; color: #fff; font-size: 14px; padding: 0 4px; }
+.pvex-win-x:hover { color: #ffd; }
+.pvex-win-body { padding: 14px 16px; overflow: auto; font-size: 12.5px; color: #222; }
+.pvex-win-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid #ddd; background: #ececec; border-radius: 0 0 3px 3px; }
+.pvex-wizard-foot { display: flex; justify-content: space-between; padding: 10px 14px; border-top: 1px solid #ddd; background: #ececec; }
+.pvex-wizard-foot .grp { display: flex; gap: 8px; }
+
+/* ---------- мастер создания (шаги слева) ---------- */
+.pvex-wiz { display: flex; min-height: 340px; }
+.pvex-wiz-steps { width: 160px; border-right: 1px solid #ddd; padding: 8px 0; background: #fafafa; flex-shrink: 0; }
+.pvex-wiz-step { display: flex; align-items: center; gap: 7px; padding: 5px 12px; font-size: 12.5px; color: #333; }
+.pvex-wiz-step.cur { background: #d8e8f8; font-weight: 600; color: #10497c; }
+.pvex-wiz-step.done { color: #1a7a1a; }
+.pvex-wiz-step .n {
+  width: 17px; height: 17px; border-radius: 50%; border: 1px solid #999; color: #555;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; flex-shrink: 0; background: #fff;
+}
+.pvex-wiz-step.cur .n { background: #24609e; color: #fff; border-color: #1f4f85; }
+.pvex-wiz-step.done .n { background: #e2f2e2; color: #1a7a1a; border-color: #9bc89b; }
+.pvex-wiz-body { flex: 1; padding: 14px 18px; overflow: auto; }
+.pvex-wiz-body h3 { margin: 0 0 12px; font-size: 13.5px; color: #10497c; }
+.pvex-confirm-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.pvex-confirm-tbl td { padding: 4px 8px; border-bottom: 1px solid #eee; }
+.pvex-confirm-tbl td:first-child { color: #666; width: 170px; }
+
+/* ---------- журналы ---------- */
+.pvex-log {
+  font-family: var(--mono); font-size: 11.5px; background: #fff; color: #222;
+  padding: 8px 10px; overflow: auto; white-space: pre-wrap; line-height: 1.5;
+}
+.pvex-log .t { color: #888; }
+
+/* ---------- статус-бар ---------- */
+.pvex-status {
+  display: flex; align-items: center; gap: 14px; height: 26px; padding: 0 10px;
+  background: linear-gradient(#fdfdfd, #e8e8e8); border-top: 1px solid #c8c8c8;
+  font-size: 11.5px; color: #555; flex-shrink: 0;
+}
+.pvex-status b { color: #333; font-weight: 600; }
+.pvex-status .sep { color: #bbb; }
+.pvex-status .right { margin-left: auto; display: flex; gap: 14px; align-items: center; }
+.pvex-task-ticker { cursor: pointer; max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvex-task-ticker:hover { color: #10497c; }
+
+/* ---------- логин ---------- */
+.pvex-login {
+  position: absolute; inset: 0; z-index: 100;
+  background: radial-gradient(1200px 600px at 30% 20%, #4d4d55, #2a2a30 70%);
+  display: flex; align-items: center; justify-content: center; flex-direction: column;
+}
+.pvex-login-brand { color: #ddd; display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.pvex-login-brand .pvex-logo-word { font-size: 18px; }
+.pvex-login-brand small { color: #999; font-size: 13px; }
+.pvex-login-win { width: 400px; background: #f2f2f2; border: 1px solid #8a8a8a; border-radius: 4px; box-shadow: 0 10px 40px rgba(0,0,0,.55); }
+.pvex-login-body { padding: 16px 20px 8px; display: grid; gap: 10px; }
+.pvex-login-foot { display: flex; align-items: center; gap: 8px; padding: 8px 20px 16px; }
+.pvex-login-foot label { font-size: 12px; color: #444; display: flex; align-items: center; gap: 6px; }
+.pvex-login-err { background: #fdeaea; border: 1px solid #e4b6b6; color: #a33; padding: 6px 9px; border-radius: 3px; font-size: 12px; }
+.pvex-login-note { margin-top: 16px; color: #8a8a92; font-size: 11.5px; text-align: center; max-width: 420px; line-height: 1.5; }
+
+/* ---------- noVNC-консоль ---------- */
+.pvex-novnc {
+  position: absolute; inset: 0; background: #0d0d0d; color: #9a9a9a;
+  display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px;
+}
+.pvex-novnc-brand { color: #4d4d4d; font-size: 30px; letter-spacing: .3em; font-weight: 700; }
+.pvex-novnc .pvex-btn { background: #222; color: #ddd; border-color: #3a3a3a; }
+.pvex-novnc .pvex-btn:hover { background: #2e2e2e; }
+.pvex-novnc-conn { font-family: var(--mono); font-size: 11.5px; color: #5d5; }
+
+/* ---------- подписка ---------- */
+.pvex-subwarn {
+  display: flex; gap: 10px; align-items: flex-start;
+  background: #fdf3dd; border: 1px solid #e3c98a; color: #7a5b16;
+  padding: 10px 12px; border-radius: 3px; font-size: 12.5px; margin: 12px;
+}
+.pvex-subwarn b { color: #5d4510; }
+
+/* ---------- storage content chips ---------- */
+.pvex-storage-note { padding: 10px 12px; color: #777; font-size: 12px; }
+.pvex-b { font-weight: 600; }
+.pvex-linkish { color: #10497c; cursor: pointer; }
+.pvex-linkish:hover { text-decoration: underline; }
+.pvex-right { text-align: right; }
+.pvex-nowrap { white-space: nowrap; }
+.pvex-pct-bar { display: inline-block; width: 90px; height: 10px; background: #e8e8e8; border: 1px solid #d0d0d0; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.pvex-pct-fill { height: 100%; background: linear-gradient(#4d9a4d, #2f7a2f); border-radius: 1px; }
+.pvex-pct-fill.warn { background: linear-gradient(#e0a13d, #b97f1f); }
+.pvex-pct-fill.full { background: linear-gradient(#cc5a48, #a33c2c); }

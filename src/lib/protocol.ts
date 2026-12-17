@@ -1,6 +1,18 @@
 /* SA Labs — протокол обмена UI <-> DES-воркер */
 import { CaptureRecord, LabDoc, LogRecord, TopoLinkView, TopoNodeView } from "./sim/core";
 
+/** патч конфигурации гостя Proxmox (Hardware/Network диалоги web-UI) */
+export interface GuestPatch {
+  name?: string;
+  cores?: number;
+  ramMiB?: number;
+  diskGiB?: number;
+  bridge?: string;
+  vlan?: number;
+  ipCfg?: { ip?: string; prefix?: number; gateway?: string; dhcp?: boolean };
+  netModel?: string;
+}
+
 export type UiToWorker =
   | { t: "init"; lab: LabDoc }
   | { t: "reset" }
@@ -27,6 +39,9 @@ export type UiToWorker =
   | { t: "guestState"; parentId: string; vmid: number; state: "stopped" | "running" }
   | { t: "guestSnapshot"; parentId: string; vmid: number; name: string }
   | { t: "guestRollback"; parentId: string; vmid: number; name: string; reqId: number }
+  | { t: "guestUpdate"; parentId: string; vmid: number; patch: GuestPatch; reqId: number }
+  | { t: "guestSnapRemove"; parentId: string; vmid: number; name: string }
+  | { t: "pveMgmt"; parentId: string; ip?: string; prefix?: number; gateway?: string; dns?: string[] }
   | { t: "wifiConnect"; nodeId: string; apId: string; password?: string }
   | { t: "wifiDisconnect"; nodeId: string }
   | { t: "nodeTables"; nodeId: string; reqId: number }
@@ -45,7 +60,7 @@ export interface NodeTables {
   guestOf?: { parentId: string; vmid: number; kind: string };
   hardware?: { platform: string; cores: number; ramMiB: number; diskGiB: number };
   interfaces: {
-    name: string; mac: string; ip?: string; prefix?: number; adminUp: boolean; operUp: boolean;
+    name: string; mac: string; ip?: string; prefix?: number; gateway?: string; adminUp: boolean; operUp: boolean;
     mode?: string; vlan?: number; allowedVlans?: number[]; description?: string;
     nat?: "inside" | "outside";
     aclIn?: number; aclOut?: number;
@@ -70,7 +85,7 @@ export interface NodeTables {
   };
   proxmox?: {
     version: string;
-    guests: { vmid: number; kind: "vm" | "ct"; name: string; state: string; osKind: string; distro: string; cores: number; ramMiB: number; diskGiB: number; bridge: string; vlan: number; snapshots?: { name: string; at: number }[] }[];
+    guests: { vmid: number; kind: "vm" | "ct"; name: string; state: string; osKind: string; distro: string; cores: number; ramMiB: number; diskGiB: number; bridge: string; vlan: number; ipCfg?: { ip?: string; prefix?: number; gateway?: string }; snapshots?: { name: string; at: number }[] }[];
     storage: { name: string; type: string; totalGiB: number; usedGiB: number }[];
     backups?: { vmid: number; file: string; sizeGiB: number; at: number }[];
   };

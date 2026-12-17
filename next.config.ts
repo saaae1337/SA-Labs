@@ -3,9 +3,16 @@ const nextConfig: NextConfig = {
   reactStrictMode: false,
   /* критично: HTML не должен кешироваться — иначе после деплоя новой версии
      браузер держит старый HTML, который ссылается на несуществующие чанки
-     (старый бандл → падение страницы). Статика _next/static хеширована и
-     может кешироваться навсегда. */
+     (старый бандл → падение страницы).
+     В PRODUCTION статика _next/static имеет хешированные имена файлов и
+     кешируется навсегда (immutable). В DEV имена чанков БЕЗ хешей
+     (app/page.js) — immutable-кеширование «на год» навсегда запирает у
+     пользователя старый бандл: правки кода не попадают в браузер даже
+     после перезапуска сервера. Поэтому в dev — no-store. */
   async headers() {
+    const staticCache = process.env.NODE_ENV === "production"
+      ? "public, max-age=31536000, immutable"
+      : "no-store, must-revalidate";
     return [
       {
         source: "/:path*",
@@ -13,7 +20,7 @@ const nextConfig: NextConfig = {
       },
       {
         source: "/_next/static/:path*",
-        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+        headers: [{ key: "Cache-Control", value: staticCache }],
       },
     ];
   },

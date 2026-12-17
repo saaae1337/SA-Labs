@@ -631,6 +631,7 @@ export interface PortView {
   zone?: string;         // WAN/LAN/DMZ файрвола
   ip?: string;
   prefix?: number;
+  gateway?: string;
   mode?: "access" | "trunk" | "routed";
   vlan?: number;
   allowedVlans?: number[];

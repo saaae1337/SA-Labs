@@ -204,13 +204,18 @@ function TerminalWindow({ nodeId }: { nodeId: string }) {
   const toggleTermMin = useSim((s) => s.toggleTermMin);
   const toggleTermMax = useSim((s) => s.toggleTermMax);
   const focusTerminal = useSim((s) => s.focusTerminal);
+  const focusWin = useSim((s) => s.focusWin);
+  const zWin = useSim((s) => s.winZ[`term:${nodeId}`]);
   const dragRef = useRef<{ mode: "move" | "resize"; dx: number; dy: number } | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const wasMinRef = useRef(false);
 
   const node = nodes.find((n) => n.id === nodeId);
   const isGuest = node?.guestMeta != null;
-  const z = 60 + terminals.indexOf(nodeId);
+  // активное окно (последний клик) всегда получает верхний слой через winZ;
+  // порядок в списке — только запасной вариант до первого фокуса
+  const z = zWin ?? 400 + terminals.indexOf(nodeId);
+  const zKey = `term:${nodeId}`;
 
   if (!geom) return null;
 
@@ -262,7 +267,7 @@ function TerminalWindow({ nodeId }: { nodeId: string }) {
       className={`term-win ${geom.min ? "min" : ""}`}
       style={style}
       ref={boxRef}
-      onPointerDown={() => focusTerminal(nodeId)}
+      onPointerDown={() => { focusTerminal(nodeId); focusWin(zKey); }}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >

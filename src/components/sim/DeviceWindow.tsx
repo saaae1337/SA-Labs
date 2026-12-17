@@ -1,13 +1,15 @@
 /* SA Labs — плавающее окно управления устройством (двойной клик по устройству).
    Перетаскивается, растягивается под свои нужды, вкладки: Обзор / Порты / Таблицы /
-   Службы / Система / Proxmox. Геометрия сохраняется на время сессии. */
+   Службы / Система / Proxmox VE (встроенный веб-интерфейс 1:1).
+   Геометрия сохраняется на время сессии; активное окно всегда поверх остальных. */
 "use client";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useSim, requestTables, sendCli } from "@/lib/store";
 import { NodeTables } from "@/lib/protocol";
 import { OS_CATALOG } from "@/lib/sim/core";
-import { CABLES, CONNECTOR_LABEL } from "@/lib/sim/hardware";
-import { deviceIcon, ConnectorGlyph, IconTerminal, IconDelete, IconCog } from "./icons";
+import { CONNECTOR_LABEL } from "@/lib/sim/hardware";
+import { deviceIcon, ConnectorGlyph, IconTerminal, IconCog } from "./icons";
+import PveApp from "./PveWebUI";
 
 const TABS: { id: string; title: string }[] = [
   { id: "overview", title: "Обзор" },
@@ -15,7 +17,7 @@ const TABS: { id: string; title: string }[] = [
   { id: "tables", title: "Таблицы" },
   { id: "services", title: "Службы" },
   { id: "system", title: "Система" },
-  { id: "proxmox", title: "Proxmox" },
+  { id: "proxmox", title: "Proxmox VE" },
 ];
 
 const TYPE_TITLE: Record<string, string> = {
@@ -30,160 +32,19 @@ function fmtSpeed(m?: number): string {
   return m >= 1000 ? `${m / 1000} Гбит/с` : `${m} Мбит/с`;
 }
 
-/* ---------- вкладка Proxmox ---------- */
-
-function ProxmoxTab({ nodeId, tables }: { nodeId: string; tables: NodeTables | null }) {
-  const guestCreate = useSim((s) => s.guestCreate);
-  const guestRemove = useSim((s) => s.guestRemove);
-  const guestState = useSim((s) => s.guestState);
-  const guestSnapshot = useSim((s) => s.guestSnapshot);
-  const guestRollback = useSim((s) => s.guestRollback);
-  const guestBackup = useSim((s) => s.guestBackup);
-  const openTerminal = useSim((s) => s.openTerminal);
-  const [form, setForm] = useState({ vmid: 100, kind: "vm" as "vm" | "ct", name: "vm", cores: 2, ramMiB: 2048, diskGiB: 8, vlan: 1, osKind: "debian" as "debian" | "ubuntu" | "windows", services: "sshd" });
-  const [showForm, setShowForm] = useState(false);
-  const guests = tables?.proxmox?.guests || [];
-  const storage = tables?.proxmox?.storage || [];
-  const backups = tables?.proxmox?.backups || [];
-
-  const create = () => {
-    const osMap = { debian: "Debian 12", ubuntu: "Ubuntu 24.04", windows: "Windows 11" };
-    const osKindMap = { debian: "linux", ubuntu: "linux", windows: "windows" } as const;
-    guestCreate(nodeId, {
-      vmid: form.vmid,
-      kind: form.kind,
-      name: form.name.replace(/\s+/g, "-").toLowerCase() || `vm${form.vmid}`,
-      osKind: osKindMap[form.osKind],
-      distro: osMap[form.osKind],
-      cores: form.cores,
-      ramMiB: form.ramMiB,
-      diskGiB: form.diskGiB,
-      bridge: "vmbr0",
-      vlan: form.vlan || 1,
-      state: "stopped",
-      services: form.services.split(",").map((s) => s.trim()).filter(Boolean),
-    });
-    setShowForm(false);
-  };
-
-  return (
-    <div className="dw-body">
-      <div className="dw-block">
-        <div className="dw-block-head">Хранилища</div>
-        {storage.map((s) => (
-          <div key={s.name} className="dw-store">
-            <div className="dw-store-row">
-              <span>{s.name} <small className="muted">({s.type})</small></span>
-              <span className="mono dim">{s.usedGiB} / {s.totalGiB} GiB</span>
-            </div>
-            <div className="dw-bar"><div className="dw-bar-fill" style={{ width: `${Math.min(100, (s.usedGiB / s.totalGiB) * 100)}%` }} /></div>
-          </div>
-        ))}
-      </div>
-
-      <div className="dw-block">
-        <div className="dw-block-head">
-          Виртуальные машины и контейнеры
-          <button className="btn tiny primary" onClick={() => setShowForm((x) => !x)}>+ Создать</button>
-        </div>
-        {showForm && (
-          <div className="dw-guest-form">
-            <div className="dw-form-row">
-              <label>Тип</label>
-              <select className="input small" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as any })}>
-                <option value="vm">ВМ (qm)</option>
-                <option value="ct">LXC-контейнер (pct)</option>
-              </select>
-              <label>VMID</label>
-              <input className="input small" type="number" value={form.vmid} min={100} onChange={(e) => setForm({ ...form, vmid: parseInt(e.target.value, 10) || 100 })} />
-            </div>
-            <div className="dw-form-row">
-              <label>Имя</label>
-              <input className="input small" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              <label>ОС</label>
-              <select className="input small" value={form.osKind} onChange={(e) => setForm({ ...form, osKind: e.target.value as any })}>
-                <option value="debian">Debian 12</option>
-                <option value="ubuntu">Ubuntu 24.04</option>
-                <option value="windows">Windows 11 (только ВМ)</option>
-              </select>
-            </div>
-            <div className="dw-form-row">
-              <label>vCPU</label>
-              <input className="input small" type="number" value={form.cores} min={1} max={16} onChange={(e) => setForm({ ...form, cores: parseInt(e.target.value, 10) || 1 })} />
-              <label>RAM MB</label>
-              <input className="input small" type="number" value={form.ramMiB} min={128} step={256} onChange={(e) => setForm({ ...form, ramMiB: parseInt(e.target.value, 10) || 512 })} />
-            </div>
-            <div className="dw-form-row">
-              <label>Диск GiB</label>
-              <input className="input small" type="number" value={form.diskGiB} min={4} onChange={(e) => setForm({ ...form, diskGiB: parseInt(e.target.value, 10) || 8 })} />
-              <label>VLAN tag</label>
-              <input className="input small" type="number" value={form.vlan} min={1} onChange={(e) => setForm({ ...form, vlan: parseInt(e.target.value, 10) || 1 })} />
-            </div>
-            <div className="dw-form-row">
-              <label>Службы</label>
-              <input className="input small grow" value={form.services} onChange={(e) => setForm({ ...form, services: e.target.value })} title="через запятую: sshd, nginx, named, dhcpd" />
-              <button className="btn small primary" onClick={create}>Создать</button>
-            </div>
-            <div className="dim dw-form-note">Гость подключается к бриджу vmbr0 (VLAN tag &gt; 1 — тегированный). Запуск — кнопкой ▶ или qm start.</div>
-          </div>
-        )}
-        <div className="dw-guest-list">
-          {guests.length === 0 && <div className="empty">Гостей нет. Создайте ВМ или контейнер — они станут узлами сети.</div>}
-          {guests.map((g) => (
-            <div key={g.vmid} className={`dw-guest ${g.state === "running" ? "running" : ""}`}>
-              <span className={`dw-guest-dot ${g.state}`} />
-              <div className="dw-guest-main">
-                <b>{g.kind === "vm" ? "VM" : "CT"} {g.vmid} · {g.name}</b>
-                <small>{g.distro} · {g.cores} vCPU · {g.ramMiB} MB · {g.diskGiB} GiB · {g.bridge}{g.vlan > 1 ? ` tag ${g.vlan}` : ""}</small>
-                {!!g.snapshots?.length && (
-                  <small className="dw-snaps">
-                    снимки: {g.snapshots.map((s) => (
-                      <span key={s.name} className="dw-snap">
-                        {s.name}
-                        {g.state !== "running" && (
-                          <button className="dw-snap-rollback" title={`qm rollback ${g.vmid} ${s.name}`} onClick={() => guestRollback(nodeId, g.vmid, s.name)}>↩</button>
-                        )}
-                      </span>
-                    ))}
-                  </small>
-                )}
-              </div>
-              <div className="dw-guest-ops">
-                {g.state === "running" ? (
-                  <>
-                    <button className="btn tiny ghost" onClick={() => openTerminal(`${nodeId}-v${g.vmid}`)} title="Консоль гостя">Консоль</button>
-                    <button className="btn tiny warning" onClick={() => guestState(nodeId, g.vmid, "stopped")}>Стоп</button>
-                  </>
-                ) : (
-                  <button className="btn tiny success" onClick={() => guestState(nodeId, g.vmid, "running")}>Запуск</button>
-                )}
-                <button className="btn tiny ghost" onClick={() => guestSnapshot(nodeId, g.vmid, prompt("Имя снимка:", `snap${g.vmid}`) || "")} title={g.kind === "ct" && g.state === "running" ? "CT снимается только в выключенном состоянии" : "qm snapshot"}>Снимок</button>
-                <button className="btn tiny ghost" onClick={() => guestBackup(nodeId, g.vmid)} title="vzdump — бэкап в local">Бэкап</button>
-                <button className="btn tiny danger" onClick={() => guestRemove(nodeId, g.vmid)} title="Удалить вместе с диском"><IconDelete size={11} /></button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {backups.length > 0 && (
-        <div className="dw-block">
-          <div className="dw-block-head">Резервные копии (local)</div>
-          <div className="dw-table">
-            <div className="dw-tr dw-th"><span>Файл</span><span>VMID</span><span>Размер</span></div>
-            {backups.map((b, i) => (
-              <div key={i} className="dw-tr">
-                <span className="mono small">{b.file}</span>
-                <span className="mono">{b.vmid}</span>
-                <span className="mono dim">{b.sizeGiB} GiB</span>
-              </div>
-            ))}
-          </div>
-          <div className="dim dw-note">Восстановление из бэкапа — qmrestore/vzdump в терминале узла; файлы лежат в хранилище local.</div>
-        </div>
-      )}
-    </div>
-  );
+/** живое виртуальное время (как в ModeHud) — для встроенного PVE */
+function useSimClock(): number {
+  const clock = useSim((s) => s.clock);
+  const paused = useSim((s) => s.paused);
+  const speed = useSim((s) => s.speed);
+  const lastClockTs = useSim((s) => s.lastClockTs);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (paused) return;
+    const t = setInterval(() => tick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, [paused]);
+  return paused ? clock : clock + (performance.now() - lastClockTs) * speed;
 }
 
 /* ---------- основное окно ---------- */
@@ -202,9 +63,13 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
   const startLink = useSim((s) => s.startLink);
   const linkMode = useSim((s) => s.linkMode);
   const setLinkCable = useSim((s) => s.setLinkCable);
+  const focusWin = useSim((s) => s.focusWin);
+  const zWin = useSim((s) => s.winZ[`dw:${nodeId}`]);
+  const simClock = useSimClock();
   const [tables, setTables] = useState<NodeTables | null>(null);
   const dragRef = useRef<{ mode: "move" | "resize"; dx: number; dy: number } | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
+  const zKey = `dw:${nodeId}`;
 
   const refreshTables = () => {
     requestTables(nodeId, (t) => setTables(t));
@@ -267,7 +132,9 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
   };
 
   return (
-    <div className={`dw ${win.maximized ? "max" : ""}`} style={geom as any} ref={boxRef} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
+    <div className={`dw ${win.maximized ? "max" : ""}`} style={{ ...(geom as any), zIndex: zWin ?? 400 }} ref={boxRef}
+      onPointerDownCapture={() => focusWin(zKey)}
+      onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
       <div className="dw-head" onPointerDown={onPointerDown("move")}>
         <span className="dw-icon">{deviceIcon(node.type, 20)}</span>
         <b>{node.hostname}</b>
@@ -309,8 +176,9 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
             </div>
             {node.type === "proxmox" && (
               <div className="dim dw-note">
-                Гости доступны во вкладке «Proxmox»: создание ВМ/CT, консоль, запуск.
-                Гость — полноценный узел сети: открывайте его терминал и настраивайте IP.
+                Вкладка «Proxmox VE» — это веб-интерфейс pveproxy 1:1 (Server View, табы,
+                Create VM/CT, Hardware, Snapshots, Tasks). Гость — полноценный узел сети:
+                открывайте его терминал и настраивайте IP.
               </div>
             )}
           </div>
@@ -453,7 +321,9 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
         )}
 
         {win.tab === "proxmox" && node.type === "proxmox" && (
-          <ProxmoxTab nodeId={nodeId} tables={tables} />
+          <div className="dw-pve-embed">
+            <PveApp node={node} tables={tables} simClock={simClock} />
+          </div>
         )}
       </div>
 

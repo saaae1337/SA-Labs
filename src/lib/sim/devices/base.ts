@@ -193,6 +193,7 @@ export abstract class SimDevice {
       zone: p.zone,
       ip: (p as any).ip,
       prefix: (p as any).prefix,
+      gateway: (p as any).gateway,
       mode: isHostOrRouter || isSvi ? "routed" : (p.mode || "access"),
       vlan: p.vlan,
       allowedVlans: p.trunkAllowed instanceof Set ? [...p.trunkAllowed].sort((a, b) => a - b) : undefined,

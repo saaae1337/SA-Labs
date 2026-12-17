@@ -194,6 +194,7 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
         guests: guests.map((g) => ({
           vmid: g.vmid, kind: g.kind, name: g.name, state: g.state, osKind: g.osKind, distro: g.distro,
           cores: g.cores, ramMiB: g.ramMiB, diskGiB: g.diskGiB, bridge: g.bridge, vlan: g.vlan,
+          ipCfg: g.ipCfg ? { ip: g.ipCfg.ip, prefix: g.ipCfg.prefix, gateway: g.ipCfg.gateway } : undefined,
           snapshots: g.snapshots,
         })),
         storage: [
@@ -364,6 +365,18 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
         post({ t: "linkResult", reqId: msg.reqId, ok: r.ok, reason: r.reason });
         break;
       }
+      case "guestUpdate": {
+        const r = engine.updateGuest(msg.parentId, msg.vmid, msg.patch);
+        if (!r.ok && r.reason) engine.pushOut(msg.parentId, `pve: ${r.reason}`);
+        post({ t: "linkResult", reqId: msg.reqId, ok: r.ok, reason: r.reason });
+        break;
+      }
+      case "guestSnapRemove":
+        engine.guestSnapRemove(msg.parentId, msg.vmid, msg.name);
+        break;
+      case "pveMgmt":
+        engine.pveSetMgmt(msg.parentId, msg);
+        break;
       case "wifiConnect": {
         const r = engine.wifiAssociate(msg.nodeId, msg.apId, msg.password);
         if (!r.ok && r.reason) engine.pushOut(msg.nodeId, `nmcli: ${r.reason}`);

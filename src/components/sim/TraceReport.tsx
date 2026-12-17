@@ -21,6 +21,8 @@ export default function TraceReport() {
   const nodes = useSim((s) => s.nodes);
   const close = useSim((s) => s.setTraceReport);
   const clearPath = useSim((s) => s.clearPath);
+  const focusWin = useSim((s) => s.focusWin);
+  const zWin = useSim((s) => s.winZ["trace"]);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
   const posRef = useRef({ x: 0, y: 0 });
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -44,7 +46,8 @@ export default function TraceReport() {
   const ipHops = hops.filter((h) => h.iface || h.via).length;
 
   return (
-    <div className="term-win trace-win" style={{ left: posRef.current.x + 40, top: posRef.current.y + 90 }}>
+    <div className="term-win trace-win" style={{ left: posRef.current.x + 40, top: posRef.current.y + 90, zIndex: zWin ?? 420 }}
+      onPointerDownCapture={() => focusWin("trace")}>
       <div className="term-win-head" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
         style={{ cursor: "grab" }} title="Перетащить">
         <span className="dot r" />

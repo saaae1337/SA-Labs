@@ -4,7 +4,7 @@ import { create } from "zustand";
 import {
   AnimPkt, CaptureRecord, LabDoc, LogRecord, SiteCfg, SiteKind, SITE_KINDS, TopoLinkView, TopoNodeView, deepClone, NodeType, GuestCfg,
 } from "./sim/core";
-import type { NodeTables, UiToWorker, WorkerToUi } from "./protocol";
+import type { NodeTables, UiToWorker, WorkerToUi, GuestPatch } from "./protocol";
 import { terminalBus } from "./terminal-bus";
 import { ensureDemoLabs, getLab, listLabs, saveLab, uid } from "./db";
 
@@ -129,6 +129,13 @@ interface SimState {
   contextMenu: ContextMenuState | null;
   deviceWindows: DeviceWindow[];
 
+  /* глобальный менеджер слоёв плавающих окон: ключ → z-index.
+     Ключи: "dw:<nodeId>" (окно устройства), "term:<nodeId>" (терминал),
+     "web" (браузер оператора), "trace" (отчёт трассировки).
+     Активное окно (последний клик) всегда получает верхний слой. */
+  winZ: Record<string, number>;
+  winZTop: number;
+
   sidebarRail: boolean;             // левая панель в режиме рельсы (иконки)
   rightCollapsed: boolean;          // правая панель скрыта
   termGeom: Record<string, TermGeom>;   // геометрия плавающих терминалов
@@ -190,6 +197,9 @@ interface SimState {
   guestState(parentId: string, vmid: number, state: "stopped" | "running"): void;
   guestSnapshot(parentId: string, vmid: number, name: string): void;
   guestRollback(parentId: string, vmid: number, name: string): void;
+  guestUpdate(parentId: string, vmid: number, patch: GuestPatch): void;
+  guestSnapRemove(parentId: string, vmid: number, name: string): void;
+  pveSetMgmt(parentId: string, m: { ip?: string; prefix?: number; gateway?: string; dns?: string[] }): void;
 
   /* Wi-Fi */
   wifiConnect(nodeId: string, apId: string, password?: string): void;
@@ -197,6 +207,7 @@ interface SimState {
   guestBackup(parentId: string, vmid: number): void;
 
   /* плавающие окна */
+  focusWin(key: string): void;
   openDeviceWindow(nodeId: string, tab?: string): void;
   closeDeviceWindow(nodeId: string): void;
   setDeviceWindowRect(nodeId: string, rect: Partial<Pick<DeviceWindow, "x" | "y" | "w" | "h">>): void;
@@ -245,30 +256,66 @@ interface SimState {
 }
 
 let sim: { post: (m: UiToWorker) => void } | null = null;
+let simWorker: Worker | null = null;
+let bootWatchdog: ReturnType<typeof setTimeout> | null = null;
+let lastInitLab: import("./sim/core").LabDoc | null = null;
+let storeGet: (() => SimState) | null = null;
 let reqSeq = 1;
 const nextReq = () => reqSeq++;
 
+function makeFallbackHost(onMsg: (m: WorkerToUi) => void): { post: (m: UiToWorker) => void } {
+  const pending: UiToWorker[] = [];
+  let host: { handle(m: UiToWorker): void } | null = null;
+  import("./sim/worker-core").then((mod) => {
+    host = mod.createEngineHost(onMsg as any);
+    for (const m of pending) host.handle(m);
+    pending.length = 0;
+  });
+  return {
+    post: (m) => {
+      if (host) host.handle(m);
+      else pending.push(m);
+    },
+  };
+}
+
 function makeSimClient(onMsg: (m: WorkerToUi) => void): { post: (m: UiToWorker) => void } {
+  let worker: Worker;
   try {
-    const worker = new Worker(new URL("../workers/des.worker.ts", import.meta.url));
+    worker = new Worker(new URL("../workers/des.worker.ts", import.meta.url));
     worker.onmessage = (e: MessageEvent<WorkerToUi>) => onMsg(e.data);
-    return { post: (m) => worker.postMessage(m) };
-  } catch (err) {
+  } catch {
     // резервный режим: движок на main thread (если Worker недоступен)
-    const pending: UiToWorker[] = [];
-    let host: { handle(m: UiToWorker): void } | null = null;
-    import("./sim/worker-core").then((mod) => {
-      host = mod.createEngineHost(onMsg as any);
-      for (const m of pending) host.handle(m);
-      pending.length = 0;
-    });
-    return {
-      post: (m) => {
-        if (host) host.handle(m);
-        else pending.push(m);
-      },
-    };
+    return makeFallbackHost(onMsg);
   }
+  simWorker = worker;
+  /* Часть сред (строгие прокси, some embedded webviews) обрезает крупные скрипты
+     Worker'а — вкладка навсегда висит на «Инициализация DES-ядра…».
+     Если ядро не ответило на init за 6 секунд — глушим worker и
+     поднимаем движок на main thread: UI остаётся полностью рабочим. */
+  worker.onerror = (e) => {
+    if (!storeGet || storeGet().booted) return;
+    console.warn("[sa-labs] DES-worker failed (" + (e.message || "unknown") + ") — переключаюсь на main-thread движок");
+    armFallback(onMsg);
+  };
+  return { post: (m) => worker.postMessage(m) };
+}
+
+function armFallback(onMsg: (m: WorkerToUi) => void) {
+  if (bootWatchdog) { clearTimeout(bootWatchdog); bootWatchdog = null; }
+  if (simWorker) { try { simWorker.terminate(); } catch {} simWorker = null; }
+  sim = makeFallbackHost(onMsg);
+  storeGet?.().toast("Worker недоступен — DES-ядро запущено на главном потоке", "info");
+  // повторная инициализация тем же документом
+  if (lastInitLab) sim.post({ t: "init", lab: lastInitLab });
+}
+
+function armBootWatchdog(onMsg: (m: WorkerToUi) => void, lab: import("./sim/core").LabDoc) {
+  lastInitLab = lab;
+  if (bootWatchdog) clearTimeout(bootWatchdog);
+  bootWatchdog = setTimeout(() => {
+    if (storeGet && !storeGet().booted && simWorker) armFallback(onMsg);
+  }, 6000);
 }
 
 let toastSeq = 1;
@@ -298,10 +345,12 @@ function download(name: string, text: string, mime = "application/json"): void {
 }
 
 export const useSim = create<SimState>((set, get) => {
+  storeGet = get;
   const onMsg = (m: WorkerToUi) => {
     switch (m.t) {
       case "boot":
       case "topo": {
+        if (bootWatchdog) { clearTimeout(bootWatchdog); bootWatchdog = null; }
         set({ nodes: m.nodes, links: m.links, clock: m.clock, lastClockTs: performance.now(), booted: true });
         break;
       }
@@ -456,6 +505,8 @@ export const useSim = create<SimState>((set, get) => {
 
     contextMenu: null,
     deviceWindows: [],
+    winZ: {},
+    winZTop: 400,
 
     sidebarRail: true,
     rightCollapsed: false,
@@ -506,6 +557,7 @@ export const useSim = create<SimState>((set, get) => {
         contextMenu: null, deviceWindows: [], portPick: null, linkFromPort: null,
       });
       sim?.post({ t: "init", lab: doc });
+      armBootWatchdog(onMsg, doc);
       get().refreshLabs();
     },
 
@@ -561,6 +613,14 @@ export const useSim = create<SimState>((set, get) => {
       set({ selectedLinkId: id, selectedNodeId: null });
     },
 
+    focusWin(key) {
+      set((s) => {
+        const top = Math.max(s.winZTop, 400) + 1;
+        if (s.winZ[key] === top) return {};
+        return { winZ: { ...s.winZ, [key]: top }, winZTop: top };
+      });
+    },
+
     openTerminal(id) {
       set((s) => {
         const geom = { ...s.termGeom };
@@ -572,6 +632,7 @@ export const useSim = create<SimState>((set, get) => {
         const terminals = s.terminals.includes(id) ? [...s.terminals.filter((t) => t !== id), id] : [...s.terminals, id];
         return { terminals, termGeom: geom, selectedNodeId: id };
       });
+      get().focusWin(`term:${id}`);
     },
 
     focusTerminal(id) {
@@ -604,6 +665,7 @@ export const useSim = create<SimState>((set, get) => {
       const n = st.nodes.find((x) => x.id === nodeId);
       if (!n) return;
       set({ webWin: st.webWin ? { ...st.webWin, targetId: nodeId, url: url || st.webWin.url } : { targetId: nodeId, url: url || "", x: 170, y: 110, w: 760, h: 520 } });
+      get().focusWin("web");
     },
 
     closeWebUi() {
@@ -925,6 +987,23 @@ export const useSim = create<SimState>((set, get) => {
       set({ labDirty: true });
     },
 
+    guestUpdate(parentId, vmid, patch) {
+      const reqId = nextReq();
+      sim?.post({ t: "guestUpdate", parentId, vmid, patch, reqId });
+      set({ labDirty: true });
+    },
+
+    guestSnapRemove(parentId, vmid, name) {
+      sim?.post({ t: "guestSnapRemove", parentId, vmid, name });
+      set({ labDirty: true });
+      get().toast(`Снимок «${name}» удалён`, "info");
+    },
+
+    pveSetMgmt(parentId, m) {
+      sim?.post({ t: "pveMgmt", parentId, ...m });
+      set({ labDirty: true });
+    },
+
     guestBackup(parentId, vmid) {
       sendCli(parentId, `vzdump ${vmid}`);
     },
@@ -944,24 +1023,27 @@ export const useSim = create<SimState>((set, get) => {
       set({ labDirty: true });
     },
 
-    openDeviceWindow(nodeId, tab = "overview") {
+    openDeviceWindow(nodeId, tab) {
       const st = get();
       const idx = st.deviceWindows.length;
       const existing = st.deviceWindows.find((w) => w.nodeId === nodeId);
+      const isPve = st.nodes.find((n) => n.id === nodeId)?.type === "proxmox";
       if (existing) {
-        set({ deviceWindows: st.deviceWindows.map((w) => w.nodeId === nodeId ? { ...w, tab } : w), selectedNodeId: nodeId });
+        set({ deviceWindows: st.deviceWindows.map((w) => w.nodeId === nodeId && tab ? { ...w, tab } : w), selectedNodeId: nodeId });
+        get().focusWin(`dw:${nodeId}`);
         return;
       }
       const w: DeviceWindow = {
         nodeId,
         x: 140 + idx * 36,
         y: 90 + idx * 32,
-        w: 460,
-        h: 380,
-        tab,
+        w: isPve ? 920 : 460,
+        h: isPve ? 620 : 380,
+        tab: tab || (isPve ? "proxmox" : "overview"),
         maximized: false,
       };
       set({ deviceWindows: [...st.deviceWindows, w], selectedNodeId: nodeId, selectedLinkId: null });
+      get().focusWin(`dw:${nodeId}`);
     },
 
     closeDeviceWindow(nodeId) {
@@ -1025,6 +1107,7 @@ export const useSim = create<SimState>((set, get) => {
 
     setTraceReport(open) {
       set({ traceReportOpen: open });
+      if (open) get().focusWin("trace");
     },
 
     journalPush(node, line) {

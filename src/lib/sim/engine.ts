@@ -1023,6 +1023,100 @@ export class Engine {
     return true;
   }
 
+  /** удаление снимка ВМ/CT */
+  guestSnapRemove(parentId: string, vmid: number, name: string): boolean {
+    const parent = this.nodes.get(parentId);
+    if (!parent) return false;
+    const guests = (parent.cfg.guests || []) as GuestCfg[];
+    const g = guests.find((x) => x.vmid === vmid);
+    if (!g || !g.snapshots) return false;
+    const before = g.snapshots.length;
+    g.snapshots = g.snapshots.filter((s) => s.name !== name);
+    if (g.snapshots.length === before) return false;
+    this.log("info", `${parent.cfg.hostname}: снимок «${name}» удалён у ${g.kind === "vm" ? "ВМ" : "CT"} ${vmid}`, parentId);
+    return true;
+  }
+
+  /** правка конфигурации гостя из web-UI (Hardware, Network, Options) */
+  updateGuest(parentId: string, vmid: number, patch: {
+    name?: string; cores?: number; ramMiB?: number; diskGiB?: number;
+    bridge?: string; vlan?: number;
+    ipCfg?: { ip?: string; prefix?: number; gateway?: string; dhcp?: boolean };
+    netModel?: string;
+  }): { ok: boolean; reason?: string } {
+    const parent = this.nodes.get(parentId);
+    if (!parent || parent.type !== "proxmox") return { ok: false, reason: "узел не найден" };
+    const guests = (parent.cfg.guests || []) as GuestCfg[];
+    const g = guests.find((x) => x.vmid === vmid);
+    if (!g) return { ok: false, reason: "гость не найден" };
+    const gdev = this.nodes.get(guestNodeId(parentId, vmid)) as Host | undefined;
+
+    if (patch.name !== undefined && patch.name.trim()) {
+      const nn = patch.name.trim().replace(/\s+/g, "-").toLowerCase();
+      g.name = nn;
+      if (gdev) { gdev.cfg.hostname = nn; gdev.label = nn; }
+    }
+    if (patch.cores !== undefined && patch.cores >= 1) g.cores = Math.min(64, patch.cores);
+    if (patch.ramMiB !== undefined && patch.ramMiB >= 64) g.ramMiB = Math.min(parent.spec.ramMiB * 2, patch.ramMiB);
+    if (patch.diskGiB !== undefined && patch.diskGiB >= 1) g.diskGiB = Math.min(4096, patch.diskGiB);
+    if (patch.netModel !== undefined) (g as any).netModel = patch.netModel;
+    if (patch.bridge !== undefined || patch.vlan !== undefined) {
+      if (patch.bridge) g.bridge = patch.bridge;
+      if (patch.vlan !== undefined) g.vlan = Math.max(1, patch.vlan);
+      (parent as Proxmox).ensureTap?.(g);
+      if (!guests.some((x) => x.vmid !== vmid && false)) {
+        if (g.vlan > 1 && !(parent.cfg as any).vlans?.some((v: { id: number }) => v.id === g.vlan)) {
+          (parent.cfg as any).vlans = ((parent.cfg as any).vlans || []).concat([{ id: g.vlan, name: `tag${g.vlan}` }]);
+        }
+      }
+    }
+    if (patch.ipCfg) {
+      const ic = patch.ipCfg;
+      const dhcp = !ic.ip;
+      g.ipCfg = dhcp ? { gateway: ic.gateway, prefix: ic.prefix } : { ip: ic.ip, prefix: ic.prefix ?? 24, gateway: ic.gateway };
+      if (gdev) {
+        const ifc = gdev.cfg.interfaces?.[0];
+        if (ifc) {
+          ifc.ip = dhcp ? undefined : ic.ip;
+          ifc.prefix = dhcp ? undefined : (ic.prefix ?? 24);
+          ifc.gateway = ic.gateway;
+          ifc.up = ifc.up;
+        }
+        const p = gdev.port("eth0");
+        if (p) {
+          (p as any).ip = dhcp ? undefined : ic.ip;
+          (p as any).prefix = dhcp ? undefined : (ic.prefix ?? 24);
+          (p as any).gateway = ic.gateway;
+        }
+        gdev.recalcOper?.();
+      }
+    }
+    this.topoDirty = true;
+    return { ok: true };
+  }
+
+  /** настройка mgmt-адреса vmbr0 из web-UI (Network → Linux Bridge) */
+  pveSetMgmt(parentId: string, m: { ip?: string; prefix?: number; gateway?: string; dns?: string[] }): boolean {
+    const dev = this.nodes.get(parentId);
+    if (!dev || dev.type !== "proxmox") return false;
+    const vmbr = dev.port("vmbr0");
+    if (vmbr) {
+      (vmbr as any).ip = m.ip || undefined;
+      (vmbr as any).prefix = m.ip ? (m.prefix ?? 24) : undefined;
+      (vmbr as any).gateway = m.gateway || undefined;
+    }
+    dev.cfg.mgmt = {
+      ip: m.ip || undefined,
+      prefix: m.ip ? (m.prefix ?? 24) : undefined,
+      gateway: m.gateway || undefined,
+      dns: m.dns,
+    };
+    if (m.dns) (dev as Proxmox).cfg.dnsServers = [...m.dns];
+    dev.recalcOper();
+    this.log("info", `${dev.cfg.hostname}: ifreload — vmbr0 ${m.ip ? `${m.ip}/${m.prefix ?? 24}` : "(без адреса)"}`, parentId);
+    return true;
+  }
+
   /** откат ВМ/CT к снимку (qm rollback) — гость должен быть остановлен */
   guestRollback(parentId: string, vmid: number, name: string): { ok: boolean; reason?: string } {
     const parent = this.nodes.get(parentId);

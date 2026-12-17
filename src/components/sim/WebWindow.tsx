@@ -7,6 +7,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSim, requestTables } from "@/lib/store";
 import type { NodeTables } from "@/lib/protocol";
 import type { TopoNodeView, NodeType } from "@/lib/sim/core";
+import PveApp from "./PveWebUI";
 
 interface Resolved {
   node: TopoNodeView;
@@ -86,6 +87,8 @@ export default function WebWindow() {
   const closeWebUi = useSim((s) => s.closeWebUi);
   const setWebWinRect = useSim((s) => s.setWebWinRect);
   const setWebWinUrl = useSim((s) => s.setWebWinUrl);
+  const focusWin = useSim((s) => s.focusWin);
+  const zWin = useSim((s) => s.winZ["web"]);
 
   const [addr, setAddr] = useState("");
   const [page, setPage] = useState<{ url: string; res?: Resolved; err?: PageError } | null>(null);
@@ -205,7 +208,8 @@ export default function WebWindow() {
   const onPointerUp = () => { dragRef.current = null; };
 
   return (
-    <div className="webwin" style={{ left: win.x, top: win.y, width: win.w, height: win.h }} ref={boxRef}
+    <div className="webwin" style={{ left: win.x, top: win.y, width: win.w, height: win.h, zIndex: zWin ?? 410 }} ref={boxRef}
+      onPointerDownCapture={() => focusWin("web")}
       onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
       <div className="webwin-head" onPointerDown={onPointerDown("move")}>
         <span className="webwin-ico" />
@@ -297,7 +301,7 @@ function ErrorPage({ err }: { err: PageError }) {
 
 function DevicePage({ node, tables, url, simClock }: { node: TopoNodeView; tables: NodeTables | null; url: string; simClock: number }) {
   switch (node.type) {
-    case "proxmox": return <PvePage node={node} tables={tables} url={url} simClock={simClock} />;
+    case "proxmox": return <PveApp node={node} tables={tables} simClock={simClock} />;
     case "router": case "switch-l2": case "switch-l3": return <NetDevicePage node={node} tables={tables} />;
     case "mikrotik": return <WebFigPage node={node} tables={tables} />;
     case "firewall": return <FirewallPage node={node} tables={tables} />;
@@ -450,216 +454,6 @@ function LuciPage({ node, tables }: { node: TopoNodeView; tables: NodeTables | n
         </table>
         <div className="dim luci-note">
           Конфигурация — /etc/config/network: смотрите cat /etc/config/network и команды uci в терминале.
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ---------- Proxmox VE ---------- */
-
-function PvePage({ node, tables, url, simClock }: { node: TopoNodeView; tables: NodeTables | null; url: string; simClock: number }) {
-  const guestCreate = useSim((s) => s.guestCreate);
-  const guestState = useSim((s) => s.guestState);
-  const guests = tables?.proxmox?.guests || [];
-  const storage = tables?.proxmox?.storage || [];
-  const [sel, setSel] = useState<string>(`node:${node.id}`);
-  const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ vmid: Math.max(100, ...guests.map((g) => g.vmid), 99) + 1, kind: "vm" as "vm" | "ct", name: "vm", cores: 2, ramMiB: 2048, diskGiB: 8, vlan: 1, osKind: "debian" as "debian" | "ubuntu" | "windows" });
-  const openTerminal = useSim((s) => s.openTerminal);
-  const hw = tables?.hardware;
-  const os = tables?.os;
-
-  const selGuest = guests.find((g) => `g:${node.id}-v${g.vmid}` === sel);
-
-  const create = () => {
-    const osMap = { debian: "Debian 12", ubuntu: "Ubuntu 24.04", windows: "Windows 11" };
-    const osKindMap = { debian: "linux", ubuntu: "linux", windows: "windows" } as const;
-    guestCreate(node.id, {
-      vmid: form.vmid, kind: form.kind,
-      name: form.name.replace(/\s+/g, "-").toLowerCase() || `vm${form.vmid}`,
-      osKind: osKindMap[form.osKind], distro: osMap[form.osKind],
-      cores: form.cores, ramMiB: form.ramMiB, diskGiB: form.diskGiB,
-      bridge: "vmbr0", vlan: form.vlan || 1, state: "stopped", services: ["sshd"],
-    });
-    setShowForm(false);
-  };
-
-  const usedRam = guests.filter((g) => g.state === "running").reduce((s, g) => s + g.ramMiB, 0);
-  const ramPct = hw ? Math.min(100, Math.round((usedRam / hw.ramMiB) * 100)) : 0;
-  const usedDisk = storage.reduce((s, x) => s + x.usedGiB, 0);
-  const totalDisk = storage.reduce((s, x) => s + x.totalGiB, 0);
-
-  return (
-    <div className="pve">
-      <div className="pve-top">
-        <span className="pve-logo">PROXMOX</span>
-        <span className="pve-ver">Virtual Environment 8.2.2</span>
-        <span className="tb-spacer" />
-        <span className="pve-host">{node.hostname} · {tables?.hardware?.platform || "PVE Node"}</span>
-        <span className="pve-user">root@pam</span>
-      </div>
-      <div className="pve-main">
-        <div className="pve-tree">
-          <div className={`pve-tree-row root ${sel === "dc" ? "sel" : ""}`} onClick={() => setSel("dc")}>
-            <span className="pve-ico">▦</span> Datacenter
-          </div>
-          <div className={`pve-tree-row ${sel === `node:${node.id}` ? "sel" : ""}`} onClick={() => setSel(`node:${node.id}`)}>
-            <span className="pve-ico">▣</span> {node.hostname}
-            <span className="pve-tree-badge">{guests.length}</span>
-          </div>
-          {guests.map((g) => (
-            <div
-              key={g.vmid}
-              className={`pve-tree-row guest ${sel === `g:${node.id}-v${g.vmid}` ? "sel" : ""}`}
-              onClick={() => setSel(`g:${node.id}-v${g.vmid}`)}
-            >
-              <span className="pve-ico">{g.kind === "vm" ? "◫" : "▤"}</span>
-              <span className={`pve-dot ${g.state === "running" ? "run" : ""}`} />
-              {g.kind === "vm" ? "VM" : "CT"} {g.vmid} ({g.name})
-            </div>
-          ))}
-          <div className="pve-tree-note">
-            <button className="btn tiny primary" style={{ width: "100%" }} onClick={() => setShowForm((x) => !x)}>+ Создать VM/CT</button>
-          </div>
-        </div>
-
-        <div className="pve-body">
-          {showForm && (
-            <div className="pve-form">
-              <div className="pve-form-head">
-                Создать: {form.kind === "vm" ? "Virtual Machine" : "LXC Container"}
-                <button className="btn tiny ghost" onClick={() => setShowForm(false)}>Отмена</button>
-              </div>
-              <div className="dw-form-row">
-                <label>Тип</label>
-                <select className="input small" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as any, vmid: e.target.value === "ct" ? 200 : 100 })}>
-                  <option value="vm">Virtual Machine (qm)</option>
-                  <option value="ct">LXC Container (pct)</option>
-                </select>
-                <label>VMID</label>
-                <input className="input small" type="number" value={form.vmid} onChange={(e) => setForm({ ...form, vmid: parseInt(e.target.value, 10) || 100 })} />
-                <label>Имя</label>
-                <input className="input small" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              </div>
-              <div className="dw-form-row">
-                <label>ОС</label>
-                <select className="input small" value={form.osKind} onChange={(e) => setForm({ ...form, osKind: e.target.value as any })}>
-                  <option value="debian">Debian 12</option>
-                  <option value="ubuntu">Ubuntu 24.04</option>
-                  <option value="windows">Windows 11 (только ВМ)</option>
-                </select>
-                <label>vCPU</label>
-                <input className="input small" type="number" value={form.cores} min={1} max={16} onChange={(e) => setForm({ ...form, cores: parseInt(e.target.value, 10) || 1 })} />
-                <label>RAM MiB</label>
-                <input className="input small" type="number" value={form.ramMiB} step={256} onChange={(e) => setForm({ ...form, ramMiB: parseInt(e.target.value, 10) || 512 })} />
-              </div>
-              <div className="dw-form-row">
-                <label>Диск GiB</label>
-                <input className="input small" type="number" value={form.diskGiB} min={4} onChange={(e) => setForm({ ...form, diskGiB: parseInt(e.target.value, 10) || 8 })} />
-                <label>VLAN</label>
-                <input className="input small" type="number" value={form.vlan} min={1} onChange={(e) => setForm({ ...form, vlan: parseInt(e.target.value, 10) || 1 })} />
-                <button className="btn small primary" onClick={create}>Создать</button>
-              </div>
-            </div>
-          )}
-
-          {sel === "dc" && (
-            <div className="pve-panel">
-              <div className="pve-panel-head">Datacenter · Summary</div>
-              <div className="pve-cards">
-                <div className="pve-card">
-                  <div className="pve-card-title">Гостевые системы</div>
-                  <div className="pve-big">{guests.filter((g) => g.state === "running").length}<small>/{guests.length} запущено</small></div>
-                </div>
-                <div className="pve-card">
-                  <div className="pve-card-title">Хранилища</div>
-                  <div className="pve-bar"><div className="pve-bar-fill" style={{ width: `${totalDisk ? (usedDisk / totalDisk) * 100 : 0}%` }} /></div>
-                  <small className="dim">{usedDisk.toFixed(1)} из {totalDisk} GiB</small>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {sel === `node:${node.id}` && (
-            <div className="pve-panel">
-              <div className="pve-panel-head">
-                {node.hostname} · Summary
-                <button className="btn tiny ghost" onClick={() => openTerminal(node.id)}>＞_ Shell</button>
-              </div>
-              <div className="pve-cards">
-                <div className="pve-card">
-                  <div className="pve-card-title">RAM {usedRam} MiB из {hw?.ramMiB || "?"} · {ramPct}%</div>
-                  <div className="pve-bar"><div className="pve-bar-fill" style={{ width: `${ramPct}%` }} /></div>
-                </div>
-                <div className="pve-card">
-                  <div className="pve-card-title">Root Disk</div>
-                  <div className="pve-bar"><div className="pve-bar-fill" style={{ width: `${totalDisk ? (usedDisk / totalDisk) * 100 : 0}%` }} /></div>
-                  <small className="dim">{usedDisk.toFixed(1)} / {totalDisk} GiB</small>
-                </div>
-                <div className="pve-card">
-                  <div className="pve-card-title">CPU</div>
-                  <div className="pve-big">{hw?.cores || "—"}×<small> ядра</small></div>
-                </div>
-                <div className="pve-card">
-                  <div className="pve-card-title">Время работы узла</div>
-                  <div className="pve-big">{Math.floor(simClock / 60000)}<small> мин</small></div>
-                </div>
-              </div>
-              <table className="pve-table">
-                <thead><tr><th>Имя</th><th>Статус</th><th>VMID</th><th>Тип</th><th>RAM</th><th>Действия</th></tr></thead>
-                <tbody>
-                  {guests.map((g) => (
-                    <tr key={g.vmid}>
-                      <td>{g.name}</td>
-                      <td><span className={`pve-dot ${g.state === "running" ? "run" : ""}`} /> {g.state}</td>
-                      <td>{g.vmid}</td>
-                      <td>{g.kind === "vm" ? "qemu" : "lxc"}</td>
-                      <td>{g.ramMiB} MiB</td>
-                      <td>
-                        {g.state === "running"
-                          ? <button className="btn tiny ghost" onClick={() => guestState(node.id, g.vmid, "stopped")}>Stop</button>
-                          : <button className="btn tiny ghost" onClick={() => guestState(node.id, g.vmid, "running")}>Start</button>}
-                        <button className="btn tiny ghost" onClick={() => openTerminal(`${node.id}-v${g.vmid}`)}>Console</button>
-                      </td>
-                    </tr>
-                  ))}
-                  {!guests.length && <tr><td colSpan={6} className="dim">Нет гостевых систем. Нажмите «Создать VM/CT».</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {selGuest && (
-            <div className="pve-panel">
-              <div className="pve-panel-head">
-                {selGuest.kind === "vm" ? "VM" : "CT"} {selGuest.vmid} ({selGuest.name}) · Summary
-                <button className="btn tiny ghost" onClick={() => openTerminal(`${node.id}-v${selGuest.vmid}`)}>＞_ Console</button>
-                {selGuest.state === "running"
-                  ? <button className="btn tiny warning" onClick={() => guestState(node.id, selGuest.vmid, "stopped")}>Shutdown</button>
-                  : <button className="btn tiny success" onClick={() => guestState(node.id, selGuest.vmid, "running")}>Start</button>}
-              </div>
-              <div className="pve-cards">
-                <div className="pve-card"><div className="pve-card-title">Статус</div><div className="pve-big">{selGuest.state}</div></div>
-                <div className="pve-card"><div className="pve-card-title">ОС</div><div className="pve-big small-text">{selGuest.distro}</div></div>
-                <div className="pve-card"><div className="pve-card-title">Ресурсы</div><div className="pve-big small-text">{selGuest.cores} vCPU · {selGuest.ramMiB} MiB · {selGuest.diskGiB} GiB</div></div>
-                <div className="pve-card"><div className="pve-card-title">Сеть</div><div className="pve-big small-text">net0: {selGuest.bridge}{selGuest.vlan > 1 ? `, tag ${selGuest.vlan}` : ""}, virtio</div></div>
-              </div>
-              {!!selGuest.snapshots?.length && (
-                <>
-                  <div className="pve-panel-head">Snapshots</div>
-                  <table className="pve-table">
-                    <thead><tr><th>Имя</th><th>Дата</th></tr></thead>
-                    <tbody>
-                      {selGuest.snapshots.map((s) => (
-                        <tr key={s.name}><td>{s.name}</td><td className="dim">{new Date(s.at).toLocaleTimeString("ru-RU")}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </>
-              )}
-            </div>
-          )}
         </div>
       </div>
     </div>
