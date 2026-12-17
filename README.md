@@ -7,8 +7,9 @@
 </p>
 
 <p align="center">
-  <a href="#-быстрый-старт"><img alt="version" src="https://img.shields.io/badge/version-0.1712-E9AC62?style=flat-square"></a>
+  <a href="#-быстрый-старт"><img alt="version" src="https://img.shields.io/badge/version-0.1713-E9AC62?style=flat-square"></a>
   <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-8FAF7E?style=flat-square"></a>
+  <a href="https://github.com/saaae1337/SA-Labs/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/badge/CI-typecheck%20%C2%B7%20tests%20%C2%B7%20build-8FAF7E?style=flat-square"></a>
   <img alt="Next.js 15" src="https://img.shields.io/badge/Next.js-15.5-2A2318?style=flat-square">
   <img alt="React 19" src="https://img.shields.io/badge/React-19.1-2A2318?style=flat-square">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.6-2A2318?style=flat-square">
@@ -16,6 +17,16 @@
 </p>
 
 ---
+
+## Скриншоты
+
+| Симулятор: канвас, инспектор пакетов, палитра | Proxmox VE: веб-интерфейс узла |
+| --- | --- |
+| ![Симулятор](docs/screenshots/simulator.png) | ![Proxmox VE](docs/screenshots/proxmox-ui.png) |
+
+| Вход в PVE 8006 (root@pam) | Лендинг «техпаспорт» |
+| --- | --- |
+| ![Вход в PVE](docs/screenshots/proxmox-login.png) | ![Лендинг](docs/screenshots/landing.png) |
 
 **SA Labs** — симулятор сетей с реалистичным CLI (Cisco IOS, MikroTik RouterOS 7, OpenWrt/uci,
 Linux, Windows cmd/PowerShell, Proxmox `qm`/`pct`), дискретно-событийным ядром (DES) в

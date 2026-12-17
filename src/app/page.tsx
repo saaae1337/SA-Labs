@@ -175,7 +175,7 @@ export default function Landing() {
 
       <section className="hero">
         <div className="hero-inner">
-          <div className="hero-tag">Открытый веб-симулятор сетей · v0.1712</div>
+          <div className="hero-tag">Открытый веб-симулятор сетей · v0.1713</div>
           <h1>
             От первого кабеля<br />
             <span className="amber">до стойки в доме</span> —<br />
@@ -264,7 +264,7 @@ export default function Landing() {
       </section>
 
       <footer className="landing-footer">
-        <span><b>SA Labs</b> · открытый симулятор сетей · v0.1712</span>
+        <span><b>SA Labs</b> · открытый симулятор сетей · v0.1713</span>
         <span>MIT · формат лабораторий — открытый JSON</span>
         <span>2026</span>
       </footer>
