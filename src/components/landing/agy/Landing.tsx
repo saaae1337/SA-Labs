@@ -234,7 +234,7 @@ export default function Landing() {
               <span className="material-symbols-rounded">arrow_outward</span>
             </a>
           </div>
-          <Link href="/docs" className="agy-hero-banner">
+          <Link href="/documentation" className="agy-hero-banner">
             <span className="agy-hero-banner-icos" aria-hidden="true">
               <span className="material-symbols-rounded ico-blue">terminal</span>
               <span className="material-symbols-rounded ico-green">lan</span>
@@ -298,7 +298,7 @@ export default function Landing() {
               <Link href="/app" className="agy-btn agy-btn--primary">
                 Открыть симулятор
               </Link>
-              <Link href="/docs" className="agy-btn agy-btn--secondary">
+              <Link href="/documentation" className="agy-btn agy-btn--secondary">
                 Начать с документации
               </Link>
             </div>
@@ -354,7 +354,7 @@ export default function Landing() {
               <p className="agy-small muted">Лаборатории и автогрейдер включены</p>
               <p className="agy-h4">Для классов</p>
               <p className="agy-h3 sub">Вся аудитория — за одним стендом</p>
-              <Link href="/docs" className="agy-btn agy-btn--secondary">
+              <Link href="/documentation" className="agy-btn agy-btn--secondary">
                 Методика в документации
               </Link>
             </div>

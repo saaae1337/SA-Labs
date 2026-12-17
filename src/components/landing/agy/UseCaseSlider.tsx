@@ -5,7 +5,7 @@
    «Открыть →», drag + стрелки, копирайт справа со ссылками. */
 
 import Link from "next/link";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Typed from "./Typed";
 import Reveal from "./Reveal";
@@ -116,11 +116,39 @@ function Scene({ kind }: { kind: string }) {
 
 export default function UseCaseSlider() {
   const [idx, setIdx] = useState(0);
-  const [cursor, setCursor] = useState({ x: 0, y: 0, show: false });
   const dragRef = useRef<{ startX: number; active: boolean } | null>(null);
   const movedRef = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
+
+  /* кастомный курсор: позиция живёт в рефах и пишется напрямую в style —
+     ре-рендер слайдера на каждое движение мыши «дёргал» все три сцены */
+  const cursorRef = useRef<HTMLDivElement>(null);
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const targetRef = useRef({ x: 0, y: 0 });
+  const posRef = useRef({ x: 0, y: 0 });
+  const rafRef = useRef(0);
+  const idxRef = useRef(0);
+  idxRef.current = idx;
+
+  /* плавное следование с lerp — как курсор-кружок на antigravity.google */
+  useEffect(() => {
+    const tick = () => {
+      const p = posRef.current;
+      const t = targetRef.current;
+      const dx = t.x - p.x;
+      const dy = t.y - p.y;
+      if (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) {
+        p.x += dx * 0.18;
+        p.y += dy * 0.18;
+        const el = cursorRef.current;
+        if (el) el.style.transform = `translate(${p.x - 44}px, ${p.y - 44}px)`;
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, []);
 
   const go = useCallback((i: number) => setIdx(Math.max(0, Math.min(SLIDES.length - 1, i))), []);
 
@@ -145,10 +173,32 @@ export default function UseCaseSlider() {
     else go(i);
   };
 
+  /* курсор виден только над медиа слайдов: над активным — «Открыть»
+     (клик ведёт в симулятор), над соседним — «Листнуть» (клик листает) */
   const onPointerMove = (e: React.PointerEvent) => {
+    if (e.pointerType !== "mouse") return;
     const rect = rootRef.current?.getBoundingClientRect();
     if (!rect) return;
-    setCursor({ x: e.clientX - rect.left, y: e.clientY - rect.top, show: true });
+    targetRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const el = cursorRef.current;
+    if (!el) return;
+    const media = (e.target as HTMLElement | null)?.closest?.(".agy-slide-media");
+    const slideEl = media?.closest(".agy-slide");
+    if (media && slideEl) {
+      const i = Array.prototype.indexOf.call(slideEl.parentElement?.children ?? [], slideEl);
+      if (labelRef.current) labelRef.current.textContent = i === idxRef.current ? "Открыть" : "Листнуть";
+      /* первое появление — сразу под курсором, без прилёта из угла */
+      if (!el.classList.contains("show")) {
+        posRef.current = { ...targetRef.current };
+        el.style.transform = `translate(${targetRef.current.x - 44}px, ${targetRef.current.y - 44}px)`;
+      }
+      el.classList.add("show");
+    } else {
+      el.classList.remove("show");
+    }
+  };
+  const onPointerLeave = () => {
+    cursorRef.current?.classList.remove("show");
   };
 
   return (
@@ -171,7 +221,7 @@ export default function UseCaseSlider() {
           className="agy-slider"
           ref={rootRef}
           onPointerMove={onPointerMove}
-          onPointerLeave={() => setCursor((c) => ({ ...c, show: false }))}
+          onPointerLeave={onPointerLeave}
           onPointerDown={onPointerDown}
           onPointerUp={onPointerUp}
         >
@@ -188,6 +238,12 @@ export default function UseCaseSlider() {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
                       onSlideClick(i);
+                    } else if (e.key === "ArrowRight") {
+                      e.preventDefault();
+                      go(i + 1);
+                    } else if (e.key === "ArrowLeft") {
+                      e.preventDefault();
+                      go(i - 1);
                     }
                   }}
                 >
@@ -200,9 +256,9 @@ export default function UseCaseSlider() {
             ))}
           </div>
 
-          <div className={`agy-slider-cursor${cursor.show ? " show" : ""}`} style={{ transform: `translate(${cursor.x - 44}px, ${cursor.y - 44}px)` }}>
+          <div ref={cursorRef} className="agy-slider-cursor" aria-hidden="true">
             <span className="material-symbols-rounded">north_east</span>
-            Открыть
+            <span ref={labelRef}>Открыть</span>
           </div>
 
           <div className="agy-slider-nav">
@@ -225,7 +281,7 @@ export default function UseCaseSlider() {
             <Link href="/app" className="agy-btn agy-btn--primary">
               Открыть лабу
             </Link>
-            <Link href="/docs" className="agy-link">
+            <Link href="/documentation" className="agy-link">
               Документация
             </Link>
           </div>

@@ -16,8 +16,8 @@ const MENUS: Record<string, { label: string; items: { title: string; desc: strin
     items: [
       { title: "Симулятор", desc: "Полноценный стенд в браузере: сборка, настройка, трассировка пакетов", href: "/app" },
       { title: "Физическая топология", desc: "Города → здания → стойки 42U → передние панели и порты", href: "/app" },
-      { title: "Живой CLI", desc: "Cisco IOS 15.x, MikroTik RouterOS 7, Linux iproute2, Windows, Proxmox VE", href: "/docs" },
-      { title: "Лаборатории", desc: "34 миссии в 13 лабораториях с автопроверкой и экзаменом", href: "/docs" },
+      { title: "Живой CLI", desc: "Cisco IOS 15.x, MikroTik RouterOS 7, Linux iproute2, Windows, Proxmox VE", href: "/documentation" },
+      { title: "Лаборатории", desc: "34 миссии в 13 лабораториях с автопроверкой и экзаменом", href: "/documentation" },
     ],
   },
   cases: {
@@ -25,13 +25,13 @@ const MENUS: Record<string, { label: string; items: { title: string; desc: strin
     items: [
       { title: "Сисадмин", desc: "Домашняя и офисная сеть: VLAN, DHCP, NAT, файрвол", href: "/app" },
       { title: "Сетевой инженер", desc: "OSPF, STP, ACL и трассировка до кадра", href: "/app" },
-      { title: "Преподаватель", desc: "Готовые лабы, автогрейдер, режим экзамена", href: "/docs" },
+      { title: "Преподаватель", desc: "Готовые лабы, автогрейдер, режим экзамена", href: "/documentation" },
     ],
   },
   resources: {
     label: "Ресурсы — всё для работы",
     items: [
-      { title: "Документация", desc: "Быстрый старт, CLI-справочник, разбор DES-ядра", href: "/docs" },
+      { title: "Документация", desc: "Быстрый старт, CLI-справочник, разбор DES-ядра", href: "/documentation" },
       { title: "Changelog", desc: "Что нового в каждой версии — от MVP до Proxmox", href: "https://github.com/saaae1337/SA-Labs/blob/main/CHANGELOG.md", external: true },
       { title: "GitHub", desc: "Исходный код, issues и обсуждения — MIT-лицензия", href: "https://github.com/saaae1337/SA-Labs", external: true },
       { title: "Дорожная карта", desc: "Фазы: EIGRP/BGP, Windows Server AD, мультиплеер", href: "/#releases" },
@@ -120,7 +120,7 @@ export default function Header() {
               Кейсы
               <span className="material-symbols-rounded">expand_more</span>
             </button>
-            <Link href="/docs" className="agy-menu-btn" onMouseEnter={hoverClose}>
+            <Link href="/documentation" className="agy-menu-btn" onMouseEnter={hoverClose}>
               Документация
             </Link>
             <button
@@ -199,7 +199,7 @@ export default function Header() {
           </span>
           <p className="agy-announce-text">Proxmox VE 8.2, Windows Server 2022 и RDP — теперь в SA Labs</p>
           <span className="agy-announce-div" aria-hidden="true" />
-          <Link href="/docs" className="agy-announce-cta">
+          <Link href="/documentation" className="agy-announce-cta">
             Читать
             <span className="material-symbols-rounded">arrow_forward</span>
           </Link>
@@ -216,7 +216,7 @@ export default function Header() {
             <Link href="/app" onClick={() => setMobileOpen(false)} className="agy-mobile-link big">
               Открыть симулятор
             </Link>
-            <Link href="/docs" onClick={() => setMobileOpen(false)} className="agy-mobile-link">
+            <Link href="/documentation" onClick={() => setMobileOpen(false)} className="agy-mobile-link">
               Документация
             </Link>
             <a href="#features" onClick={() => setMobileOpen(false)} className="agy-mobile-link">

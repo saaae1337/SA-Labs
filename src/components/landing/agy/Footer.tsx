@@ -21,7 +21,7 @@ export default function Footer() {
           </nav>
           <nav className="agy-footer-col" aria-label="Ресурсы">
             <p className="agy-caption">Ресурсы</p>
-            <Link href="/docs">Документация</Link>
+            <Link href="/documentation">Документация</Link>
             <a
               href="https://github.com/saaae1337/SA-Labs/blob/main/CHANGELOG.md"
               target="_blank"

@@ -117,7 +117,7 @@ export default function Toolbar() {
         </button>
         {showSettings && <SettingsPopover onClose={() => setShowSettings(false)} />}
       </div>
-      <Link href="/docs" className="btn small ghost">Документация</Link>
+      <Link href="/documentation" className="btn small ghost">Документация</Link>
     </header>
   );
 }

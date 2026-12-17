@@ -464,9 +464,9 @@
   background: var(--agy-white);
   color: var(--agy-ink);
   font-size: 18px;
-  transition: background 0.2s;
+  transition: background 0.2s, transform 0.35s cubic-bezier(0.34, 1.3, 0.5, 1);
 }
-.agy-hero-banner:hover .agy-hero-banner-go { background: var(--agy-surface-2); }
+.agy-hero-banner:hover .agy-hero-banner-go { background: var(--agy-surface-2); transform: translateX(4px); }
 
 .agy-share { display: none; }
 @media (max-width: 760px) {
@@ -1246,6 +1246,16 @@
 @media (hover: hover) and (pointer: fine) {
   .agy-slide-media { cursor: none; }
 }
+
+/* микро-анимации «на всё»: стрелки-подсказки едут, логотип отзывается */
+.agy-announce-cta .material-symbols-rounded,
+.agy-link .material-symbols-rounded,
+.agy-logo-mark {
+  transition: transform 0.35s cubic-bezier(0.34, 1.3, 0.5, 1);
+}
+.agy-announce-cta:hover .material-symbols-rounded { transform: translateX(3px); }
+.agy-link:hover .material-symbols-rounded { transform: translate(2px, -2px); }
+.agy-logo:hover .agy-logo-mark { transform: rotate(-10deg) scale(1.07); }
 
 /* якоря не прячутся под фиксированной шапкой */
 .agy-features,

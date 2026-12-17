@@ -3,6 +3,11 @@ const nextConfig: NextConfig = {
   reactStrictMode: false,
   /* превью-шлюз открывает сайт со своего домена — разрешаем dev-ресурсы _next */
   allowedDevOrigins: ["*.space-z.ai"],
+  /* WAF превью-шлюза блокирует точный путь /docs (правило «чувствительных путей»),
+     поэтому документация живёт на /documentation; /docs мягко переведём на неё */
+  async redirects() {
+    return [{ source: "/docs", destination: "/documentation", permanent: false }];
+  },
   /* критично: HTML не должен кешироваться — иначе после деплоя новой версии
      браузер держит старый HTML, который ссылается на несуществующие чанки
      (старый бандл → падение страницы).
