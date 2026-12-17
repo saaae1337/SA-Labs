@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Manrope, IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
+import { Manrope, IBM_Plex_Sans, IBM_Plex_Mono, Onest, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import PwaRegister from "@/components/sim/PwaRegister";
 
@@ -18,6 +18,15 @@ const mono = IBM_Plex_Mono({
   weight: ["400", "500", "600"],
   variable: "--font-mono",
 });
+/* Шрифты лендинга (в стиле Google Sans Flex): Onest — геометрический гротеск с кириллицей */
+const landingSans = Onest({
+  subsets: ["latin", "cyrillic"],
+  variable: "--font-landing-sans",
+});
+const landingMono = JetBrains_Mono({
+  subsets: ["latin", "cyrillic"],
+  variable: "--font-landing-mono",
+});
 
 export const metadata: Metadata = {
   title: "SA Labs — веб-симулятор сетей",
@@ -31,14 +40,17 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#EFEAE0",
+  themeColor: "#ffffff",
   width: "device-width",
   initialScale: 1,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ru" className={`${display.variable} ${sans.variable} ${mono.variable}`}>
+    <html
+      lang="ru"
+      className={`${display.variable} ${sans.variable} ${mono.variable} ${landingSans.variable} ${landingMono.variable}`}
+    >
       <body>
         {children}
         <PwaRegister />
