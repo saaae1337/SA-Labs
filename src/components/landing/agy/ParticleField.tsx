@@ -428,7 +428,9 @@ export default function ParticleField({
         let tx = rx + dx + memX[i] * 1.9;
         let ty = ry + dy + memY[i] * 1.9;
         if (useMorph) {
-          const gi = (i * 2) % glyphTargets.length;
+          /* равномерно распределяем частицы по всему силуэту:
+             без этого при count << N/2 все точки брались с верхушки глифа */
+          const gi = (((i * 2654435761) >>> 0) % Math.floor(glyphTargets.length / 2)) * 2;
           const w = morph * morph * (3 - 2 * morph);
           tx = tx * (1 - w) + (glyphTargets[gi] + Math.sin(t * 1.3 + sA) * 0.004) * w;
           ty = ty * (1 - w) + (glyphTargets[gi + 1] + Math.cos(t * 1.1 + sB) * 0.004) * w;

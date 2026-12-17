@@ -34,7 +34,7 @@ const MENUS: Record<string, { label: string; items: { title: string; desc: strin
       { title: "Документация", desc: "Быстрый старт, CLI-справочник, разбор DES-ядра", href: "/docs" },
       { title: "Changelog", desc: "Что нового в каждой версии — от MVP до Proxmox", href: "https://github.com/saaae1337/SA-Labs/blob/main/CHANGELOG.md", external: true },
       { title: "GitHub", desc: "Исходный код, issues и обсуждения — MIT-лицензия", href: "https://github.com/saaae1337/SA-Labs", external: true },
-      { title: "Дорожная карта", desc: "Фазы: EIGRP/BGP, Windows Server AD, мультиплеер", href: "#releases" },
+      { title: "Дорожная карта", desc: "Фазы: EIGRP/BGP, Windows Server AD, мультиплеер", href: "/#releases" },
     ],
   },
 };

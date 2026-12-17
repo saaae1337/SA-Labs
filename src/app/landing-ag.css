@@ -109,11 +109,13 @@
   font-weight: 450;
   letter-spacing: 0.01em;
   line-height: 1;
-  transition: background 0.2s, color 0.2s, border-color 0.2s, transform 0.15s;
+  transition: background 0.2s, color 0.2s, border-color 0.2s, transform 0.35s cubic-bezier(0.34, 1.4, 0.5, 1);
   white-space: nowrap;
 }
-.agy-btn:active { transform: scale(0.98); }
-.agy-btn .material-symbols-rounded { font-size: 20px; }
+.agy-btn:hover { transform: translateY(-2px); }
+.agy-btn:hover .material-symbols-rounded { transform: translateX(2px); }
+.agy-btn .material-symbols-rounded { font-size: 20px; transition: transform 0.3s cubic-bezier(0.34, 1.4, 0.5, 1); }
+.agy-btn:active { transform: scale(0.98); transition-duration: 0.1s; }
 
 .agy-btn--primary { background: var(--agy-dark); color: var(--agy-white); }
 .agy-btn--primary:hover { background: #2f3034; }
@@ -577,7 +579,10 @@
   border-radius: 50%;
   background: #f1f3f4;
   will-change: transform;
+  transition: background 0.25s, box-shadow 0.25s;
+  cursor: default;
 }
+.agy-bouncer:hover { background: var(--agy-surface-3); box-shadow: 0 10px 26px rgba(18, 19, 23, 0.08); }
 .agy-bouncer .material-symbols-rounded {
   font-size: clamp(24px, 2.5vw, 34px);
   color: var(--agy-ink);
@@ -963,9 +968,12 @@
   padding: clamp(28px, 4vw, 60px);
   background: linear-gradient(90deg, rgba(248, 249, 252, 0.94) 40%, rgba(248, 249, 252, 0));
 }
-.agy-solution:first-child .agy-solution-content { grid-column: 2; }
-.agy-solution:last-child .agy-solution-content { grid-column: 1; grid-row: 1; background: linear-gradient(270deg, rgba(248, 249, 252, 0.94) 40%, rgba(248, 249, 252, 0)); }
+.agy-solution--flip .agy-solution-content { grid-column: 2; }
+.agy-solution:not(.agy-solution--flip) .agy-solution-content { grid-column: 1; grid-row: 1; background: linear-gradient(270deg, rgba(248, 249, 252, 0.94) 40%, rgba(248, 249, 252, 0)); }
 .agy-solution .agy-btn { margin-top: 14px; }
+/* карточка-решение приподнимается при наведении */
+.agy-solution { transition: box-shadow 0.45s, transform 0.45s cubic-bezier(0.22, 0.61, 0.21, 1); }
+.agy-solution:hover { transform: translateY(-4px); box-shadow: 0 24px 60px rgba(18, 19, 23, 0.08); }
 
 /* ============================================================
    RELEASES
@@ -995,12 +1003,16 @@
   height: 132px;
   border-radius: 14px;
   background: linear-gradient(140deg, #16376f 0%, #0b2253 55%, #071636 100%);
+  background-size: 150% 150%;
+  background-position: 15% 50%;
+  transition: background-position 0.9s cubic-bezier(0.22, 0.61, 0.21, 1);
   border: none;
   position: relative;
   overflow: hidden;
   display: grid;
   place-items: center;
 }
+.agy-release-card:hover .agy-release-cover { background-position: 85% 50%; }
 .agy-release-cover-ico {
   font-size: 40px !important;
   color: rgba(230, 234, 240, 0.94);
@@ -1184,9 +1196,9 @@
   border-radius: 50%;
   border: 1px solid var(--agy-line-2);
   color: var(--agy-ink-2);
-  transition: background 0.2s, color 0.2s;
+  transition: background 0.2s, color 0.2s, transform 0.35s cubic-bezier(0.34, 1.4, 0.5, 1), border-color 0.2s;
 }
-.agy-footer-social a:hover { background: var(--agy-surface-2); color: var(--agy-ink); }
+.agy-footer-social a:hover { background: var(--agy-surface-2); color: var(--agy-ink); transform: translateY(-3px); border-color: var(--agy-ink-3); }
 .agy-footer-social .material-symbols-rounded { font-size: 19px; }
 
 /* ============================================================
@@ -1235,6 +1247,29 @@
   .agy-slide-media { cursor: none; }
 }
 
+/* якоря не прячутся под фиксированной шапкой */
+.agy-features,
+.agy-usecases,
+.agy-releases { scroll-margin-top: 92px; }
+
+/* ---------- анимации «на всё»: параллакс от прокрутки (прогрессивно) ---------- */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .agy-feature-media > * {
+      animation: agy-parallax linear both;
+      animation-timeline: view();
+      animation-range: entry 20% cover 42%;
+    }
+    .agy-solution-bg {
+      animation: agy-parallax-deep linear both;
+      animation-timeline: view();
+      animation-range: entry 0% exit 60%;
+    }
+  }
+}
+@keyframes agy-parallax { from { transform: translateY(30px); } to { transform: translateY(-16px); } }
+@keyframes agy-parallax-deep { from { transform: translateY(26px) scale(0.985); } to { transform: translateY(-22px) scale(1.01); } }
+
 /* ============================================================
    ADAPTIVE
    ============================================================ */
@@ -1256,8 +1291,7 @@
   .agy-solution { grid-template-columns: 1fr; min-height: 460px; }
   .agy-solution-bg { width: 100%; height: 46%; bottom: auto; }
   .agy-solution-content,
-  .agy-solution:first-child .agy-solution-content,
-  .agy-solution:last-child .agy-solution-content {
+  .agy-solution--flip .agy-solution-content {
     grid-column: 1;
     grid-row: 2;
     background: linear-gradient(0deg, rgba(248, 249, 252, 0.96) 55%, rgba(248, 249, 252, 0));

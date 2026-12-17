@@ -26,6 +26,12 @@ export default function Reveal({ children, className, delay = 0, id }: RevealPro
       setInView(true);
       return;
     }
+    /* блок уже выше вьюпорта (восстановление скролла после перезагрузки) —
+       показываем сразу, иначе он останется невидимым до прокрутки вверх */
+    if (el.getBoundingClientRect().top < 0) {
+      setInView(true);
+      return;
+    }
     const io = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
