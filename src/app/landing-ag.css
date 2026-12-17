@@ -1154,10 +1154,14 @@
   user-select: none;
   margin: clamp(10px, 2vw, 30px) 0 clamp(30px, 4vw, 60px);
 }
-.agy-footer-mark span { display: inline-block; transform-origin: 60% 90%; }
+.agy-footer-mark span { display: inline-block; transform-origin: 60% 90%; transition: transform 0.55s cubic-bezier(0.34, 1.45, 0.5, 1); }
 .agy-footer-mark .agy-footer-mark-gap { flex: 0 0 clamp(10px, 3vw, 60px); }
 .agy-footer-mark .mk-tilt { transform: rotate(-7deg) translateY(2%); }
 .agy-footer-mark .mk-up { transform: translateY(-7%) rotate(3deg); }
+/* живые буквы: каждая отзывается на курсор пружинистым наклоном */
+.agy-footer-mark span:hover { transform: translateY(-5%) rotate(-2.5deg) scale(1.035); }
+.agy-footer-mark .mk-tilt:hover { transform: rotate(-11deg) translateY(-4%) scale(1.04); }
+.agy-footer-mark .mk-up:hover { transform: translateY(-13%) rotate(6deg) scale(1.04); }
 
 .agy-footer-bottom {
   display: flex;
@@ -1184,6 +1188,52 @@
 }
 .agy-footer-social a:hover { background: var(--agy-surface-2); color: var(--agy-ink); }
 .agy-footer-social .material-symbols-rounded { font-size: 19px; }
+
+/* ============================================================
+   SCROLL-REVEAL — секции «всплывают» при прокрутке, как на antigravity
+   ============================================================ */
+.agy-reveal {
+  opacity: 0;
+  transform: translateY(30px);
+  transition:
+    opacity 0.85s cubic-bezier(0.22, 0.61, 0.21, 1),
+    transform 0.85s cubic-bezier(0.22, 0.61, 0.21, 1);
+  transition-delay: var(--d, 0s);
+}
+.agy-reveal.is-in { opacity: 1; transform: none; }
+
+/* фиче-ряды: обёртка прозрачна для потока, копи и демо въезжают с разной задержкой */
+.agy-feature-reveal { opacity: 1; transform: none; transition: none; }
+.agy-feature .agy-feature-copy {
+  opacity: 0;
+  transform: translateY(26px);
+  transition:
+    opacity 0.8s cubic-bezier(0.22, 0.61, 0.21, 1),
+    transform 0.8s cubic-bezier(0.22, 0.61, 0.21, 1);
+}
+.agy-feature .agy-feature-media {
+  opacity: 0;
+  transform: translateY(38px);
+  transition:
+    opacity 0.9s cubic-bezier(0.22, 0.61, 0.21, 1) 0.12s,
+    transform 0.9s cubic-bezier(0.22, 0.61, 0.21, 1) 0.12s;
+}
+.agy-feature-reveal.is-in .agy-feature-copy,
+.agy-feature-reveal.is-in .agy-feature-media { opacity: 1; transform: none; }
+
+/* карточки релизов в reveal-обёртке растягиваются на высоту ряда */
+.agy-release-grid .agy-reveal { display: flex; flex-direction: column; }
+.agy-release-grid .agy-release-card { flex: 1; }
+
+/* иконка на обложке релиза отзывается на наведение */
+.agy-release-cover-ico { transition: transform 0.45s cubic-bezier(0.34, 1.3, 0.5, 1); }
+.agy-release-card:hover .agy-release-cover-ico { transform: scale(1.14) rotate(-4deg); }
+
+/* слайды кликабельны: активный открывает симулятор, соседний листается */
+.agy-slide-media { cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
+  .agy-slide-media { cursor: none; }
+}
 
 /* ============================================================
    ADAPTIVE
@@ -1240,4 +1290,10 @@
   }
   .agy-char { opacity: 1; }
   .agy-caret { opacity: 0; }
+  .agy-reveal,
+  .agy-feature .agy-feature-copy,
+  .agy-feature .agy-feature-media {
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }

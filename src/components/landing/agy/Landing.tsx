@@ -13,6 +13,7 @@ import Typed from "./Typed";
 import Bouncers from "./Bouncers";
 import TopologyDemo from "./TopologyDemo";
 import UseCaseSlider from "./UseCaseSlider";
+import Reveal from "./Reveal";
 import { TerminalDemo, TraceDemo, MissionDemo, RackDemo } from "./MediaDemos";
 
 /* ---------- кнопка «скопировать git clone’» ---------- */
@@ -122,7 +123,7 @@ const FEATURES = [
   {
     id: "cli",
     title: "Живой CLI",
-    desc: "Cisco IOS 15.x с режимами и сокращениями, дерево меню RouterOS 7, iproute2 в Linux, PowerShell, Proxmox qm/pct — история, Tab-дополнение и честные ошибки. Команд напечатана — значит, выполнена.",
+    desc: "Cisco IOS 15.x с режимами и сокращениями, дерево меню RouterOS 7, iproute2 в Linux, PowerShell, Proxmox qm/pct — история, Tab-дополнение и честные ошибки. Команда напечатана — значит, выполнена.",
     media: "term",
   },
   {
@@ -192,6 +193,10 @@ export default function Landing() {
 
   return (
     <div className="agy">
+      {/* без JS reveal-блоки не прячем */}
+      <noscript>
+        <style>{"\n.agy-reveal{opacity:1!important;transform:none!important}\n      "}</style>
+      </noscript>
       <Header />
 
       {/* ================= HERO ================= */}
@@ -270,21 +275,23 @@ export default function Landing() {
         <div className="agy-container">
           <div className="agy-feature-list">
             {FEATURES.map((f, i) => (
-              <div className="agy-feature" key={f.id}>
-                <div className="agy-feature-copy">
-                  <h3 className="agy-h4 agy-feature-title">
-                    <span className="agy-feature-no">0{i + 1}</span>
-                    {f.title}
-                  </h3>
-                  <p className="agy-body muted">{f.desc}</p>
+              <Reveal className="agy-feature-reveal" key={f.id}>
+                <div className="agy-feature" data-side={i % 2 ? "right" : "left"}>
+                  <div className="agy-feature-copy">
+                    <h3 className="agy-h4 agy-feature-title">
+                      <span className="agy-feature-no">0{i + 1}</span>
+                      {f.title}
+                    </h3>
+                    <p className="agy-body muted">{f.desc}</p>
+                  </div>
+                  <div className="agy-feature-media">
+                    {f.media === "rack" && <RackDemo />}
+                    {f.media === "term" && <TerminalDemo />}
+                    {f.media === "trace" && <TraceDemo />}
+                    {f.media === "mission" && <MissionDemo />}
+                  </div>
                 </div>
-                <div className="agy-feature-media">
-                  {f.media === "rack" && <RackDemo />}
-                  {f.media === "term" && <TerminalDemo />}
-                  {f.media === "trace" && <TraceDemo />}
-                  {f.media === "mission" && <MissionDemo />}
-                </div>
-              </div>
+              </Reveal>
             ))}
             <div className="agy-feature-cta">
               <Link href="/app" className="agy-btn agy-btn--primary">
@@ -304,6 +311,7 @@ export default function Landing() {
       {/* ================= SOLUTIONS (морф-частицы) ================= */}
       <section className="agy-solutions">
         <div className="agy-container">
+          <Reveal>
           <div className="agy-solution">
             <div className="agy-solution-bg left">
               <ParticleField
@@ -326,6 +334,8 @@ export default function Landing() {
               </Link>
             </div>
           </div>
+          </Reveal>
+          <Reveal>
           <div className="agy-solution">
             <div className="agy-solution-bg right">
               <ParticleField
@@ -348,6 +358,7 @@ export default function Landing() {
               </Link>
             </div>
           </div>
+          </Reveal>
         </div>
       </section>
 
@@ -367,9 +378,9 @@ export default function Landing() {
             </a>
           </div>
           <div className="agy-release-grid">
-            {RELEASES.map((r) => (
+            {RELEASES.map((r, i) => (
+              <Reveal key={r.title} delay={i * 90}>
               <a
-                key={r.title}
                 className="agy-release-card"
                 href="https://github.com/saaae1337/SA-Labs/blob/main/CHANGELOG.md"
                 target="_blank"
@@ -385,6 +396,7 @@ export default function Landing() {
                 <span className="agy-release-title">{r.title}</span>
                 <span className="agy-release-desc">{r.desc}</span>
               </a>
+              </Reveal>
             ))}
           </div>
         </div>
@@ -393,6 +405,7 @@ export default function Landing() {
       {/* ================= FOLLOW (newsletter-аналог) ================= */}
       <section className="agy-follow">
         <div className="agy-container">
+          <Reveal>
           <div className="agy-follow-box">
             <h2 className="agy-h4">Будьте в курсе релизов SA Labs</h2>
             <p className="agy-body muted agy-follow-sub">
@@ -425,6 +438,7 @@ export default function Landing() {
             </a>
             <p className="agy-small muted">Watch на GitHub — и уведомления о новых релизах придут вам.</p>
           </div>
+          </Reveal>
         </div>
       </section>
 
@@ -483,6 +497,7 @@ export default function Landing() {
               </a>
             </nav>
           </div>
+          <Reveal>
           <div className="agy-footer-mark" aria-hidden="true">
             <span>S</span>
             <span>A</span>
@@ -492,6 +507,7 @@ export default function Landing() {
             <span>b</span>
             <span className="mk-up">s</span>
           </div>
+          </Reveal>
           <div className="agy-footer-bottom">
             <span className="agy-footer-logo">
               <span className="material-symbols-rounded">hub</span>

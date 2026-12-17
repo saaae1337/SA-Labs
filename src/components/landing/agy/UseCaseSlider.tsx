@@ -6,7 +6,9 @@
 
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import Typed from "./Typed";
+import Reveal from "./Reveal";
 
 const SLIDES = [
   {
@@ -116,19 +118,31 @@ export default function UseCaseSlider() {
   const [idx, setIdx] = useState(0);
   const [cursor, setCursor] = useState({ x: 0, y: 0, show: false });
   const dragRef = useRef<{ startX: number; active: boolean } | null>(null);
+  const movedRef = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
+  const router = useRouter();
 
   const go = useCallback((i: number) => setIdx(Math.max(0, Math.min(SLIDES.length - 1, i))), []);
 
   const onPointerDown = (e: React.PointerEvent) => {
     dragRef.current = { startX: e.clientX, active: true };
+    movedRef.current = 0;
   };
   const onPointerUp = (e: React.PointerEvent) => {
     const drag = dragRef.current;
     dragRef.current = null;
     if (!drag?.active) return;
     const dx = e.clientX - drag.startX;
-    if (Math.abs(dx) > 56) go(idx + (dx < 0 ? 1 : -1));
+    movedRef.current = Math.abs(dx);
+    if (movedRef.current > 56) go(idx + (dx < 0 ? 1 : -1));
+  };
+
+  /* клик по активному слайду открывает симулятор — как «Explore» на antigravity;
+     клик по соседнему листает к нему. Перетаскивание кликом не считается. */
+  const onSlideClick = (i: number) => {
+    if (movedRef.current > 6) return;
+    if (i === idx) router.push("/app");
+    else go(i);
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -140,6 +154,7 @@ export default function UseCaseSlider() {
   return (
     <div className="agy-usecases" id="cases">
       <div className="agy-container">
+        <Reveal>
         <div className="agy-usecases-head">
           <h2 className="agy-h4">
             <span>Построен для практиков</span>
@@ -150,6 +165,7 @@ export default function UseCaseSlider() {
             работает в своём сценарии, а пакет всегда считается по-настоящему.
           </p>
         </div>
+        </Reveal>
 
         <div
           className="agy-slider"
@@ -162,7 +178,19 @@ export default function UseCaseSlider() {
           <div className="agy-slider-track" style={{ transform: `translateX(-${(idx * 100) / SLIDES.length}%)`, ["--n" as string]: SLIDES.length }}>
             {SLIDES.map((s, i) => (
               <div key={s.id} className={`agy-slide${i === idx ? " is-active" : ""}`}>
-                <div className="agy-slide-media">
+                <div
+                  className="agy-slide-media"
+                  role={i === idx ? "link" : "button"}
+                  tabIndex={0}
+                  aria-label={i === idx ? "Открыть симулятор" : `Показать кейс: ${s.title}`}
+                  onClick={() => onSlideClick(i)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onSlideClick(i);
+                    }
+                  }}
+                >
                   <Scene kind={s.scene} />
                 </div>
                 <div className="agy-slide-overlay">

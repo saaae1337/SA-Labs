@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   reactStrictMode: false,
+  /* превью-шлюз открывает сайт со своего домена — разрешаем dev-ресурсы _next */
+  allowedDevOrigins: ["*.space-z.ai"],
   /* критично: HTML не должен кешироваться — иначе после деплоя новой версии
      браузер держит старый HTML, который ссылается на несуществующие чанки
      (старый бандл → падение страницы).
