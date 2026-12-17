@@ -10,6 +10,8 @@
 import { useEffect, useRef } from "react";
 
 export type ParticleColors = [number, number, number];
+/** палитра 3–4 цветов в виде 0xRRGGBB — как конфетти Google в герое antigravity.google */
+export type ParticlePalette = number[];
 
 export interface ParticleFieldProps {
   /** базовая плотность (230 — герой Antigravity, 50 — блоки solutions) */
@@ -23,7 +25,8 @@ export interface ParticleFieldProps {
   ringWidth2?: number;
   /** сила вытеснения */
   ringDisplacement?: number;
-  colors?: ParticleColors;
+  /** палитра 3–4 цветов 0xRRGGBB; по умолчанию — конфетти Google */
+  colors?: ParticlePalette;
   dark?: boolean;
   /** глиф-морф: при появлении секции частицы собираются в силуэт */
   glyph?: "server" | "cube" | "cloud" | null;
@@ -32,8 +35,9 @@ export interface ParticleFieldProps {
   className?: string;
 }
 
-const LIGHT_COLORS: ParticleColors = [0x2c / 255, 0x64 / 255, 0xed / 255];
-const DARK_COLORS: ParticleColors = [0x71 / 255, 0x89 / 255, 0xff / 255];
+/* конфетти Google: синий · красный · жёлтый · зелёный — как в герое Antigravity */
+const CONFETTI_LIGHT: ParticlePalette = [0x2c64ed, 0xf84242, 0xffcf03, 0x188038];
+const DARK_COLORS: ParticlePalette = [0x8ab4f8, 0x4285f4, 0x1a73e8];
 
 function hexToRGB(hex: number): ParticleColors {
   return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
@@ -65,6 +69,7 @@ precision mediump float;
 uniform vec3 uC1;
 uniform vec3 uC2;
 uniform vec3 uC3;
+uniform vec3 uC4;
 uniform float uAlpha;
 varying float vMix;
 varying float vVel;
@@ -72,7 +77,9 @@ void main() {
   vec2 pc = gl_PointCoord - 0.5;
   float d = length(pc);
   float a = smoothstep(0.5, 0.32, d) * uAlpha;
-  vec3 c = vMix < 0.5 ? mix(uC1, uC2, vMix * 2.0) : mix(uC2, uC3, (vMix - 0.5) * 2.0);
+  vec3 c = vMix < 0.34 ? mix(uC1, uC2, vMix / 0.34)
+         : vMix < 0.67 ? mix(uC2, uC3, (vMix - 0.34) / 0.33)
+         : mix(uC3, uC4, (vMix - 0.67) / 0.33);
   c += vVel * 0.12;
   gl_FragColor = vec4(c, a);
 }
@@ -178,9 +185,12 @@ export default function ParticleField({
     if (!holder || !canvas) return;
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const trio: ParticleColors = colors ?? (dark ? DARK_COLORS : LIGHT_COLORS);
-    const c2 = hexToRGB(0xf84242);
-    const c3 = dark ? hexToRGB(0x3074f9) : hexToRGB(0xffcf03);
+    /* палитра: 3–4 цвета 0xRRGGBB; c2/c3 раньше были жёсткими — теперь весь список настраиваемый */
+    const palette: number[] = colors && colors.length >= 3 ? colors : dark ? DARK_COLORS : CONFETTI_LIGHT;
+    const c1 = hexToRGB(palette[0]);
+    const c2 = hexToRGB(palette[1] ?? palette[0]);
+    const c3 = hexToRGB(palette[2] ?? palette[0]);
+    const c4 = hexToRGB(palette[3] ?? palette[2] ?? palette[0]);
 
     let raf = 0;
     let running = false;
@@ -245,7 +255,7 @@ export default function ParticleField({
       bufSeed = gl.createBuffer();
       bufMix = gl.createBuffer();
       bufVel = gl.createBuffer();
-      for (const name of ["uDPR", "uScale", "uZoom", "uMorph", "uC1", "uC2", "uC3", "uAlpha"]) {
+      for (const name of ["uDPR", "uScale", "uZoom", "uMorph", "uC1", "uC2", "uC3", "uC4", "uAlpha"]) {
         uni[name] = gl.getUniformLocation(prog, name);
       }
       gl.enable(gl.BLEND);
@@ -330,9 +340,10 @@ export default function ParticleField({
         if (uni.uDPR) gl.uniform1f(uni.uDPR, dpr);
         if (uni.uScale) gl.uniform1f(uni.uScale, particleScale);
         if (uni.uZoom) gl.uniform1f(uni.uZoom, glyphZoom);
-        if (uni.uC1) gl.uniform3fv(uni.uC1, trio);
+        if (uni.uC1) gl.uniform3fv(uni.uC1, c1);
         if (uni.uC2) gl.uniform3fv(uni.uC2, c2);
         if (uni.uC3) gl.uniform3fv(uni.uC3, c3);
+        if (uni.uC4) gl.uniform3fv(uni.uC4, c4);
         if (uni.uAlpha) gl.uniform1f(uni.uAlpha, dark ? 0.9 : 0.95);
         bindAttr(bufPos, pos, "aPos", 2);
         bindAttr(bufSeed, seedA, "aSeed", 2);
@@ -349,9 +360,13 @@ export default function ParticleField({
       if (!ctx2) return;
       ctx2.clearRect(0, 0, canvas.width, canvas.height);
       const aspect = W / H;
-      const col = trio.map((v) => Math.round(v * 255)).join(",");
+      const cols = palette.map((h) => {
+        const [r, g, b] = hexToRGB(h);
+        const ch = (f: number) => Math.round(f * 255);
+        return `${ch(r)},${ch(g)},${ch(b)}`;
+      });
       for (let i = 0; i < count; i += 2) {
-        ctx2.fillStyle = `rgba(${col},0.9)`;
+        ctx2.fillStyle = `rgba(${cols[i % cols.length]},0.9)`;
         const x = ((refX[i] / aspect) * 0.5 + 0.5) * canvas.width;
         const y = (refY[i] * 0.5 + 0.5) * canvas.height;
         ctx2.fillRect(x, y, 1.6 * dpr, 1.6 * dpr);

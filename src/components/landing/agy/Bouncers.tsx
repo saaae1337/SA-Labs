@@ -58,7 +58,7 @@ export default function Bouncers() {
       for (let i = 0; i < items.length; i++) {
         const el = items[i];
         const cx = (el.offsetLeft + el.offsetWidth / 2 + phase + driftX) / w;
-        const y = Math.sin(cx * Math.PI * 2) * 35;
+        const y = Math.sin(cx * Math.PI * 2) * 46;
         el.style.transform = `translateY(${y.toFixed(2)}px)`;
       }
     };

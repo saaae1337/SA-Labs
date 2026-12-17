@@ -1,9 +1,9 @@
 "use client";
 
-/* «Демо-стенд» — замена видео-секции antigravity.google.
-   Светлый канвас с настоящей иерархией сети: inet → gw-01 → sw-core →
-   доступные коммутаторы → 17 устройств. Пакеты ходят по линкам, узлы
-   слегка притягиваются к курсору, клик — ping-волна и всплеск пакетов. */
+/* «Демо-стенд» — замена видео-секции antigravity.google: как у оригинала,
+   это большой ЧЁРНЫЙ блок с радужной живой графикой. Настоящая иерархия сети:
+   inet → gw-01 → sw-core → доступные коммутаторы → 17 устройств. Пакеты
+   светятся Google-цветами, узлы притягиваются к курсору, клик — ping-волна. */
 
 import { useEffect, useRef, useState } from "react";
 
@@ -36,14 +36,16 @@ interface Burst {
 }
 
 const KIND_COLOR: Record<Node["kind"], string> = {
-  inet: "#2c64ed",
-  router: "#2c64ed",
-  switch: "#188038",
-  server: "#676a72",
-  pc: "#f84242",
-  wifi: "#f84242",
-  nas: "#676a72",
+  inet: "#8ab4f8",
+  router: "#4285f4",
+  switch: "#34a853",
+  server: "#fbbc04",
+  pc: "#ea4335",
+  wifi: "#ea4335",
+  nas: "#9aa0a6",
 };
+
+const PACKET_COLORS = ["#4285f4", "#ea4335", "#fbbc04", "#34a853"];
 
 function buildTopology(): { nodes: Node[]; links: [number, number][] } {
   const defs: Array<[string, Node["kind"], number, number]> = [
@@ -141,13 +143,12 @@ export default function TopologyDemo() {
     const spawnPacket = () => {
       const [ai, bi] = links[Math.floor(Math.random() * links.length)];
       const dir = Math.random() < 0.5;
-      const colors = ["#2c64ed", "#188038", "#f84242", "#676a72"];
       packets.push({
         a: dir ? ai : bi,
         b: dir ? bi : ai,
         t: 0,
         speed: 0.25 + Math.random() * 0.5,
-        color: colors[Math.floor(Math.random() * colors.length)],
+        color: PACKET_COLORS[Math.floor(Math.random() * PACKET_COLORS.length)],
         size: 2 + Math.random() * 1.6,
       });
       if (packets.length > 26) packets.shift();
@@ -158,26 +159,29 @@ export default function TopologyDemo() {
       const w = Math.max(74, Math.min(118, W * 0.075));
       const h = 30;
       const r = 10;
-      // тень-подложка
+      // тёмная чип-подложка на чёрном канвасе
       ctx.beginPath();
       ctx.roundRect(x - w / 2, y - h / 2, w, h, r);
-      ctx.fillStyle = "rgba(255,255,255,0.96)";
-      ctx.shadowColor = "rgba(18,19,23,0.10)";
-      ctx.shadowBlur = 14;
-      ctx.shadowOffsetY = 3;
+      ctx.fillStyle = "rgba(23,24,28,0.92)";
+      ctx.shadowColor = "rgba(0,0,0,0.55)";
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 4;
       ctx.fill();
       ctx.shadowColor = "transparent";
       ctx.lineWidth = 1;
-      ctx.strokeStyle = "rgba(18,19,23,0.14)";
+      ctx.strokeStyle = "rgba(230,234,240,0.18)";
       ctx.stroke();
       // LED роли
       ctx.beginPath();
       ctx.arc(x - w / 2 + 14, y, 3.4, 0, Math.PI * 2);
       ctx.fillStyle = KIND_COLOR[n.kind];
+      ctx.shadowColor = KIND_COLOR[n.kind];
+      ctx.shadowBlur = 6;
       ctx.fill();
+      ctx.shadowColor = "transparent";
       // подпись
       ctx.font = `500 ${Math.max(11, Math.min(12.5, W * 0.0085))}px "JetBrains Mono", ui-monospace, monospace`;
-      ctx.fillStyle = "#121317";
+      ctx.fillStyle = "rgba(230,234,240,0.92)";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(n.label, x - w / 2 + 24, y + 0.5);
@@ -191,8 +195,8 @@ export default function TopologyDemo() {
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // фон: едва заметная сетка стойки
-      ctx.strokeStyle = "rgba(18,19,23,0.045)";
+      // фон: едва заметная сетка стойки на чёрном
+      ctx.strokeStyle = "rgba(230,234,240,0.045)";
       ctx.lineWidth = 1;
       const gridStep = 56;
       ctx.beginPath();
@@ -238,7 +242,7 @@ export default function TopologyDemo() {
       for (const [ai, bi] of links) {
         const a = nodePx(nodes[ai]);
         const b = nodePx(nodes[bi]);
-        ctx.strokeStyle = "rgba(18,19,23,0.16)";
+        ctx.strokeStyle = "rgba(230,234,240,0.15)";
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
@@ -261,11 +265,15 @@ export default function TopologyDemo() {
         const ease = p.t < 0.5 ? 2 * p.t * p.t : 1 - Math.pow(-2 * p.t + 2, 2) / 2;
         const x = a.x + (b.x - a.x) * ease;
         const y = a.y + (b.y - a.y) * ease;
+        // светящийся пакет — как радужные частицы на чёрном видео-блоке Antigravity
         ctx.beginPath();
         ctx.arc(x, y, p.size, 0, Math.PI * 2);
         ctx.fillStyle = p.color;
-        ctx.globalAlpha = 0.9;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 9;
+        ctx.globalAlpha = 0.95;
         ctx.fill();
+        ctx.shadowColor = "transparent";
         ctx.globalAlpha = 1;
       }
 
@@ -283,7 +291,7 @@ export default function TopologyDemo() {
         }
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(44,100,237,${b.alpha})`;
+        ctx.strokeStyle = `rgba(138,180,248,${b.alpha})`;
         ctx.lineWidth = 2;
         ctx.stroke();
       }
@@ -319,7 +327,7 @@ export default function TopologyDemo() {
             b: dir ? bi : ai,
             t: 0,
             speed: 0.5,
-            color: "#2c64ed",
+            color: "#8ab4f8",
             size: 3,
           });
           void k;

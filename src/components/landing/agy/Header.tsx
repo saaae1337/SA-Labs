@@ -1,8 +1,9 @@
 "use client";
 
-/* Шапка в стиле antigravity.google: анонс-пилюля сверху (закрываемая),
-   липкая навигация с мега-меню (Продукт / Возможности / Ресурсы),
-   компактные pill-кнопки справа, реакция на скролл, мобильное меню. */
+/* Шапка в стиле antigravity.google: навигация + под ней полная анонс-полоса
+   (светлая, с чипом «Новое», разделителем и крестиком), фиксированная группа
+   прячется при скролле вниз и возвращается при скролле вверх — как на оригинале.
+   Мега-меню, компактные pill-кнопки справа, мобильное меню. */
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -39,26 +40,36 @@ const MENUS: Record<string, { label: string; items: { title: string; desc: strin
 };
 
 export default function Header() {
-  const [pillOpen, setPillOpen] = useState(false);
+  const [barOpen, setBarOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [hidden, setHidden] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastY = useRef(0);
 
   useEffect(() => {
     try {
-      if (localStorage.getItem(PILL_KEY) !== "1") setPillOpen(true);
+      if (localStorage.getItem(PILL_KEY) !== "1") setBarOpen(true);
     } catch {
-      setPillOpen(true);
+      setBarOpen(true);
     }
-    const onScroll = () => setScrolled(window.scrollY > 8);
+    /* прячем шапку при скролле вниз, показываем при скролле вверх — как на antigravity */
+    const onScroll = () => {
+      const y = window.scrollY;
+      setScrolled(y > 8);
+      if (y < 96) setHidden(false);
+      else if (y > lastY.current + 6) setHidden(true);
+      else if (y < lastY.current - 6) setHidden(false);
+      lastY.current = y;
+    };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const dismissPill = () => {
-    setPillOpen(false);
+  const dismissBar = () => {
+    setBarOpen(false);
     try {
       localStorage.setItem(PILL_KEY, "1");
     } catch {
@@ -78,23 +89,7 @@ export default function Header() {
   const menu = openMenu ? MENUS[openMenu] : null;
 
   return (
-    <header className={`agy-header${scrolled ? " scrolled" : ""}`}>
-      {pillOpen && (
-        <div className="agy-pill" role="region" aria-label="Новый анонс">
-          <span className="agy-pill-badge">
-            <span className="material-symbols-rounded">auto_awesome</span>
-            Новое
-          </span>
-          <p className="agy-pill-text">Proxmox VE 8.2, Windows Server 2022 и RDP — теперь в SA Labs</p>
-          <Link href="/docs" className="agy-pill-cta">
-            Читать
-          </Link>
-          <button type="button" className="agy-pill-close" aria-label="Скрыть анонс" onClick={dismissPill}>
-            <span className="material-symbols-rounded">close</span>
-          </button>
-        </div>
-      )}
-
+    <header className={`agy-header${scrolled ? " scrolled" : ""}${hidden ? " hide" : ""}`}>
       <div className="agy-nav" data-menu-open={openMenu ?? undefined}>
         <div className="agy-nav-inner">
           <Link href="/" className="agy-logo" aria-label="SA Labs — на главную">
@@ -194,6 +189,25 @@ export default function Header() {
           )}
         </div>
       </div>
+
+      {/* анонс-полоса под навигацией — как NEW-бар на antigravity */}
+      {barOpen && (
+        <div className="agy-announce" role="region" aria-label="Новый анонс">
+          <span className="agy-announce-badge">
+            <span className="material-symbols-rounded">auto_awesome</span>
+            Новое
+          </span>
+          <p className="agy-announce-text">Proxmox VE 8.2, Windows Server 2022 и RDP — теперь в SA Labs</p>
+          <span className="agy-announce-div" aria-hidden="true" />
+          <Link href="/docs" className="agy-announce-cta">
+            Читать
+            <span className="material-symbols-rounded">arrow_forward</span>
+          </Link>
+          <button type="button" className="agy-announce-close" aria-label="Скрыть анонс" onClick={dismissBar}>
+            <span className="material-symbols-rounded">close</span>
+          </button>
+        </div>
+      )}
 
       {/* мобильное меню */}
       {mobileOpen && (

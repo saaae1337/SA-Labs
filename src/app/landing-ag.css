@@ -179,41 +179,55 @@
 }
 
 /* ============================================================
-   HEADER
+   HEADER — навигация + анонс-полоса, прячется при скролле вниз,
+   возвращается при скролле вверх (как на antigravity.google)
    ============================================================ */
-.agy-header { position: fixed; inset: 0 0 auto 0; z-index: 60; }
+.agy-header { position: fixed; inset: 0 0 auto 0; z-index: 60; transform: translateY(0); transition: transform 0.38s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.agy-header.hide { transform: translateY(-102%); }
 
-.agy-pill {
+/* анонс-полоса — светлая, на всю ширину, под навигацией */
+.agy-announce {
+  position: relative;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 12px;
-  margin: 10px auto 0;
-  width: min(680px, calc(100% - 2 * clamp(16px, 3vw, 40px)));
-  padding: 8px 10px 8px 14px;
-  border-radius: 999px;
-  background: var(--agy-dark);
-  color: var(--agy-white);
-  box-shadow: 0 10px 30px rgba(18, 19, 23, 0.28);
-  animation: agy-pill-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  padding: 8px 52px 8px 16px;
+  background: var(--agy-surface);
+  border-top: 1px solid var(--agy-line);
+  border-bottom: 1px solid var(--agy-line);
+  animation: agy-bar-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) both;
 }
-@keyframes agy-pill-in { from { transform: translateY(-14px); opacity: 0; } to { transform: none; opacity: 1; } }
-.agy-pill-badge {
+@keyframes agy-bar-in { from { transform: translateY(-10px); opacity: 0; } to { transform: none; opacity: 1; } }
+.agy-announce-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   height: 24px;
-  padding: 0 10px 0 6px;
+  padding: 0 10px 0 7px;
   border-radius: 999px;
-  background: rgba(230, 234, 240, 0.14);
-  font-size: 12.5px;
+  background: var(--agy-dark);
+  color: var(--agy-white);
+  font-size: 12px;
   font-weight: 450;
   white-space: nowrap;
 }
-.agy-pill-badge .material-symbols-rounded { font-size: 15px; color: var(--agy-yellow); }
-.agy-pill-text { flex: 1; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agy-pill-cta { font-size: 14px; font-weight: 450; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
-.agy-pill-cta:hover { opacity: 0.8; }
-.agy-pill-close {
+.agy-announce-badge .material-symbols-rounded { font-size: 14px; color: var(--agy-yellow); }
+.agy-announce-text { font-size: 14px; font-weight: 450; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agy-announce-div { width: 1px; height: 16px; background: var(--agy-line-2); }
+.agy-announce-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 450;
+  white-space: nowrap;
+}
+.agy-announce-cta:hover { text-decoration: underline; text-underline-offset: 3px; }
+.agy-announce-cta .material-symbols-rounded { font-size: 16px; }
+.agy-announce-close {
+  position: absolute;
+  right: 10px;
   display: grid;
   place-items: center;
   width: 30px;
@@ -221,17 +235,16 @@
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: var(--agy-white);
+  color: var(--agy-ink-2);
 }
-.agy-pill-close:hover { background: rgba(230, 234, 240, 0.14); }
-.agy-pill-close .material-symbols-rounded { font-size: 18px; }
+.agy-announce-close:hover { background: var(--agy-surface-2); color: var(--agy-ink); }
+.agy-announce-close .material-symbols-rounded { font-size: 18px; }
 
 .agy-nav {
   position: relative;
-  margin-top: 8px;
   transition: background 0.25s, box-shadow 0.25s;
 }
-.agy-header.scrolled .agy-nav { background: rgba(255, 255, 255, 0.86); backdrop-filter: blur(14px); box-shadow: 0 1px 0 var(--agy-line); }
+.agy-header.scrolled .agy-nav { background: rgba(255, 255, 255, 0.88); backdrop-filter: blur(14px); box-shadow: 0 1px 0 var(--agy-line); }
 .agy-nav-inner {
   display: flex;
   align-items: center;
@@ -251,7 +264,7 @@
 }
 .agy-logo-mark .material-symbols-rounded { font-size: 19px; }
 
-.agy-menu { display: flex; align-items: center; gap: 4px; margin-inline: auto; }
+.agy-menu { display: flex; align-items: center; gap: 4px; margin-left: 14px; }
 .agy-menu-btn {
   display: inline-flex;
   align-items: center;
@@ -418,35 +431,63 @@
 .agy-logo-ctx-divider { height: 1px; background: var(--agy-line); margin: 5px 8px; }
 
 .agy-hero-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
-.agy-hero-note { font-size: 14.5px; color: var(--agy-ink-2); }
-.agy-share {
+
+/* баннер под CTA — как GWS-баннер на antigravity: иконки + текст + круглая стрелка */
+.agy-hero-banner {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 16px;
+  gap: 14px;
+  max-width: 640px;
+  padding: 9px 10px 9px 20px;
   border: 1px solid var(--agy-line-2);
   border-radius: 999px;
   background: var(--agy-white);
-  color: var(--agy-ink-2);
-  font-size: 13.5px;
-  font-weight: 450;
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
-.agy-share:hover { background: var(--agy-surface); color: var(--agy-ink); }
-.agy-share .material-symbols-rounded { font-size: 17px; }
+.agy-hero-banner:hover { background: var(--agy-surface); border-color: var(--agy-ink-3); box-shadow: 0 8px 26px rgba(18, 19, 23, 0.08); }
+.agy-hero-banner-icos { display: inline-flex; align-items: center; gap: 8px; }
+.agy-hero-banner-icos .material-symbols-rounded { font-size: 21px; }
+.agy-hero-banner-icos .ico-blue { color: var(--agy-blue); }
+.agy-hero-banner-icos .ico-green { color: var(--agy-green); }
+.agy-hero-banner-text { font-size: 15px; font-weight: 450; color: var(--agy-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agy-hero-banner-text b { font-weight: 550; color: var(--agy-ink); }
+.agy-hero-banner-go {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--agy-line-2);
+  background: var(--agy-white);
+  color: var(--agy-ink);
+  font-size: 18px;
+  transition: background 0.2s;
+}
+.agy-hero-banner:hover .agy-hero-banner-go { background: var(--agy-surface-2); }
 
-.agy-hero-scroll {
-  position: absolute;
-  bottom: 26px;
-  left: 50%;
-  transform: translateX(-50%);
-  color: var(--agy-ink-3);
-  animation: agy-bob 2.2s ease-in-out infinite;
+.agy-share { display: none; }
+@media (max-width: 760px) {
+  .agy-share {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    padding: 0 16px;
+    border: 1px solid var(--agy-line-2);
+    border-radius: 999px;
+    background: var(--agy-white);
+    color: var(--agy-ink-2);
+    font-size: 13.5px;
+    font-weight: 450;
+  }
+  .agy-share:hover { background: var(--agy-surface); color: var(--agy-ink); }
+  .agy-share .material-symbols-rounded { font-size: 17px; }
+  .agy-hero-banner-text { white-space: normal; font-size: 13.5px; line-height: 1.3; }
 }
-@keyframes agy-bob { 0%, 100% { transform: translate(-50%, 0); } 50% { transform: translate(-50%, 7px); } }
 
 /* ============================================================
-   DEMO (плеер топологии)
+   DEMO (чёрный плеер топологии — как видео-блок Antigravity)
    ============================================================ */
 .agy-demo { padding: clamp(20px, 4vw, 56px) 0 clamp(60px, 7vw, 120px); }
 .agy-demo .agy-container { max-width: 1400px; margin-inline: auto; }
@@ -457,8 +498,8 @@
   max-height: 78vh;
   width: 100%;
   border-radius: var(--agy-radius);
-  background: var(--agy-surface);
-  border: 1px solid var(--agy-line);
+  background: #060607;
+  border: 1px solid #060607;
   overflow: hidden;
   cursor: crosshair;
 }
@@ -481,32 +522,35 @@
   height: 30px;
   padding: 0 13px;
   border-radius: 999px;
-  background: rgba(18, 19, 23, 0.82);
-  color: var(--agy-white);
+  background: rgba(230, 234, 240, 0.1);
+  color: rgba(230, 234, 240, 0.92);
   font-family: var(--agy-mono);
   font-size: 11.5px;
   backdrop-filter: blur(4px);
 }
-.agy-demo-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--agy-red); animation: agy-ping 1.6s ease-in-out infinite; }
+.agy-demo-live i { width: 7px; height: 7px; border-radius: 50%; background: #ea4335; animation: agy-ping 1.6s ease-in-out infinite; }
 @keyframes agy-ping { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-.agy-demo-hint { font-size: 12.5px; color: var(--agy-ink-3); }
+.agy-demo-hint { font-size: 12.5px; color: rgba(230, 234, 240, 0.55); }
 .agy-demo-play {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 74px;
-  height: 74px;
+  right: 22px;
+  bottom: 20px;
+  top: auto;
+  left: auto;
+  transform: none;
+  width: 56px;
+  height: 56px;
   border: none;
   border-radius: 50%;
-  background: rgba(18, 19, 23, 0.88);
+  background: rgba(230, 234, 240, 0.12);
+  backdrop-filter: blur(6px);
   color: var(--agy-white);
   display: grid;
   place-items: center;
   transition: transform 0.2s, opacity 0.25s, background 0.2s;
 }
-.agy-demo-play:hover { transform: translate(-50%, -50%) scale(1.06); background: var(--agy-dark); }
-.agy-demo-play .material-symbols-rounded { font-size: 36px; }
+.agy-demo-play:hover { transform: scale(1.06); background: rgba(230, 234, 240, 0.22); }
+.agy-demo-play .material-symbols-rounded { font-size: 30px; }
 .agy-demo-play.is-playing { opacity: 0; pointer-events: none; }
 .agy-demo-player:hover .agy-demo-play.is-playing { opacity: 1; pointer-events: auto; }
 
@@ -517,17 +561,26 @@
 .agy-bouncers {
   display: flex;
   justify-content: center;
-  gap: clamp(10px, 2.6vw, 44px);
+  gap: clamp(8px, 1.8vw, 30px);
   list-style: none;
   margin: 0 0 clamp(46px, 6vw, 96px);
   padding: 0;
   width: max-content;
   min-width: 100%;
 }
-.agy-bouncer { display: grid; place-items: center; will-change: transform; }
+/* иконки в серых кругах — как data-bouncer-list на antigravity */
+.agy-bouncer {
+  display: grid;
+  place-items: center;
+  width: clamp(58px, 6.6vw, 94px);
+  height: clamp(58px, 6.6vw, 94px);
+  border-radius: 50%;
+  background: #f1f3f4;
+  will-change: transform;
+}
 .agy-bouncer .material-symbols-rounded {
-  font-size: clamp(24px, 2.6vw, 38px);
-  color: var(--agy-ink-2);
+  font-size: clamp(24px, 2.5vw, 34px);
+  color: var(--agy-ink);
 }
 .agy-agentfirst-text { max-width: 980px; margin-inline: auto; }
 .agy-agentfirst .agy-container { text-align: center; }
@@ -621,8 +674,23 @@
   padding: 3px 8px;
 }
 
-/* --- миссия --- */
-.agy-media--mission { padding: clamp(20px, 2.4vw, 34px); justify-content: center; gap: 15px; }
+/* --- миссия (тёмная карточка — ритм светлый/тёмный как у Antigravity) --- */
+.agy-media--mission {
+  padding: clamp(20px, 2.4vw, 34px);
+  background: #0c0d10;
+  border-color: #0c0d10;
+  justify-content: center;
+  gap: 15px;
+}
+.agy-media--mission .agy-mission-list li { color: rgba(230, 234, 240, 0.5); }
+.agy-media--mission .agy-mission-list li.done { color: rgba(230, 234, 240, 0.95); }
+.agy-media--mission .agy-check { color: rgba(230, 234, 240, 0.22); }
+.agy-media--mission .agy-mission-list li.done .agy-check { color: #34a853; }
+.agy-media--mission .agy-mission-bar { background: rgba(230, 234, 240, 0.14); }
+.agy-media--mission .agy-mission-bar i { background: #8ab4f8; }
+.agy-media--mission .agy-mission-score { color: rgba(230, 234, 240, 0.6); }
+.agy-media--mission .agy-chip { background: rgba(230, 234, 240, 0.07); border-color: rgba(230, 234, 240, 0.16); color: rgba(230, 234, 240, 0.75); }
+.agy-media--mission .agy-chip--blue { border-color: rgba(138, 180, 248, 0.45); color: #8ab4f8; background: rgba(138, 180, 248, 0.08); }
 .agy-mission-head { display: flex; flex-wrap: wrap; gap: 8px; }
 .agy-mission-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
 .agy-mission-list li {
@@ -640,8 +708,13 @@
 .agy-mission-bar i { display: block; height: 100%; border-radius: 999px; background: var(--agy-blue); transition: width 0.6s cubic-bezier(0.3, 0.9, 0.3, 1); }
 .agy-mission-score { font-family: var(--agy-mono); font-size: 12px; color: var(--agy-ink-2); }
 
-/* --- стойка --- */
-.agy-media--rack { padding: clamp(18px, 2.2vw, 30px); background: #17181c; border-color: #17181c; gap: 12px; }
+/* --- стойка (светлая карточка — как светлая media-card Antigravity) --- */
+.agy-media--rack {
+  padding: clamp(18px, 2.2vw, 30px);
+  background: linear-gradient(180deg, #f6f8fc 0%, #e9eef6 100%);
+  border-color: var(--agy-line);
+  gap: 12px;
+}
 .agy-rack { flex: 1; display: flex; gap: 10px; min-height: 0; }
 .agy-rack-rail {
   display: flex;
@@ -649,9 +722,9 @@
   justify-content: space-between;
   font-family: var(--agy-mono);
   font-size: 10px;
-  color: rgba(230, 234, 240, 0.3);
+  color: rgba(18, 19, 23, 0.35);
   padding-block: 4px;
-  border-right: 1px solid rgba(230, 234, 240, 0.1);
+  border-right: 1px solid rgba(18, 19, 23, 0.1);
   padding-right: 8px;
 }
 .agy-rack-body { flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
@@ -662,19 +735,19 @@
   gap: 10px;
   padding: 0 13px;
   border-radius: 7px;
-  background: linear-gradient(180deg, #26282e, #1e2026);
-  border: 1px solid rgba(230, 234, 240, 0.09);
+  background: linear-gradient(180deg, #ffffff, #f2f4f9);
+  border: 1px solid rgba(18, 19, 23, 0.12);
+  box-shadow: 0 1px 0 rgba(18, 19, 23, 0.04);
   transition: border-color 0.25s, transform 0.25s;
 }
 .agy-rack-dev:hover { border-color: rgba(44, 100, 237, 0.65); transform: translateX(3px); }
-.agy-rack-dev-name { font-family: var(--agy-mono); font-size: clamp(10px, 1vw, 12.5px); color: rgba(230, 234, 240, 0.78); }
+.agy-rack-dev-name { font-family: var(--agy-mono); font-size: clamp(10px, 1vw, 12.5px); color: rgba(18, 19, 23, 0.75); }
 .agy-rack-leds { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; max-width: 40%; }
 .agy-rack-leds i { width: 6px; height: 6px; border-radius: 50%; animation: agy-led 1.9s ease-in-out infinite; }
-.agy-rack-leds i.green { background: #3fce7e; }
-.agy-rack-leds i.amber { background: #f2a33c; }
+.agy-rack-leds i.green { background: #188038; }
+.agy-rack-leds i.amber { background: #e37400; }
 @keyframes agy-led { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 .agy-rack-caption { display: flex; flex-wrap: wrap; gap: 7px; }
-.agy-rack-caption .agy-chip { background: rgba(230, 234, 240, 0.07); border-color: rgba(230, 234, 240, 0.16); color: rgba(230, 234, 240, 0.75); }
 
 .agy-feature-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
 
@@ -917,15 +990,21 @@
   transition: transform 0.25s, box-shadow 0.25s, border-color 0.25s;
 }
 .agy-release-card:hover { transform: translateY(-4px); border-color: var(--agy-line-2); box-shadow: 0 18px 44px rgba(18, 19, 23, 0.09); }
+/* обложка — тёмно-синий градиент с белой иконкой, как обложки блога Antigravity */
 .agy-release-cover {
   height: 132px;
   border-radius: 14px;
-  background-image: radial-gradient(rgba(18, 19, 23, 0.16) 1.1px, transparent 1.1px);
-  background-size: 11px 11px;
-  background-color: var(--agy-surface);
-  border: 1px solid var(--agy-line);
+  background: linear-gradient(140deg, #16376f 0%, #0b2253 55%, #071636 100%);
+  border: none;
   position: relative;
   overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.agy-release-cover-ico {
+  font-size: 40px !important;
+  color: rgba(230, 234, 240, 0.94);
+  text-shadow: 0 0 22px rgba(138, 180, 248, 0.55);
 }
 .agy-release-cover::after {
   content: "";
@@ -935,45 +1014,97 @@
   width: 78%;
   aspect-ratio: 1;
   border-radius: 50%;
-  opacity: 0.85;
+  opacity: 0.9;
 }
-.agy-release-card[data-tag="Продукт"] .agy-release-cover::after { background: radial-gradient(closest-side, rgba(44, 100, 237, 0.5), transparent 72%); }
-.agy-release-card[data-tag="CLI"] .agy-release-cover::after { background: radial-gradient(closest-side, rgba(248, 66, 66, 0.42), transparent 72%); }
-.agy-release-card[data-tag="Роутеры"] .agy-release-cover::after { background: radial-gradient(closest-side, rgba(255, 207, 3, 0.55), transparent 72%); }
-.agy-release-card[data-tag="Инфраструктура"] .agy-release-cover::after { background: radial-gradient(closest-side, rgba(24, 128, 56, 0.4), transparent 72%); }
+.agy-release-card[data-tag="Продукт"] .agy-release-cover::after { background: radial-gradient(closest-side, rgba(90, 156, 255, 0.5), transparent 72%); }
+.agy-release-card[data-tag="CLI"] .agy-release-cover::after { background: radial-gradient(closest-side, rgba(255, 128, 120, 0.38), transparent 72%); }
+.agy-release-card[data-tag="Роутеры"] .agy-release-cover::after { background: radial-gradient(closest-side, rgba(255, 214, 90, 0.34), transparent 72%); }
+.agy-release-card[data-tag="Инфраструктура"] .agy-release-cover::after { background: radial-gradient(closest-side, rgba(102, 204, 138, 0.32), transparent 72%); }
 .agy-release-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .agy-release-meta time { font-family: var(--agy-mono); font-size: 11.5px; color: var(--agy-ink-3); }
 .agy-release-title { font-size: 19px; font-weight: 450; line-height: 1.25; letter-spacing: -0.01em; }
 .agy-release-desc { font-size: 13.5px; color: var(--agy-ink-2); line-height: 1.45; }
 
 /* ============================================================
-   FOLLOW
+   FOLLOW — блок подписки как «Stay in sync» на antigravity:
+   светлая скруглённая карточка, чипы тем, пилюля с чёрной кнопкой
    ============================================================ */
 .agy-follow { padding: 0 0 clamp(70px, 9vw, 140px); }
-.agy-follow .agy-h4 { max-width: 720px; margin-bottom: 26px; }
-.agy-watch {
+.agy-follow-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+  padding: clamp(44px, 6vw, 80px) clamp(20px, 5vw, 80px);
+  border-radius: 32px;
+  background: #f5f7fa;
+  border: 1px solid var(--agy-line);
+}
+.agy-follow-sub { max-width: 560px; }
+.agy-follow-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+.agy-follow-chip {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  height: 54px;
-  padding: 0 24px;
+  gap: 5px;
+  height: 40px;
+  padding: 0 16px;
   border-radius: 999px;
   border: 1px solid var(--agy-line-2);
   background: var(--agy-white);
+  color: var(--agy-ink-2);
+  font-size: 14.5px;
+  font-weight: 450;
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+.agy-follow-chip:hover { border-color: var(--agy-ink-3); color: var(--agy-ink); }
+.agy-follow-chip.on { background: var(--agy-dark); border-color: var(--agy-dark); color: var(--agy-white); }
+.agy-follow-chip .material-symbols-rounded { font-size: 17px; }
+.agy-follow-input {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: min(680px, 100%);
+  margin-top: 10px;
+  padding: 6px 6px 6px 22px;
+  border-radius: 999px;
+  background: var(--agy-white);
+  border: 1px solid var(--agy-line-2);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.agy-follow-input:hover { border-color: var(--agy-ink-3); box-shadow: 0 10px 30px rgba(18, 19, 23, 0.08); }
+.agy-follow-url {
+  font-family: var(--agy-mono);
+  font-size: 14px;
+  color: var(--agy-ink-2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agy-follow-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+  height: 48px;
+  padding: 0 24px;
+  border-radius: 999px;
+  background: var(--agy-dark);
+  color: var(--agy-white);
   font-size: 16.5px;
   font-weight: 450;
-  transition: background 0.2s, border-color 0.2s;
 }
-.agy-watch:hover { background: var(--agy-surface); border-color: var(--agy-ink-3); }
-.agy-watch .material-symbols-rounded { font-size: 21px; color: var(--agy-red); }
-.agy-watch-arrow { color: var(--agy-ink-2) !important; }
-.agy-follow-actions { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.agy-follow-btn .material-symbols-rounded { font-size: 19px; }
 
 /* ============================================================
-   DOWNLOAD (тёмная секция)
+   DOWNLOAD (тёмная скруглённая секция — как финальный блок Antigravity)
    ============================================================ */
 .agy-download {
   position: relative;
+  margin: 0 clamp(8px, 1vw, 14px) clamp(8px, 1vw, 14px);
+  border-radius: 32px;
   padding: clamp(90px, 11vw, 170px) var(--agy-margin);
   background: var(--agy-dark);
   color: var(--agy-white);
@@ -995,9 +1126,9 @@
 .agy-download-note { color: rgba(230, 234, 240, 0.62); font-family: var(--agy-mono); font-size: 12.5px; }
 
 /* ============================================================
-   FOOTER
+   FOOTER — колонки + гигантский вордмарк + нижняя строка
    ============================================================ */
-.agy-footer { padding: clamp(60px, 8vw, 110px) 0 30px; background: var(--agy-white); }
+.agy-footer { padding: clamp(60px, 8vw, 110px) 0 26px; background: var(--agy-white); overflow: hidden; }
 .agy-footer-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
@@ -1009,18 +1140,50 @@
 .agy-footer-col .agy-caption { margin-bottom: 5px; }
 .agy-footer-col a { color: var(--agy-ink-2); font-size: 15px; width: fit-content; transition: color 0.2s; }
 .agy-footer-col a:hover { color: var(--agy-ink); text-decoration: underline; text-underline-offset: 3px; }
+
+/* гигантский вордмарк — подпись уровня «Antigravity» с живыми буквами */
+.agy-footer-mark {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  font-size: clamp(96px, 19vw, 275px);
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  line-height: 0.78;
+  color: var(--agy-ink);
+  user-select: none;
+  margin: clamp(10px, 2vw, 30px) 0 clamp(30px, 4vw, 60px);
+}
+.agy-footer-mark span { display: inline-block; transform-origin: 60% 90%; }
+.agy-footer-mark .agy-footer-mark-gap { flex: 0 0 clamp(10px, 3vw, 60px); }
+.agy-footer-mark .mk-tilt { transform: rotate(-7deg) translateY(2%); }
+.agy-footer-mark .mk-up { transform: translateY(-7%) rotate(3deg); }
+
 .agy-footer-bottom {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 14px;
-  padding-top: 24px;
+  padding-top: 22px;
   border-top: 1px solid var(--agy-line);
 }
 .agy-footer-logo { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px; }
 .agy-footer-logo .material-symbols-rounded { font-size: 20px; color: var(--agy-ink-2); }
 .agy-footer-legal { display: flex; flex-wrap: wrap; gap: 20px; color: var(--agy-ink-3); font-size: 13px; }
+.agy-footer-social { display: flex; gap: 8px; }
+.agy-footer-social a {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--agy-line-2);
+  color: var(--agy-ink-2);
+  transition: background 0.2s, color 0.2s;
+}
+.agy-footer-social a:hover { background: var(--agy-surface-2); color: var(--agy-ink); }
+.agy-footer-social .material-symbols-rounded { font-size: 19px; }
 
 /* ============================================================
    ADAPTIVE
@@ -1033,6 +1196,8 @@
   .agy-menu { display: none; }
   .agy-burger { display: grid; }
   .agy-nav-cta .agy-btn--secondary { display: none; }
+  .agy-announce-text { white-space: normal; font-size: 12.5px; line-height: 1.3; }
+  .agy-announce-div { display: none; }
 }
 
 @media (max-width: 760px) {
@@ -1056,8 +1221,12 @@
   .agy-demo-player { aspect-ratio: 4 / 3.4; }
   .agy-slide-media { aspect-ratio: 4 / 3.6; }
   .agy-slider-cursor { display: none; }
-  .agy-pill-text { white-space: normal; font-size: 12.5px; line-height: 1.3; }
   .agy-demo-hint { display: none; }
+  .agy-follow-input { flex-direction: column; align-items: stretch; padding: 10px; border-radius: 24px; text-align: center; }
+  .agy-follow-url { padding: 6px 0 10px; }
+  .agy-footer-mark { justify-content: center; gap: 2vw; }
+  .agy-footer-mark-gap { display: none; }
+  .agy-footer-bottom { justify-content: center; }
 }
 
 /* ---------- reduced motion ---------- */

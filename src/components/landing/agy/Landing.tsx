@@ -145,29 +145,36 @@ const RELEASES = [
     date: "17 дек 2026",
     title: "Proxmox VE от входа до noVNC-консоли",
     desc: "Веб-интерфейс на :8006, дерево ресурсов, мастера VM/CT, запуск гостя и shell внутри — ВМ и LXC становятся полноправными узлами сети.",
+    icon: "dns",
   },
   {
     tag: "CLI",
     date: "v7.0",
     title: "Windows Server 2022, RDP и кабельный цех",
     desc: "Установка ОС на голое железо, PowerShell и netsh, mstsc-сессия; 19 кабелей с разъёмами RJ45/SFP+/USB/IEC и согласованием скорости.",
+    icon: "terminal",
   },
   {
     tag: "Роутеры",
     date: "v5.0",
     title: "MikroTik hEX и OpenWrt 23.05",
     desc: "Аутентичный RouterOS 7: дерево меню, NAT, /export, WebFig. OpenWrt на Raspberry Pi: uci, LuCI на :80 — как на настоящем железе.",
+    icon: "router",
   },
   {
     tag: "Инфраструктура",
     date: "v0.1713",
     title: "CI и ядро под наблюдением",
     desc: "GitHub Actions: typecheck → 268 интеграционных проверок DES-ядра → production-build на каждый push. Шаблоны issues и PR.",
+    icon: "hub",
   },
 ];
 
+const FOLLOW_CHIPS = ["Все обновления", "Ядро", "Лаборатории", "CLI"];
+
 export default function Landing() {
   const heroRef = useRef<HTMLDivElement>(null);
+  const [followChip, setFollowChip] = useState(FOLLOW_CHIPS[0]);
 
   /* параллакс логотипа героя — лёгкий, как на Antigravity */
   useEffect(() => {
@@ -191,12 +198,12 @@ export default function Landing() {
       <section className="agy-hero" id="top">
         <div className="agy-hero-particles">
           <ParticleField
-            density={230}
-            particleScale={0.59}
-            ringRadius={0.2}
+            density={11}
+            particleScale={1.5}
+            ringRadius={0.24}
             ringWidth={0.006}
-            ringWidth2={0.107}
-            ringDisplacement={0.62}
+            ringWidth2={0.1}
+            ringDisplacement={0.55}
           />
         </div>
         <div className="agy-hero-content" ref={heroRef}>
@@ -208,21 +215,32 @@ export default function Landing() {
             className="agy-hero-h1"
           />
           <div className="agy-hero-cta">
-            <Link href="/app" className="agy-btn agy-btn--primary">
+            <Link href="/app" className="agy-btn agy-btn--secondary">
               Открыть симулятор
             </Link>
-            <Link href="/docs" className="agy-btn agy-btn--secondary">
-              Документация
-              <span className="material-symbols-rounded">arrow_forward</span>
-            </Link>
+            <a
+              href="https://github.com/saaae1337/SA-Labs"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="agy-btn agy-btn--primary"
+            >
+              GitHub
+              <span className="material-symbols-rounded">arrow_outward</span>
+            </a>
           </div>
-          <p className="agy-hero-note">
-            Работает в браузере · macOS, Windows, Linux и Android — без установки
-          </p>
+          <Link href="/docs" className="agy-hero-banner">
+            <span className="agy-hero-banner-icos" aria-hidden="true">
+              <span className="material-symbols-rounded ico-blue">terminal</span>
+              <span className="material-symbols-rounded ico-green">lan</span>
+            </span>
+            <span className="agy-hero-banner-text">
+              Преподавателям и самоучкам — <b>готовые лабы</b> и автопроверка
+            </span>
+            <span className="agy-hero-banner-go material-symbols-rounded" aria-hidden="true">
+              arrow_forward
+            </span>
+          </Link>
           <ShareLink />
-        </div>
-        <div className="agy-hero-scroll" aria-hidden="true">
-          <span className="material-symbols-rounded">keyboard_arrow_down</span>
         </div>
       </section>
 
@@ -290,13 +308,13 @@ export default function Landing() {
             <div className="agy-solution-bg left">
               <ParticleField
                 density={64}
-                particleScale={0.6}
+                particleScale={0.85}
                 glyph="server"
-                glyphZoom={3.1}
+                glyphZoom={3.4}
                 ringRadius={0.24}
                 ringWidth2={0.12}
                 ringDisplacement={0.3}
-                colors={[0x676a72 / 255, 0xf84242 / 255, 0x2c64ed / 255]}
+                colors={[0x676a72, 0xf84242, 0x2c64ed]}
               />
             </div>
             <div className="agy-solution-content">
@@ -312,13 +330,13 @@ export default function Landing() {
             <div className="agy-solution-bg right">
               <ParticleField
                 density={64}
-                particleScale={0.6}
+                particleScale={0.85}
                 glyph="cube"
-                glyphZoom={3.1}
+                glyphZoom={3.4}
                 ringRadius={0.24}
                 ringWidth2={0.12}
                 ringDisplacement={0.3}
-                colors={[0x676a72 / 255, 0xffcf03 / 255, 0x188038 / 255]}
+                colors={[0x676a72, 0xffcf03, 0x188038]}
               />
             </div>
             <div className="agy-solution-content">
@@ -357,7 +375,9 @@ export default function Landing() {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <span className="agy-release-cover" data-tag={r.tag} aria-hidden="true" />
+                <span className="agy-release-cover" data-tag={r.tag} aria-hidden="true">
+                  <span className="agy-release-cover-ico material-symbols-rounded">{r.icon}</span>
+                </span>
                 <span className="agy-release-meta">
                   <span className="agy-chip">{r.tag}</span>
                   <time>{r.date}</time>
@@ -373,19 +393,37 @@ export default function Landing() {
       {/* ================= FOLLOW (newsletter-аналог) ================= */}
       <section className="agy-follow">
         <div className="agy-container">
-          <h2 className="agy-h4">Следите за релизами — ядро растёт каждый спринт</h2>
-          <div className="agy-follow-actions">
+          <div className="agy-follow-box">
+            <h2 className="agy-h4">Будьте в курсе релизов SA Labs</h2>
+            <p className="agy-body muted agy-follow-sub">
+              Новые лаборатории, CLI и ядро — каждый спринт. Релизы выходят в GitHub Releases.
+            </p>
+            <div className="agy-follow-chips" role="group" aria-label="Темы обновлений">
+              {FOLLOW_CHIPS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={`agy-follow-chip${followChip === c ? " on" : ""}`}
+                  onClick={() => setFollowChip(c)}
+                >
+                  {followChip === c && <span className="material-symbols-rounded">check</span>}
+                  {c}
+                </button>
+              ))}
+            </div>
             <a
-              className="agy-watch"
+              className="agy-follow-input"
               href="https://github.com/saaae1337/SA-Labs/releases"
               target="_blank"
               rel="noopener noreferrer"
             >
-              <span className="material-symbols-rounded">notifications</span>
-              Watch releases на GitHub
-              <span className="material-symbols-rounded agy-watch-arrow">arrow_forward</span>
+              <span className="agy-follow-url">github.com/saaae1337/SA-Labs/releases</span>
+              <span className="agy-follow-btn">
+                Watch
+                <span className="material-symbols-rounded">notifications</span>
+              </span>
             </a>
-            <p className="agy-small muted">Релизы выходят в GitHub Releases; changelog ведётся по Keep a Changelog.</p>
+            <p className="agy-small muted">Watch на GitHub — и уведомления о новых релизах придут вам.</p>
           </div>
         </div>
       </section>
@@ -419,7 +457,7 @@ export default function Landing() {
       <footer className="agy-footer">
         <div className="agy-container">
           <div className="agy-footer-grid">
-            <p className="agy-footer-title">Полный контроль над сетью</p>
+            <p className="agy-footer-title">Experience liftoff для сисадминов</p>
             <nav className="agy-footer-col" aria-label="Продукт">
               <p className="agy-caption">Продукт</p>
               <Link href="/app">Симулятор</Link>
@@ -445,6 +483,15 @@ export default function Landing() {
               </a>
             </nav>
           </div>
+          <div className="agy-footer-mark" aria-hidden="true">
+            <span>S</span>
+            <span>A</span>
+            <span className="agy-footer-mark-gap" />
+            <span className="mk-tilt">L</span>
+            <span>a</span>
+            <span>b</span>
+            <span className="mk-up">s</span>
+          </div>
           <div className="agy-footer-bottom">
             <span className="agy-footer-logo">
               <span className="material-symbols-rounded">hub</span>
@@ -454,6 +501,17 @@ export default function Landing() {
               <span>MIT License</span>
               <span>© 2026 SA Labs</span>
               <span>open-source network simulator</span>
+            </nav>
+            <nav className="agy-footer-social" aria-label="SA Labs на GitHub">
+              <a href="https://github.com/saaae1337/SA-Labs" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
+                <span className="material-symbols-rounded">code</span>
+              </a>
+              <a href="https://github.com/saaae1337/SA-Labs/issues" target="_blank" rel="noopener noreferrer" aria-label="Issues">
+                <span className="material-symbols-rounded">bug_report</span>
+              </a>
+              <a href="https://github.com/saaae1337/SA-Labs/releases" target="_blank" rel="noopener noreferrer" aria-label="Releases">
+                <span className="material-symbols-rounded">notifications</span>
+              </a>
             </nav>
           </div>
         </div>
