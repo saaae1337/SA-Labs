@@ -206,6 +206,7 @@ function TerminalWindow({ nodeId }: { nodeId: string }) {
   const focusTerminal = useSim((s) => s.focusTerminal);
   const focusWin = useSim((s) => s.focusWin);
   const zWin = useSim((s) => s.winZ[`term:${nodeId}`]);
+  const zTop = useSim((s) => s.winZTop);
   const dragRef = useRef<{ mode: "move" | "resize"; dx: number; dy: number } | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const wasMinRef = useRef(false);
@@ -264,10 +265,10 @@ function TerminalWindow({ nodeId }: { nodeId: string }) {
 
   return (
     <div
-      className={`term-win ${geom.min ? "min" : ""}`}
+      className={`term-win ${geom.min ? "min" : ""} ${zWin != null && zWin === zTop ? "ontop" : ""}`}
       style={style}
       ref={boxRef}
-      onPointerDown={() => { focusTerminal(nodeId); focusWin(zKey); }}
+      onPointerDownCapture={() => { focusTerminal(nodeId); focusWin(zKey); }}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >

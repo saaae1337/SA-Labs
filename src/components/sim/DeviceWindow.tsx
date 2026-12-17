@@ -65,6 +65,7 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
   const setLinkCable = useSim((s) => s.setLinkCable);
   const focusWin = useSim((s) => s.focusWin);
   const zWin = useSim((s) => s.winZ[`dw:${nodeId}`]);
+  const zTop = useSim((s) => s.winZTop);
   const simClock = useSimClock();
   const [tables, setTables] = useState<NodeTables | null>(null);
   const dragRef = useRef<{ mode: "move" | "resize"; dx: number; dy: number } | null>(null);
@@ -132,7 +133,7 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
   };
 
   return (
-    <div className={`dw ${win.maximized ? "max" : ""}`} style={{ ...(geom as any), zIndex: zWin ?? 400 }} ref={boxRef}
+    <div className={`dw ${win.maximized ? "max" : ""} ${zWin != null && zWin === zTop ? "ontop" : ""}`} style={{ ...(geom as any), zIndex: zWin ?? 400 }} ref={boxRef}
       onPointerDownCapture={() => focusWin(zKey)}
       onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
       <div className="dw-head" onPointerDown={onPointerDown("move")}>

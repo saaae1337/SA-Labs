@@ -89,6 +89,7 @@ export default function WebWindow() {
   const setWebWinUrl = useSim((s) => s.setWebWinUrl);
   const focusWin = useSim((s) => s.focusWin);
   const zWin = useSim((s) => s.winZ["web"]);
+  const zTop = useSim((s) => s.winZTop);
 
   const [addr, setAddr] = useState("");
   const [page, setPage] = useState<{ url: string; res?: Resolved; err?: PageError } | null>(null);
@@ -208,7 +209,7 @@ export default function WebWindow() {
   const onPointerUp = () => { dragRef.current = null; };
 
   return (
-    <div className="webwin" style={{ left: win.x, top: win.y, width: win.w, height: win.h, zIndex: zWin ?? 410 }} ref={boxRef}
+    <div className={`webwin ${zWin != null && zWin === zTop ? "ontop" : ""}`} style={{ left: win.x, top: win.y, width: win.w, height: win.h, zIndex: zWin ?? 410 }} ref={boxRef}
       onPointerDownCapture={() => focusWin("web")}
       onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
       <div className="webwin-head" onPointerDown={onPointerDown("move")}>

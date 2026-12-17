@@ -2251,3 +2251,53 @@ select.input { cursor: pointer; }
 .pvex-pct-fill { height: 100%; background: linear-gradient(#4d9a4d, #2f7a2f); border-radius: 1px; }
 .pvex-pct-fill.warn { background: linear-gradient(#e0a13d, #b97f1f); }
 .pvex-pct-fill.full { background: linear-gradient(#cc5a48, #a33c2c); }
+
+/* ---------- PVE: тулбар с раскрывающимися группами (Shutdown ▾ / More ▾) ---------- */
+.pvex-tb-group { position: relative; display: inline-flex; }
+.pvex-tb-group .pvex-btn.caret { padding: 0 7px; margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.pvex-tb-group .pvex-btn + .pvex-btn.caret { border-top-right-radius: 3px; }
+.pvex-btn.caret.open { background: #d8e8f8; border-color: #24609e; }
+.pvex-btn-ico.run { width: 0; height: 0; border-style: solid; border-width: 4.5px 0 4.5px 7.5px; border-color: transparent transparent transparent #fff; display: inline-block; margin-right: 2px; }
+.pvex-menu {
+  position: absolute; top: 100%; left: 0; min-width: 240px; z-index: 90;
+  background: #fff; border: 1px solid #999; box-shadow: 0 4px 12px rgba(0,0,0,.28);
+  padding: 3px 0; font-size: 12.5px; color: #222;
+}
+.pvex-tb-group:last-child .pvex-menu { left: auto; right: 0; }
+.pvex-menu-item { padding: 6px 14px; cursor: pointer; white-space: nowrap; }
+.pvex-menu-item:hover { background: #deecf9; }
+.pvex-menu-item.danger { color: #a33c2c; }
+.pvex-menu-item.danger:hover { background: #fbeae7; }
+
+/* ---------- PVE: нижний док Cluster log / Tasks ---------- */
+.pvex-dock { flex-shrink: 0; background: #fff; border-top: 1px solid #c8c8c8; display: flex; flex-direction: column; max-height: 46%; }
+.pvex-dock-tabs {
+  display: flex; align-items: center; gap: 2px; padding: 0 8px; height: 27px; flex-shrink: 0;
+  background: linear-gradient(#fdfdfd, #ededed); border-bottom: 1px solid #d5d5d5;
+}
+.pvex-dock-tabs button {
+  height: 22px; padding: 0 12px; font-size: 12px; color: #444; background: transparent;
+  border: 1px solid transparent; border-radius: 3px 3px 0 0; margin-top: 2px;
+}
+.pvex-dock-tabs button:hover { background: #e2e2e2; }
+.pvex-dock-tabs button.act { background: #fff; border-color: #c8c8c8; border-bottom-color: #fff; color: #10497c; font-weight: 600; }
+.pvex-dock-sp { flex: 1; }
+.pvex-dock-x { width: 22px; padding: 0 !important; color: #666 !important; }
+.pvex-dock-x:hover { background: #e2e2e2 !important; }
+.pvex-dock-body { overflow: auto; min-height: 92px; max-height: 190px; }
+.pvex-dock-body .pvex-grid { font-size: 12px; }
+.pvex-dock-body .pvex-grid th { position: static; }
+.pvex-dock-body .pvex-empty { padding: 18px; }
+.pvex-dock-log { font-family: var(--mono); font-size: 11.5px; padding: 6px 10px; line-height: 1.55; white-space: pre-wrap; }
+.pvex-dock-log .t { color: #888; }
+.pvex-dock-log .sev.warning { color: #b05a17; font-weight: 600; }
+
+/* ---------- активное плавающее окно поверх остальных ---------- */
+.dw.ontop, .term-win.ontop, .webwin.ontop {
+  border-color: var(--accent);
+  box-shadow: 0 10px 34px rgba(24, 18, 6, 0.38), 0 2px 8px rgba(24, 18, 6, 0.22);
+}
+.dw.ontop .dw-head, .term-win.ontop .term-win-head, .webwin.ontop .webwin-head {
+  background: var(--panel-3, var(--panel-2));
+  box-shadow: inset 0 -2px 0 var(--accent);
+}

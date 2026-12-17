@@ -255,6 +255,8 @@ export default function PveApp({ node, tables, simClock }: { node: TopoNodeView;
   const [menuUser, setMenuUser] = useState(false);
   const [snapSel, setSnapSel] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState<string | null>(null);
+  const [tbMenu, setTbMenu] = useState<string | null>(null); // open dropdown of the guest toolbar (shutdown / more)
+  const [dockTab, setDockTab] = useState<"tasks" | "log" | null>("tasks"); // bottom dock of real PVE (Tasks / Cluster log)
   const [clusterName, setClusterName] = useLocal<string>(`pve_${node.id}_cluster`, "");
   const [bridges, setBridges] = useLocal<string[]>(`pve_${node.id}_bridges`, ["vmbr0"]);
   const [bootOpts, setBootOpts] = useLocal<Record<string, boolean>>(`pve_${node.id}_bootopt`, {});
@@ -385,19 +387,62 @@ export default function PveApp({ node, tables, simClock }: { node: TopoNodeView;
       <span>Tasks: <b>{tasks.length}</b></span>
       <span className="sep">|</span>
       {tasks.some((t) => t.status === "running") ? (
-        <span className="pvex-task-ticker" onClick={() => setViewer(tasks.find((t) => t.status === "running") || null)}>
+        <span className="pvex-task-ticker" onClick={() => { setDockTab("tasks"); setViewer(tasks.find((t) => t.status === "running") || null); }}>
           <span className="pvex-chip o">…</span> {tasks.find((t) => t.status === "running")?.desc}
         </span>
       ) : tasks.length ? (
-        <span className="pvex-task-ticker" onClick={() => setViewer(tasks[0])}>
+        <span className="pvex-task-ticker" onClick={() => { setDockTab("tasks"); setViewer(tasks[0]); }}>
           <span className="pvex-chip g">OK</span> {tasks[0].desc}
         </span>
-      ) : <span className="dim">нет активных задач</span>}
+      ) : (
+        <span className="pvex-task-ticker dim" onClick={() => setDockTab(dockTab ? null : "tasks")}>нет активных задач — открыть журнал</span>
+      )}
       <div className="right">
         <span>🌐 Health: <b className="pvex-ok">OK</b></span>
         <span>Cluster: <b>{clusterName || "standalone"}</b></span>
         <span>{auth}</span>
       </div>
+    </div>
+  );
+
+  /* ---------- нижний док real PVE: Cluster log / Tasks ---------- */
+  const clusterLog = useMemo(() => {
+    const seed = seeded(node.hostname.length * 57 + Math.floor(simClock / 45000));
+    const rows = [
+      ["successful auth for user 'root@pam'", "info"],
+      [`starting task UPID:${node.hostname}:0000${hex(Math.floor(seed() * 0xffff), 4)}:vzdump`, "info"],
+      ["volume 'local' synced (pvestatd)", "info"],
+      ["corosync link 0 up — quorate: n/a (single node)", "warning"],
+      ["backup job finished: vzdump 101 OK (snapshot mode)", "info"],
+      ["pveproxy: worker 3/3 started on 127.0.0.1:8006", "info"],
+    ] as const;
+    const out: { t: string; msg: string; sev: string }[] = [];
+    for (let i = 0; i < 9; i++) {
+      const r = rows[Math.floor(seed() * rows.length)];
+      const d = new Date(simDate.getTime() - (9 - i) * 52000);
+      out.push({ t: fmtTime(d), msg: r[0], sev: r[1] });
+    }
+    return out.reverse();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [node.hostname, Math.floor(simClock / 45000)]);
+
+  const dock = () => (
+    <div className={`pvex-dock ${dockTab ? "open" : ""}`}>
+      <div className="pvex-dock-tabs">
+        <button className={dockTab === "log" ? "act" : ""} onClick={() => setDockTab(dockTab === "log" ? null : "log")}>Cluster log</button>
+        <button className={dockTab === "tasks" ? "act" : ""} onClick={() => setDockTab(dockTab === "tasks" ? null : "tasks")}>Tasks</button>
+        <span className="pvex-dock-sp" />
+        <button className="pvex-dock-x" title={dockTab ? "Свернуть панель" : "Развернуть панель"} onClick={() => setDockTab(dockTab ? null : "tasks")}>{dockTab ? "▾" : "▴"}</button>
+      </div>
+      {dockTab === "tasks" && <div className="pvex-dock-body">{taskHistory()}</div>}
+      {dockTab === "log" && (
+        <div className="pvex-dock-body pvex-dock-log">
+          {clusterLog.map((l, i) => (
+            <div key={i}><span className="t">{l.t}</span><span className={`sev ${l.sev}`}>{l.sev === "warning" ? " ⚠ " : " · "}</span>{l.msg}</div>
+          ))}
+          {!clusterLog.length && <div className="pvex-empty">Журнал кластера пуст.</div>}
+        </div>
+      )}
     </div>
   );
 
@@ -1021,17 +1066,59 @@ export default function PveApp({ node, tables, simClock }: { node: TopoNodeView;
     );
   };
 
-  const guestToolbar = (g: GuestRow) => (
-    <div className="pvex-tb">
-      <button className="pvex-btn pri" disabled={guestStateChk} onClick={() => { runTask(`${g.kind === "vm" ? "VM" : "CT"} ${g.vmid} - Start`, 900); guestState(node.id, g.vmid, "running"); }}>▶ Start</button>
-      <button className="pvex-btn" disabled={!guestStateChk} onClick={() => { runTask(`${g.kind === "vm" ? "VM" : "CT"} ${g.vmid} - Shutdown`, 900); guestState(node.id, g.vmid, "stopped"); }}>⏻ Shutdown</button>
-      <button className="pvex-btn" disabled={!guestStateChk} onClick={() => { runTask(`${g.kind === "vm" ? "VM" : "CT"} ${g.vmid} - Reboot`, 1200); guestState(node.id, g.vmid, "stopped"); setTimeout(() => guestState(node.id, g.vmid, "running"), 1300); }}>↻ Reboot</button>
-      <button className="pvex-btn" onClick={() => { setConsoleConn({ ...consoleConn, [`${node.id}-v${g.vmid}`]: true }); setTab("Console"); }}>Console</button>
-      <button className="pvex-btn" disabled title="в лаборатории один узел PVE — мигрировать некуда">Migrate</button>
-      <button className="pvex-btn" disabled={!guestStateChk && g.kind === "vm" ? false : guestStateChk} title="Clone требует остановленной ВМ" onClick={() => setDlg({ type: "clone", vmid: g.vmid, kind: g.kind, name: g.name })}>Clone</button>
-      <button className="pvex-btn" onClick={() => setDlg({ type: "settings" })}>Help</button>
+  /* тулбар гостя — раскладка реального PVE 8.x:
+     Start · Shutdown ▾ (Shutdown/Stop/Reboot) · Console · Migrate · Clone · More ▾ (Remove) */
+  const guestToolbar = (g: GuestRow) => {
+    const kindLabel = g.kind === "vm" ? "VM" : "CT";
+    const isRun = g.state === "running";
+    const closeMenu = () => setTbMenu(null);
+    return (
+      <div className="pvex-tb" onClick={() => tbMenu && closeMenu()}>
+        <button className="pvex-btn pri" disabled={isRun} onClick={() => { runTask(`${kindLabel} ${g.vmid} - Start`, 900); guestState(node.id, g.vmid, "running"); }}>
+          <span className="pvex-btn-ico run" />Start
+        </button>
+        <div className="pvex-tb-group">
+          <button className="pvex-btn" disabled={!isRun} onClick={() => { runTask(`${kindLabel} ${g.vmid} - Shutdown (ACPI)`, 1100); guestState(node.id, g.vmid, "stopped"); }}>⏻ Shutdown</button>
+          <button className={`pvex-btn caret ${tbMenu === "sd" ? "open" : ""}`} disabled={!isRun} title="Дополнительно: Stop / Reboot"
+            onClick={(e) => { e.stopPropagation(); setTbMenu(tbMenu === "sd" ? null : "sd"); }}>▾</button>
+          {tbMenu === "sd" && (
+            <div className="pvex-menu" onClick={(e) => e.stopPropagation()}>
+              <div className="pvex-menu-item" onClick={() => { runTask(`${kindLabel} ${g.vmid} - Shutdown (ACPI)`, 1100); guestState(node.id, g.vmid, "stopped"); closeMenu(); }}>⏻ Shutdown (ACPI)</div>
+              <div className="pvex-menu-item danger" onClick={() => { runTask(`${kindLabel} ${g.vmid} - Stop (hard)`, 500); guestState(node.id, g.vmid, "stopped"); closeMenu(); }}>■ Stop — сразу, без ACPI</div>
+              <div className="pvex-menu-item" onClick={() => { runTask(`${kindLabel} ${g.vmid} - Reboot`, 1200); guestState(node.id, g.vmid, "stopped"); setTimeout(() => guestState(node.id, g.vmid, "running"), 1300); closeMenu(); }}>↻ Reboot</div>
+            </div>
+          )}
+        </div>
+        <button className="pvex-btn" onClick={() => { setConsoleConn({ ...consoleConn, [`${node.id}-v${g.vmid}`]: true }); setTab("Console"); closeMenu(); }}>Console</button>
+        <button className="pvex-btn" disabled title="в лаборатории один узел PVE — мигрировать некуда">Migrate</button>
+        <button className="pvex-btn" disabled={isRun && g.kind === "vm"} title="Clone требует остановленной ВМ" onClick={() => setDlg({ type: "clone", vmid: g.vmid, kind: g.kind, name: g.name })}>Clone</button>
+        <div className="pvex-tb-group">
+          <button className="pvex-btn" onClick={() => { setDlg({ type: "settings" }); closeMenu(); }}>Help</button>
+          <button className={`pvex-btn caret ${tbMenu === "more" ? "open" : ""}`} title="Ещё действия"
+            onClick={(e) => { e.stopPropagation(); setTbMenu(tbMenu === "more" ? null : "more"); }}>More ▾</button>
+          {tbMenu === "more" && (
+            <div className="pvex-menu" onClick={(e) => e.stopPropagation()}>
+              <div className="pvex-menu-item danger" onClick={() => { setDlg({ type: "guestRemove", vmid: g.vmid, kind: g.kind, name: g.name }); closeMenu(); }}>✕ Remove — удалить {kindLabel} {g.vmid} с диска</div>
+              <div className="pvex-menu-item" onClick={() => { setTab("Snapshots"); closeMenu(); }}>◉ Take Snapshot</div>
+              <div className="pvex-menu-item" onClick={() => { setDlg({ type: "backup", vmid: g.vmid, kind: g.kind }); closeMenu(); }}>▤ Backup now (vzdump)</div>
+            </div>
+          )}
+        </div>
+        <span className="pvex-tb-sp" />
+        <span className={`pvex-chip ${isRun ? "g" : ""}`}>{isRun ? "running" : "stopped"}</span>
+      </div>
+    );
+  };
+
+  /* тулбар узла — как в реальном PVE: Reboot · Shutdown · Shell · Console · More ▾ */
+  const nodeToolbar = (
+    <div className="pvex-tb" onClick={() => tbMenu && setTbMenu(null)}>
+      <button className="pvex-btn" onClick={() => { runTask("Reboot node (systemctl reboot)", 1400); toast("Узел перезагружается — службы PVE перезапущены", "info"); }}>↻ Reboot</button>
+      <button className="pvex-btn" onClick={() => { runTask("Shutdown node (systemctl poweroff)", 1400); toast("Команда shutdown отправлена узлу", "info"); }}>⏻ Shutdown</button>
+      <button className="pvex-btn" onClick={() => { setConsoleConn({ ...consoleConn, [node.id]: true }); setTab("Shell"); }}>{">"}_ Shell</button>
+      <button className="pvex-btn" onClick={() => { setConsoleConn({ ...consoleConn, [node.id]: true }); setTab("Shell"); }}>Console</button>
       <span className="pvex-tb-sp" />
-      <button className="pvex-btn danger" onClick={() => setDlg({ type: "guestRemove", vmid: g.vmid, kind: g.kind, name: g.name })}>✕ Remove</button>
+      <span className="pvex-tb-label">{node.hostname} · pve-manager/8.2.4 · kernel 6.8.12-1-pve</span>
     </div>
   );
 
@@ -1064,7 +1151,7 @@ export default function PveApp({ node, tables, simClock }: { node: TopoNodeView;
           )}
         </div></div>;
   } else if (sel.level === "node") {
-    pane = activeTab === "Summary" ? nodeSummary
+    const nodePane = activeTab === "Summary" ? nodeSummary
       : activeTab === "Shell" ? consolePane(node.id, `${node.hostname} shell`)
       : activeTab === "Network" ? nodeNetwork
       : activeTab === "Disks" ? nodeDisks
@@ -1089,6 +1176,7 @@ export default function PveApp({ node, tables, simClock }: { node: TopoNodeView;
             </>
           )}
         </div></div>;
+    pane = <>{nodeToolbar}{nodePane}</>;
   } else if (sel.level === "storage") {
     const st = storage.find((s) => s.name === sel.storage);
     pane = activeTab === "Summary"
@@ -1469,6 +1557,7 @@ export default function PveApp({ node, tables, simClock }: { node: TopoNodeView;
           <div className="pvex-pane">{pane}</div>
         </div>
       </div>
+      {dock()}
       {statusbar}
       {wiz === "vm" && <CreateVmWizard key="vmwiz" guests={guests} bridges={bridges} storageTotal={storageTotal - storageUsed}
         onCancel={() => setWiz(null)} onDone={(g, startAfter) => {
