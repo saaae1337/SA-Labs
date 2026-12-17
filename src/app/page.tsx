@@ -1,6 +1,5 @@
-/* SA Labs — лендинг REV 8.0 «Живая сеть»: тёмная NOC-эстетика,
-   интерактивное поле топологии (canvas), терминал-автодемо,
-   минималистичная типографика. Контент и факты — без изменений. */
+/* SA Labs — лендинг REV 8.1 «Приборная панель»: монохромный инженерный
+   лист, живая схема топологии в герое, терминал-прибор. Контент без изменений. */
 import type { Viewport } from "next";
 import Link from "next/link";
 import NetField from "@/components/landing/NetField";
@@ -9,7 +8,7 @@ import Terminal from "@/components/landing/Terminal";
 /* HTML всегда свежий: старый HTML ссылается на хешированные чанки, удалённые новым билдом */
 export const dynamic = "force-dynamic";
 
-export const viewport: Viewport = { themeColor: "#07090C" };
+export const viewport: Viewport = { themeColor: "#0B0C0E" };
 
 const FEATURES = [
   {
@@ -133,10 +132,10 @@ export default function Landing() {
       <header className="l-header">
         <Link href="/" className="l-logo">
           <span className="l-logo-mark">SA</span>
-          <span className="l-logo-name">SA&nbsp;Labs</span>
+          <span>SA&nbsp;Labs</span>
           <span className="l-led" aria-hidden="true" />
         </Link>
-        <span className="l-rev">NL-SIM-2026 · REV 8.0</span>
+        <span className="l-rev">NL-SIM-2026 · REV 8.1</span>
         <nav>
           <Link href="/docs">Документация</Link>
           <a href="#spec">Спецификация</a>
@@ -148,44 +147,38 @@ export default function Landing() {
 
       <section className="l-hero">
         <NetField />
-        <div className="l-hero-scrim" aria-hidden="true" />
         <div className="l-hero-inner">
-          <div className="l-hero-tag">
-            <span className="nl-dot" aria-hidden="true" />
-            Открытый веб-симулятор сетей · v0.1714
-          </div>
+          <div className="l-eyebrow">открытый веб-симулятор сетей · v0.1715</div>
           <h1>
             От первого кабеля<br />
-            <span className="accent">до стойки 42U</span> —<br />
-            сеть как в жизни<span className="l-cursor" aria-hidden="true" />
+            <span className="acc">до стойки 42U</span>
           </h1>
           <p className="l-lead">
-            SA Labs — симулятор компьютерных сетей в браузере: настоящий CLI Cisco IOS,
-            MikroTik RouterOS и Linux, дискретно-событийное ядро, которое считает каждый пакет,
-            и автопроверка лабораторных. Ставьте ОС на голое железо, поднимайте Proxmox с ВМ
-            и контейнерами, соединяйте устройства 19 видами кабелей — и смотрите, как пакет
-            проходит от и до.
+            SA Labs — симулятор сетей в браузере с сетью как в жизни: честный CLI
+            Cisco IOS, MikroTik RouterOS и Linux, ядро, которое считает каждый кадр,
+            и автопроверка лабораторных. Голое железо → ОС → Proxmox с ВМ —
+            и пакет трассируется от и до.
           </p>
-          <div className="l-hero-cta">
+          <div className="l-cta">
             <Link href="/app" className="l-btn-main">Запустить симулятор<span className="arr">→</span></Link>
-            <Link href="/docs" className="l-btn-alt">Читать документацию</Link>
+            <Link href="/docs" className="l-btn-alt">Документация</Link>
           </div>
-          <div className="l-hero-hint">
-            <b>// сеть позади — живая:</b> курсор — это трафик, клик — ping
-          </div>
+          <div className="l-hint">схема живая: узлы подчиняются курсору, клик — трассировка пакета по маршруту</div>
         </div>
       </section>
 
-      <div className="l-body">
-        <div className="l-stats" id="spec">
+      <div className="l-plate" id="spec">
+        <div className="l-plate-in">
           {STATS.map((s) => (
-            <div key={s.k} className="l-stat">
-              <div className="v">{s.v}{s.plus ? <small>+</small> : null}</div>
-              <div className="k">{s.k}</div>
+            <div key={s.k} className="pl">
+              <b>{s.v}{s.plus ? <small>+</small> : null}</b>
+              <span>{s.k}</span>
             </div>
           ))}
         </div>
+      </div>
 
+      <main className="l-main">
         <section className="l-section" id="cli-live">
           <div className="l-term-grid">
             <div>
@@ -193,7 +186,7 @@ export default function Landing() {
               <p className="l-sec-sub">
                 Командные строки воспроизведены до деталей: режимы и сокращения Cisco,
                 дерево меню RouterOS, iproute2 в Linux — с историей, Tab-дополнением
-                и честными ошибками. Ниже — сессия в формате вывода симулятора.
+                и честными ошибками. Справа — сессия в формате вывода симулятора.
               </p>
               <ul className="l-shells">
                 {SHELLS.map((s) => (
@@ -214,13 +207,15 @@ export default function Landing() {
             Каждая функция покрыта интеграционным тестом ядра (268 проверок) и сценариями в браузере.
             Никаких «псевдо»-возможностей: если команда напечатана — она выполнена.
           </p>
-          <div className="l-grid">
+          <div className="l-index">
             {FEATURES.map((f) => (
-              <div key={f.no} className="l-feature">
-                <span className="f-no">§ {f.no}</span>
-                <h3>{f.title}</h3>
-                <p>{f.text}</p>
-                <div className="f-meta">{f.meta}</div>
+              <div key={f.no} className="l-row">
+                <span className="row-no">§ {f.no}</span>
+                <div>
+                  <h3>{f.title}</h3>
+                  <p>{f.text}</p>
+                </div>
+                <div className="row-meta">{f.meta}</div>
               </div>
             ))}
           </div>
@@ -239,7 +234,7 @@ export default function Landing() {
                   <tr key={r.area}>
                     <td className="area">{r.area}</td>
                     <td>{r.items}</td>
-                    <td><span className={`tag ${r.status[0]}`}>{r.status[1]}</span></td>
+                    <td><span className={`st ${r.status[0]}`}>{r.status[1]}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -252,8 +247,9 @@ export default function Landing() {
           <p className="l-sec-sub">18 месяцев от MVP до дата-центра по исходному плану разработки. Фазы 1–3 выполнены.</p>
           <div className="l-phases">
             {PHASES.map((p, i) => (
-              <div key={i} className={`l-phase${p.status === "выполнено" ? " done" : ""}`}>
-                <div className="ph-tag"><span>{p.tag}</span><span className="ph-status">{p.status}</span></div>
+              <div key={i} className={`l-phase ${p.status === "выполнено" ? "done" : "plan"}`}>
+                <div className="ph-tag">{p.tag}</div>
+                <span className="ph-status">{p.status}</span>
                 <h3>«{p.title}»</h3>
                 <ul>
                   {p.items.map((it) => <li key={it}>{it}</li>)}
@@ -264,14 +260,14 @@ export default function Landing() {
         </section>
 
         <footer className="l-footer">
-          <span><b>SA Labs</b> · открытый симулятор сетей · v0.1714</span>
+          <span><b>SA Labs</b> · открытый симулятор сетей · v0.1715</span>
           <span>
             MIT · лаборатории — открытый JSON ·{" "}
             <a href="https://github.com/saaae1337/SA-Labs" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
           </span>
           <span>2026</span>
         </footer>
-      </div>
+      </main>
     </div>
   );
 }

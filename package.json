@@ -1,6 +1,6 @@
 {
   "name": "sa-labs",
-  "version": "0.1714",
+  "version": "0.1715",
   "private": true,
   "description": "Открытый веб-симулятор компьютерных сетей: Cisco IOS, MikroTik RouterOS, OpenWrt, Linux, Windows, Proxmox VE — физическая и логическая топологии, DES-ядро в Web Worker, лаборатории в JSON.",
   "keywords": [
