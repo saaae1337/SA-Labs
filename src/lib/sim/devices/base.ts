@@ -1,6 +1,6 @@
 /* SA Labs — базовая модель устройства + общий IOS ping */
 import { Frame, NodeCfg, NodeType, PortView, GuestCfg } from "../core";
-import { Connector, PortHw, specOf } from "../hardware";
+import { Connector, PortHw, specOf, specWithHw, type HwOverride } from "../hardware";
 
 export interface Port {
   name: string;
@@ -59,6 +59,7 @@ export interface DeviceCtx {
   deviceMode(nodeId: string): string | null;
   deviceHostname(nodeId: string): string | null;
   deviceIsServer(nodeId: string): boolean;
+  deviceType(nodeId: string): string | null;
   deviceServiceRunning(nodeId: string, unit: string): boolean | null;
   /** проверка достижимости L3 до устройства с адресом dstIp (для ssh/telnet) */
   deviceProbe(fromNode: string, dstIp: string): { ok: boolean; reason?: "no-route" | "no-device" | "down"; deviceId?: string };
@@ -127,9 +128,15 @@ export abstract class SimDevice {
     return undefined;
   }
 
-  /** спецификация аппаратуры (платформа, порты, ресурсы) */
+  /** спецификация аппаратуры (платформа, порты, ресурсы) с учётом апгрейда из cfg.hw */
   get spec(): ReturnType<typeof specOf> {
-    return specOf(this.type === "proxmox" ? "proxmox" : this.type, (this.cfg as any).os?.kind);
+    const base = specOf(this.type === "proxmox" ? "proxmox" : this.type, (this.cfg as any).os?.kind);
+    return specWithHw(base, (this.cfg as any).hw as HwOverride | undefined);
+  }
+
+  /** текущее переопределение железа (для панели апгрейда) */
+  get hwOverride(): HwOverride | undefined {
+    return (this.cfg as any).hw as HwOverride | undefined;
   }
 
   /** программное включение/выключение питания */

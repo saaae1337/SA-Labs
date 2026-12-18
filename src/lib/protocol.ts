@@ -42,6 +42,7 @@ export type UiToWorker =
   | { t: "guestUpdate"; parentId: string; vmid: number; patch: GuestPatch; reqId: number }
   | { t: "guestSnapRemove"; parentId: string; vmid: number; name: string }
   | { t: "pveMgmt"; parentId: string; ip?: string; prefix?: number; gateway?: string; dns?: string[] }
+  | { t: "hwSet"; nodeId: string; patch: { cpuId?: string; gpuId?: string; ramKitId?: string; diskKitId?: string }; reqId: number }
   | { t: "wifiConnect"; nodeId: string; apId: string; password?: string }
   | { t: "wifiDisconnect"; nodeId: string }
   | { t: "nodeTables"; nodeId: string; reqId: number }
@@ -85,6 +86,7 @@ export interface NodeTables {
   };
   proxmox?: {
     version: string;
+    usage?: { ramUsedMiB: number; coresUsed: number; diskUsedGiB: number; ramTotalMiB: number; coresTotal: number; diskTotalGiB: number };
     guests: { vmid: number; kind: "vm" | "ct"; name: string; state: string; osKind: string; distro: string; cores: number; ramMiB: number; diskGiB: number; bridge: string; vlan: number; ipCfg?: { ip?: string; prefix?: number; gateway?: string }; snapshots?: { name: string; at: number }[] }[];
     storage: { name: string; type: string; totalGiB: number; usedGiB: number }[];
     backups?: { vmid: number; file: string; sizeGiB: number; at: number }[];
@@ -105,6 +107,7 @@ export interface NodeTables {
     pwshMode?: boolean;
     services?: { name: string; displayName: string; status: string; startup: string }[];
   };
+  ups?: { batteryPct: number; onBattery: boolean; outlets: Record<string, boolean>; loadWatts: number; runtimeMin: number };
 }
 
 export type WorkerToUi =

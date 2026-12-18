@@ -8,6 +8,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { sendCli, requestTables, useSim } from "@/lib/store";
 import type { NodeTables } from "@/lib/protocol";
 import MiniTerm from "./MiniTerm";
+import EmbeddedBrowser from "./EmbeddedBrowser";
 
 type WinTab =
   | { id: "settings"; sys?: "system" | "network" | "rdp" | "firewall" }
@@ -15,7 +16,7 @@ type WinTab =
   | { id: "powershell" }
   | { id: "taskmgr" }
   | { id: "explorer" }
-  | { id: "edge" };
+  | { id: "edge"; url?: string };
 
 const APPS: { id: WinTab["id"]; name: string; glyph: string; color: string }[] = [
   { id: "settings", name: "Параметры", glyph: "⚙", color: "#4C6EF5" },
@@ -93,9 +94,12 @@ export default function WindowsDesktop({ nodeId, className }: { nodeId: string; 
   const date = now.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" });
 
   const runCli = (cmd: string) => {
+    // команда выполняется в реальном CLI движка; окно не закрываем —
+    // чуть позже подтянутся таблицы и настройки покажут уже новое состояние
     sendCli(nodeId, cmd);
-    setWin({ id: "powershell" });
     setStartOpen(false);
+    setTimeout(refresh, 700);
+    setTimeout(refresh, 1600);
   };
 
   const appTitle = (id: WinTab["id"]): string => {
@@ -109,14 +113,20 @@ export default function WindowsDesktop({ nodeId, className }: { nodeId: string; 
     }
   };
 
+  const ownIp = tables?.interfaces.find((i) => i.ip)?.ip;
+
   const appBody = (t: WinTab) => {
     switch (t.id) {
       case "settings": return <SettingsApp w={w} tables={tables} nodeId={nodeId} sys={t.sys || "system"} onNav={(s) => setWin({ id: "settings", sys: s })} runCli={runCli} />;
       case "servermgr": return <ServerMgrApp w={w} runCli={runCli} />;
       case "powershell": return <PwshApp nodeId={nodeId} domain={w?.domain?.netbios} pwshMode={w?.pwshMode} isServer={isServer} />;
-      case "taskmgr": return <TaskMgrApp w={w} />;
+      case "taskmgr": return <TaskMgrApp w={w} tables={tables} />;
       case "explorer": return <ExplorerApp tables={tables} host={w?.computerName || node.hostname} />;
-      case "edge": return <EdgeApp host={tables?.interfaces.find((i) => i.ip)?.ip || "localhost"} siteName={w?.sites?.[0]?.name || "Default Web Site"} iisRunning={w?.services?.find((s) => s.name === "W3SVC")?.status === "Running"} />;
+      case "edge": return (
+        <EmbeddedBrowser
+          startUrl={t.url || (ownIp ? `http://${ownIp}` : undefined)}
+        />
+      );
     }
   };
 
@@ -215,7 +225,16 @@ export default function WindowsDesktop({ nodeId, className }: { nodeId: string; 
         {isServer && <button className="wd-tb-btn" onClick={() => openApp("servermgr")} title="Диспетчер серверов">▤</button>}
         <span className="tb-spacer" />
         <div className="wd-tray">
-          <span className="wd-tray-net" title={tables?.interfaces.find((i) => i.ip) ? `Сеть: ${tables.interfaces.find((i) => i.ip)!.ip}` : "Сеть не подключена"}>{tables?.interfaces.some((i) => i.ip) ? "🛜" : "⛔"}</span>
+          {(() => {
+            // проводное подключение — значок Ethernet, беспроводное — Wi-Fi
+            const main = tables?.interfaces.find((i) => i.ip);
+            const isWifi = /wl|wi/i.test(main?.name || "");
+            return (
+              <span className="wd-tray-net" title={main ? `Сеть: ${main.ip} (${isWifi ? "Wi-Fi" : "Ethernet"})` : "Сеть не подключена"}>
+                {main ? (isWifi ? "🛜" : "🔗") : "⛔"}
+              </span>
+            );
+          })()}
           <span className="wd-tray-clock" title={date}>{clock}<small>{date}</small></span>
         </div>
       </div>
@@ -363,23 +382,60 @@ function ServerMgrApp({ w, runCli }: { w: NodeTables["windows"]; runCli: (cmd: s
   );
 }
 
-function TaskMgrApp({ w }: { w: NodeTables["windows"] }) {
+function TaskMgrApp({ w, tables }: { w: NodeTables["windows"]; tables: NodeTables | null }) {
+  const [tab, setTab] = useState<"svc" | "res">("svc");
   const svcs = w?.services || [];
+  const running = svcs.filter((s) => s.status === "Running").length;
+  const hw = tables?.hardware;
+  const clock = useSim((s) => s.clock);
+  const estClock = useSim((s) => s.estClock);
+  const t = typeof estClock === "function" ? estClock() : clock;
+  // детерминированная нагрузка: базовая система + каждая запущенная служба вносит вклад,
+  // поверх — медленная волна по виртуальному времени
+  const wave = 0.5 + 0.5 * Math.sin(t / 7000);
+  const cpuPct = Math.min(97, Math.round(4 + running * 3.5 + wave * (running ? 18 : 6)));
+  const ramUsedMiB = Math.round((hw?.ramMiB ? hw.ramMiB : 4096) * Math.min(0.92, 0.28 + running * 0.03 + wave * 0.08));
+  const ramTotalMiB = hw?.ramMiB || 4096;
   return (
     <div className="wd-tmgr">
-      <div className="wd-tmgr-tabs"><span className="on">Службы</span><span>Процессы</span></div>
-      <div className="wd-set-table">
-        <div className="wd-tr wd-th"><span>Имя</span><span>Описание</span><span>Состояние</span><span>Тип запуска</span></div>
-        {svcs.map((s) => (
-          <div key={s.name} className="wd-tr">
-            <span className="mono">{s.name}</span>
-            <span>{s.displayName}</span>
-            <span className={s.status === "Running" ? "ok" : "err"}>{s.status === "Running" ? "Выполняется" : "Остановлена"}</span>
-            <span className="dim">{s.startup}</span>
-          </div>
-        ))}
-        {!svcs.length && <div className="wd-tr"><span>Службы не определены</span></div>}
+      <div className="wd-tmgr-tabs">
+        <button className={tab === "svc" ? "on" : ""} onClick={() => setTab("svc")}>Службы</button>
+        <button className={tab === "res" ? "on" : ""} onClick={() => setTab("res")}>Ресурсы</button>
       </div>
+      {tab === "svc" && (
+        <div className="wd-set-table">
+          <div className="wd-tr wd-th"><span>Имя</span><span>Описание</span><span>Состояние</span><span>Тип запуска</span></div>
+          {svcs.map((s) => (
+            <div key={s.name} className="wd-tr">
+              <span className="mono">{s.name}</span>
+              <span>{s.displayName}</span>
+              <span className={s.status === "Running" ? "ok" : "err"}>{s.status === "Running" ? "Выполняется" : "Остановлена"}</span>
+              <span className="dim">{s.startup}</span>
+            </div>
+          ))}
+          {!svcs.length && <div className="wd-tr"><span>Службы не определены</span></div>}
+        </div>
+      )}
+      {tab === "res" && (
+        <div className="wd-res">
+          <div className="wd-res-cell">
+            <div className="wd-res-head">ЦП <b>{cpuPct}%</b></div>
+            <div className="wd-res-bar"><span style={{ width: `${cpuPct}%` }} /></div>
+            <small>{hw?.cores ? `${hw.cores} vCPU` : "виртуальный процессор"} · волна по виртуальному времени</small>
+          </div>
+          <div className="wd-res-cell">
+            <div className="wd-res-head">Память <b>{Math.round((ramUsedMiB / ramTotalMiB) * 100)}%</b></div>
+            <div className="wd-res-bar"><span style={{ width: `${(ramUsedMiB / ramTotalMiB) * 100}%` }} /></div>
+            <small>{fmtMem(ramUsedMiB)} из {fmtMem(ramTotalMiB)} · служб запущено: {running}</small>
+          </div>
+          <div className="wd-res-cell">
+            <div className="wd-res-head">Диск C: <b>—</b></div>
+            <div className="wd-res-bar"><span style={{ width: "38%" }} /></div>
+            <small>{hw?.diskGiB ? `${hw.diskGiB} ГБ` : "—"} · занято системой ~38%</small>
+          </div>
+          <div className="wd-set-hint">Загрузка зависит от числа запущенных служб: остановите лишние — снизится.</div>
+        </div>
+      )}
     </div>
   );
 }
@@ -403,32 +459,6 @@ function ExplorerApp({ tables, host }: { tables: NodeTables | null; host: string
         ))}
       </div>
       <div className="wd-set-hint">Узел: {host} · файловая система симуляции NTFS (виртуальная)</div>
-    </div>
-  );
-}
-
-function EdgeApp({ host, siteName, iisRunning }: { host: string; siteName: string; iisRunning: boolean }) {
-  return (
-    <div className="wd-edge">
-      <div className="wd-edge-bar">
-        <span className="wd-edge-nav">← ⟳</span>
-        <span className="wd-edge-url">http://{host}</span>
-      </div>
-      <div className="wd-edge-page">
-        {iisRunning ? (
-          <>
-            <h1>Страница приветствия служб IIS</h1>
-            <p>Веб-сервер <b>{host}</b> работает (Microsoft-IIS/10.0). Сайт: <b>{siteName}</b>.</p>
-            <p className="dim">Откройте страницу в браузере оператора (кнопка «Веб-интерфейс») — там тот же сервер с настоящими HTTP-заголовками.</p>
-          </>
-        ) : (
-          <>
-            <h1>Не удается получить доступ к сайту</h1>
-            <p>ERR_CONNECTION_REFUSED — на узле <b>{host}</b> служба W3SVC (IIS) не запущена.</p>
-            <p className="dim">Установите роль Web-Server и создайте сайт: <code>New-Website -Name site1 -Port 80</code>, затем <code>Start-Service W3SVC</code>.</p>
-          </>
-        )}
-      </div>
     </div>
   );
 }

@@ -145,6 +145,20 @@ export function IconPdu({ size = 44 }: { size?: number }) {
   );
 }
 
+export function IconUps({ size = 44 }: { size?: number }) {
+  // ИБП: корпус с индикатором батареи и молнией
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none">
+      <rect x="11" y="8" width="26" height="32" rx="2.4" fill="#14161C" stroke={STROKE} strokeWidth="1.6" />
+      <path d="M25.4 14l-5.6 9h4.4l-2.4 8 6.8-10.2h-4.6l2.6-6.8z" fill="#F5B81C" stroke="none" />
+      <rect x="15" y="34" width="18" height="2.6" rx="1.3" fill="none" stroke="#0B7D67" strokeWidth="1.1" />
+      <rect x="15" y="34" width="11" height="2.6" rx="1.3" fill="#0B7D67" />
+      <circle cx="33.5" cy="12" r="1.3" fill="#0B7D67" />
+      <path d="M11 40h26" stroke={STROKE} strokeWidth="1.4" opacity="0.6" />
+    </svg>
+  );
+}
+
 /* ---- функциональные иконки ---- */
 
 export function IconSwitchL3({ size = 44 }: { size?: number }) {
@@ -359,6 +373,7 @@ export function deviceIcon(type: string, size = 44) {
     case "firewall": return <IconFirewall size={size} />;
     case "proxmox": return <IconProxmox size={size} />;
     case "pdu": return <IconPdu size={size} />;
+    case "ups": return <IconUps size={size} />;
     case "printer": return <IconPrinter size={size} />;
     case "ap": return <IconAP size={size} />;
     case "cloud": return <IconCloud size={size} />;

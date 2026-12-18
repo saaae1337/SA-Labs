@@ -685,12 +685,13 @@ export class Host extends SimDevice {
     if (!this.svcRunning.has("dhcpd")) return;
     const cfg = this.cfg.services?.dhcpd;
     if (!cfg) return;
-    // пул без явного интерфейса обслуживает любой порт; при явном — строго свой
+    // пул без явного интерфейса обслуживает любой порт; при явном — строго свой.
+    // Интерфейс пула не «прилипает» к первому порту: если не задан — отвечаем с того,
+    // куда пришёл DISCOVER, но конфиг не переписываем (иначе пул «переезжает» навсегда).
     if (cfg.interface && cfg.interface !== inPort.name) {
       if (msg.op === "discover") this.ctx.log("info", `dhcpd: DISCOVER на ${inPort.name} проигнорирован — пул привязан к ${cfg.interface} (настройте: dhcpd interface ${inPort.name})`, this.id);
       return;
     }
-    cfg.interface = inPort.name;
     const myIp = (inPort as any).ip, pref = (inPort as any).prefix;
     if (!myIp) return;
     const now = this.ctx.now();

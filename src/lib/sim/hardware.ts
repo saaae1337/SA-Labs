@@ -272,6 +272,11 @@ export const DEVICE_SPECS: Record<string, DeviceSpec> = {
     ports: [conC14("in0"), ...Array.from({ length: 8 }, (_, i) => conC13(`out${i + 1}`))],
     desc: "Сетевой фильтр стойки: вход C14 от ИБП/стены и 8 розеток C13. Розетка выключена — устройства обесточены.",
   },
+  ups: {
+    platform: "Smart-UPS 1500 (Network Card)", cores: 1, ramMiB: 128, diskGiB: 4,
+    ports: [conC14("in0"), conC13("out1"), conC13("out2"), conC13("out3"), conC13("out4"), conRj("eth0")],
+    desc: "ИБП: вход C14 от стены, 4 розетки C13 на стойку, карта управления на RJ45 (HTTP :80). Розетки гейтят питание как у PDU, батарея — в веб-морде.",
+  },
   nas: {
     platform: "NAS Appliance 4-bay (DSM)", cores: 4, ramMiB: 8192, diskGiB: 8192,
     ports: [conRj("eth0"), conRj("eth1"), conSfp("eth2"), conUsba("usb0"), conC14()],
@@ -311,6 +316,84 @@ export const specOf = (type: string, osKind?: string): DeviceSpec =>
 
 /* eth-порты спецификации (для конфигурации по умолчанию) */
 export const ethPortsOf = (spec: DeviceSpec): PortHw[] => spec.ports.filter((p) => p.kind === "eth");
+
+/* ============================================================
+   Апгрейд железа: каталоги комплектующих и переопределение спеки.
+   Пользователь может заменить CPU/ОЗУ/диск/GPU или «пересобрать ПК» —
+   это влияет на лимиты Proxmox, вывод lscpu/free/lsblk и задержки.
+   ============================================================ */
+
+export interface CpuModel { id: string; name: string; cores: number; ghz: number; score: number; }
+export const CPU_MODELS: CpuModel[] = [
+  { id: "celeron-g5905", name: "Intel Celeron G5905 (2c/2t, 3.5 ГГц)", cores: 2, ghz: 3.5, score: 22 },
+  { id: "pentium-g6400", name: "Intel Pentium Gold G6400 (2c/4t, 4.0 ГГц)", cores: 2, ghz: 4.0, score: 30 },
+  { id: "i3-10100", name: "Intel Core i3-10100 (4c/8t, 3.6 ГГц)", cores: 4, ghz: 3.6, score: 42 },
+  { id: "i5-8500", name: "Intel Core i5-8500 (6c/6t, 3.0 ГГц)", cores: 6, ghz: 3.0, score: 55 },
+  { id: "i7-10700", name: "Intel Core i7-10700 (8c/16t, 2.9 ГГц)", cores: 8, ghz: 2.9, score: 66 },
+  { id: "ryzen5-5600", name: "AMD Ryzen 5 5600 (6c/12t, 3.5 ГГц)", cores: 6, ghz: 3.5, score: 68 },
+  { id: "ryzen7-5800x", name: "AMD Ryzen 7 5800X (8c/16t, 3.8 ГГц)", cores: 8, ghz: 3.8, score: 78 },
+  { id: "xeon-silver-4214", name: "Intel Xeon Silver 4214 (12c/24t, 2.2 ГГц)", cores: 12, ghz: 2.2, score: 74 },
+  { id: "epyc-7302p", name: "AMD EPYC 7302P (16c/32t, 3.0 ГГц)", cores: 16, ghz: 3.0, score: 88 },
+  { id: "ryzen9-5950x", name: "AMD Ryzen 9 5950X (16c/32t, 3.4 ГГц)", cores: 16, ghz: 3.4, score: 95 },
+];
+export const cpuById = (id: string): CpuModel | undefined => CPU_MODELS.find((c) => c.id === id);
+
+export interface RamKit { id: string; mib: number; name: string; kind: string; }
+const ramKit = (gib: number, kind: string): RamKit => ({
+  id: `ram-${gib}g`, mib: gib * 1024, name: `${gib} ГБ ${kind}`, kind,
+});
+export const RAM_KITS: RamKit[] = [
+  ramKit(2, "DDR4-2400"), ramKit(4, "DDR4-2666"), ramKit(8, "DDR4-3200"),
+  ramKit(16, "DDR4-3200"), ramKit(32, "DDR4-3200 ECC"), ramKit(64, "DDR4-3200 ECC"),
+  ramKit(128, "DDR4 ECC REG"),
+];
+export const ramById = (id: string): RamKit | undefined => RAM_KITS.find((r) => r.id === id);
+
+export interface DiskKit { id: string; gib: number; name: string; media: "HDD" | "SSD" | "NVMe"; }
+export const DISK_KITS: DiskKit[] = [
+  { id: "hdd-500g", gib: 500, name: "500 ГБ HDD 7200rpm", media: "HDD" },
+  { id: "hdd-2t", gib: 2048, name: "2 ТБ HDD 7200rpm", media: "HDD" },
+  { id: "hdd-4t", gib: 4096, name: "4 ТБ HDD (NAS)", media: "HDD" },
+  { id: "ssd-480g", gib: 480, name: "480 ГБ SATA SSD", media: "SSD" },
+  { id: "ssd-1t", gib: 1024, name: "1 ТБ SATA SSD", media: "SSD" },
+  { id: "ssd-2t", gib: 2048, name: "2 ТБ SATA SSD", media: "SSD" },
+  { id: "nvme-512g", gib: 512, name: "512 ГБ NVMe PCIe 3.0", media: "NVMe" },
+  { id: "nvme-1t", gib: 1024, name: "1 ТБ NVMe PCIe 4.0", media: "NVMe" },
+  { id: "nvme-2t", gib: 2048, name: "2 ТБ NVMe PCIe 4.0", media: "NVMe" },
+  { id: "nvme-4t", gib: 4096, name: "4 ТБ NVMe (дата-центр)", media: "NVMe" },
+];
+export const diskById = (id: string): DiskKit | undefined => DISK_KITS.find((d) => d.id === id);
+
+export interface GpuModel { id: string; name: string; vramGiB: number; score: number; }
+export const GPU_MODELS: GpuModel[] = [
+  { id: "integrated", name: "Встроенная графика (iGPU)", vramGiB: 0, score: 10 },
+  { id: "gt-1030", name: "GeForce GT 1030 (2 ГБ)", vramGiB: 2, score: 25 },
+  { id: "gtx-1650", name: "GeForce GTX 1650 (4 ГБ)", vramGiB: 4, score: 45 },
+  { id: "rtx-3060", name: "GeForce RTX 3060 (12 ГБ)", vramGiB: 12, score: 70 },
+  { id: "quadro-p1000", name: "Quadro P1000 (4 ГБ, vGPU)", vramGiB: 4, score: 40 },
+  { id: "rtx-a4000", name: "RTX A4000 (16 ГБ, vGPU/вычисления)", vramGiB: 16, score: 82 },
+];
+export const gpuById = (id: string): GpuModel | undefined => GPU_MODELS.find((g) => g.id === id);
+
+/** переопределение железа на устройстве (сохраняется в cfg.hw лаборатории) */
+export interface HwOverride { cpuId?: string; gpuId?: string; ramKitId?: string; diskKitId?: string; }
+
+/** спецификация с учётом апгрейда: база + cfg.hw */
+export function specWithHw(base: DeviceSpec, hw?: HwOverride): DeviceSpec {
+  if (!hw) return base;
+  const cpu = hw.cpuId ? cpuById(hw.cpuId) : undefined;
+  const ram = hw.ramKitId ? ramById(hw.ramKitId) : undefined;
+  const disk = hw.diskKitId ? diskById(hw.diskKitId) : undefined;
+  if (!cpu && !ram && !disk) return base;
+  return {
+    ...base,
+    platform: cpu ? `${cpu.name} — ${base.platform}` : base.platform,
+    cores: cpu?.cores ?? base.cores,
+    ramMiB: ram?.mib ?? base.ramMiB,
+    diskGiB: disk?.gib ?? base.diskGiB,
+  };
+}
+
 
 /* ---------- Согласование кабеля с портом ---------- */
 

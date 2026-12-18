@@ -4,7 +4,34 @@
    в живых демонстрационных карточках). Всё живое: автопечать CLI,
    трассировка по хопам, чек-лист миссии, стойка с LED. */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+
+/* Хук «карточка действительно видна»: таймеры демо стартуют только когда
+   карточка хотя бы на 35% вошла в экран, а не при монтировании (иначе
+   пользователь приходил на середину цикла). */
+function useLiveInView(ref: RefObject<HTMLElement | null>, threshold = 0.35): boolean {
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setLive(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setLive(true);
+          io.disconnect();
+        }
+      },
+      { threshold },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ref, threshold]);
+  return live;
+}
 
 /* ---------------- Терминал: автопечать реальных сессий ---------------- */
 
@@ -59,11 +86,13 @@ export function TerminalDemo() {
   const [charIdx, setCharIdx] = useState(0);
   const [startLine, setStartLine] = useState(0);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const live = useLiveInView(rootRef);
 
   const session = SESSIONS[sess];
 
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!live) return; // ждём, пока карточка появится на экране
     const [prompt, cmd] = session.lines[lineIdx];
     const full = lineIdx === 0 ? cmd : cmd;
     if (charIdx < full.length) {
@@ -91,7 +120,7 @@ export function TerminalDemo() {
       isCmd ? 350 : 110,
     );
     return () => clearTimeout(h);
-  }, [lineIdx, charIdx, session]);
+  }, [lineIdx, charIdx, session, live]);
 
   useEffect(() => {
     const el = bodyRef.current;
@@ -101,7 +130,7 @@ export function TerminalDemo() {
   const visible = session.lines.slice(startLine, lineIdx + 1);
 
   return (
-    <div className="sa-media sa-media--term">
+    <div className="sa-media sa-media--term" ref={rootRef}>
       <div className="sa-term-head">
         <span className="sa-term-dot" />
         <span className="sa-term-dot" />
@@ -138,14 +167,16 @@ const HOPS = [
 
 export function TraceDemo() {
   const [hop, setHop] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const live = useLiveInView(rootRef);
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!live) return; // старт по появлению карточки
     const h = setInterval(() => setHop((x) => (x + 1) % HOPS.length), 1500);
     return () => clearInterval(h);
-  }, []);
+  }, [live]);
 
   return (
-    <div className="sa-media sa-media--trace">
+    <div className="sa-media sa-media--trace" ref={rootRef}>
       <p className="sa-trace-title">traceroute 10.10.20.11</p>
       <ol className="sa-trace-list">
         {HOPS.map((h, i) => (
@@ -175,18 +206,17 @@ const CHECKS = [
 
 export function MissionDemo() {
   const [done, setDone] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const live = useLiveInView(rootRef);
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setDone(CHECKS.length);
-      return;
-    }
+    if (!live) return; // чек-лист «сдаётся» только когда карточку видно
     const h = setInterval(() => setDone((d) => (d + 1) % (CHECKS.length + 3)), 1100);
     return () => clearInterval(h);
-  }, []);
+  }, [live]);
   const shown = Math.min(done, CHECKS.length);
 
   return (
-    <div className="sa-media sa-media--mission">
+    <div className="sa-media sa-media--mission" ref={rootRef}>
       <div className="sa-mission-head">
         <span className="sa-chip sa-chip--accent">Лаба 4 · DHCP и DNS</span>
         <span className="sa-chip">автопроверка</span>

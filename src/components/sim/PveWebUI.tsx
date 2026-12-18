@@ -321,7 +321,14 @@ export default function PveApp({ node, tables, simClock }: { node: TopoNodeView;
   const storageTotal = storage[0]?.totalGiB ?? hw?.diskGiB ?? 100;
   const storageUsed = storage[0]?.usedGiB ?? 12;
   const storagePct = (storageUsed / Math.max(1, storageTotal)) * 100;
-  const cpuLoad = 0.04 + runningGuests.length * 0.09 + (guests.length ? 0.03 : 0);
+  // живая нагрузка CPU: детерминированная волна по виртуальному времени + вклад запущенных гостей
+  const cpuLoad = Math.min(
+    0.97,
+    0.05 + runningGuests.length * 0.11 + (guests.length ? 0.02 : 0) +
+      0.06 * (1 + Math.sin(simClock / 9000)) * (runningGuests.length ? 1 : 0.4),
+  );
+  const pveUsage = tables?.proxmox?.usage;
+  const ramOver = usedRam > totalRam; // переподписка ОЗУ (overcommit) — предупреждение в UI
   const vmbrIf = tables?.interfaces?.find((p) => p.name === "vmbr0");
   const dnsServers = tables?.interfaces ? (tables as any).dnsServers : undefined;
   const dnsList: string[] = (dnsServers && dnsServers.length ? dnsServers : (vmbrIf?.ip ? ["8.8.8.8", "8.8.4.4"] : [])) as string[];
@@ -541,7 +548,7 @@ export default function PveApp({ node, tables, simClock }: { node: TopoNodeView;
         <div className="pvex-kv-row"><div className="pvex-kv-k">LXC containers</div><div className="pvex-kv-v">{guests.filter((g) => g.kind === "ct" && g.state === "running").length} running, {guests.filter((g) => g.kind === "ct" && g.state !== "running").length} stopped</div></div>
         <div className="pvex-kv-row"><div className="pvex-kv-k">CPU(s)</div><div className="pvex-kv-v">{hw?.cores ?? 8} × Intel Xeon (kvm64) — <Pct val={cpuLoad * 100} /></div></div>
         <div className="pvex-kv-row"><div className="pvex-kv-k">Load average</div><div className="pvex-kv-v">{(cpuLoad * (hw?.cores ?? 8)).toFixed(2)}, {(cpuLoad * (hw?.cores ?? 8) * 0.85).toFixed(2)}, {(cpuLoad * (hw?.cores ?? 8) * 0.7).toFixed(2)}</div></div>
-        <div className="pvex-kv-row"><div className="pvex-kv-k">RAM usage</div><div className="pvex-kv-v"><Pct val={ramPct} /> · {fmtGiB(usedRam / 1024)} GiB of {(totalRam / 1024).toFixed(1)} GiB</div></div>
+        <div className="pvex-kv-row"><div className="pvex-kv-k">RAM usage</div><div className="pvex-kv-v"><Pct val={ramPct} /> · {fmtGiB(usedRam / 1024)} GiB of {(totalRam / 1024).toFixed(1)} GiB{ramOver ? <span className="pvex-warn-note"> · overcommit: запущенные гости требуют больше ОЗУ узла — запуск новых будет отклонён</span> : null}</div></div>
         <div className="pvex-kv-row"><div className="pvex-kv-k">SWAP usage</div><div className="pvex-kv-v"><Pct val={0.3} /> · 0.02 GiB of 8.00 GiB</div></div>
         <div className="pvex-kv-row"><div className="pvex-kv-k">HD space(s) local</div><div className="pvex-kv-v"><Pct val={storagePct} /> · {fmtGiB(storageUsed)} GiB of {fmtGiB(storageTotal)} GiB</div></div>
         <div className="pvex-kv-row"><div className="pvex-kv-k">Root Disk</div><div className="pvex-kv-v"><Pct val={storagePct} /> · /dev/sda1 ({fmtGiB(storageTotal)} GiB)</div></div>
@@ -1595,6 +1602,7 @@ export default function PveApp({ node, tables, simClock }: { node: TopoNodeView;
       {dock()}
       {statusbar}
       {wiz === "vm" && <CreateVmWizard key="vmwiz" guests={guests} bridges={bridges} storageTotal={storageTotal - storageUsed}
+        totalRamMiB={totalRam} freeRamMiB={Math.max(0, totalRam - usedRam)}
         onCancel={() => setWiz(null)} onDone={(g, startAfter) => {
           guestCreate(node.id, { ...g, services: ["sshd"] });
           runTask(`VM ${g.vmid} - Create`, 1200);
@@ -1634,8 +1642,8 @@ export default function PveApp({ node, tables, simClock }: { node: TopoNodeView;
    Мастер создания ВМ (General → OS → System → Disk → CPU → Memory → Network → Confirm)
    ================================================================ */
 
-function CreateVmWizard({ guests, bridges, storageTotal, onCancel, onDone }: {
-  guests: GuestRow[]; bridges: string[]; storageTotal: number;
+function CreateVmWizard({ guests, bridges, storageTotal, totalRamMiB, freeRamMiB, onCancel, onDone }: {
+  guests: GuestRow[]; bridges: string[]; storageTotal: number; totalRamMiB: number; freeRamMiB: number;
   onCancel: () => void; onDone: (g: any, startAfter: boolean) => void;
 }) {
   const steps = ["General", "OS", "System", "Hard Disk", "CPU", "Memory", "Network", "Confirm"];
@@ -1655,7 +1663,7 @@ function CreateVmWizard({ guests, bridges, storageTotal, onCancel, onDone }: {
     (step === 0 && (!f.vmid || f.vmid < 100 ? "VMID должен быть ≥ 100" : guests.some((g) => g.vmid === f.vmid) ? `VMID ${f.vmid} уже существует` : ""))
     || (step === 0 && f.name && !/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(f.name) ? "некорректное имя (DNS-совместимое)" : "")
     || (step === 3 && (f.disk < 1 ? "диск ≥ 1 GiB" : f.disk > storageTotal ? `недостаточно места в local-lvm (свободно ${storageTotal} GiB)` : ""))
-    || (step === 5 && f.mem < 16 ? "минимум 16 MiB" : "");
+    || (step === 5 && (f.mem < 16 ? "минимум 16 MiB" : f.mem > totalRamMiB ? `больше ОЗУ узла (${(totalRamMiB / 1024).toFixed(1)} GiB)` : f.startAfter && f.mem > freeRamMiB ? `автозапуск не удастся: свободно ОЗУ ~${freeRamMiB} MB — уменьшите память или остановите других гостей` : ""));
   return (
     <Modal wide title="Create: Virtual Machine" onClose={onCancel} bodyNoPad>
       <div className="pvex-wiz">

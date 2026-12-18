@@ -240,6 +240,7 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       const used = 12 + guests.reduce((s, g) => s + g.diskGiB, 0) + ((dev as any).backups || []).reduce((s: number, b: any) => s + b.sizeGiB, 0);
       tables.proxmox = {
         version: "pve-manager/8.2.4",
+        usage: (dev as unknown as { usage?: () => { ramUsedMiB: number; coresUsed: number; diskUsedGiB: number; ramTotalMiB: number; coresTotal: number; diskTotalGiB: number } }).usage?.(),
         guests: guests.map((g) => ({
           vmid: g.vmid, kind: g.kind, name: g.name, state: g.state, osKind: g.osKind, distro: g.distro,
           cores: g.cores, ramMiB: g.ramMiB, diskGiB: g.diskGiB, bridge: g.bridge, vlan: g.vlan,
@@ -252,6 +253,22 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
         ],
         backups: (dev as any).backups || [],
       };
+    }
+
+    // ИБП: батарея/розетки для веб-морды
+    if (dev.type === "ups") {
+      const upsDev = dev as unknown as {
+        state: () => { batteryPct: number; onBattery: boolean; outlets: Record<string, boolean> };
+        loadWatts: () => number;
+        runtimeMinutes: () => number;
+      };
+      if (typeof upsDev.state === "function") {
+        (tables as unknown as Record<string, unknown>).ups = {
+          ...upsDev.state(),
+          loadWatts: upsDev.loadWatts(),
+          runtimeMin: upsDev.runtimeMinutes(),
+        };
+      }
     }
 
     return tables;
@@ -426,6 +443,12 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       case "pveMgmt":
         engine.pveSetMgmt(msg.parentId, msg);
         break;
+      case "hwSet": {
+        const r = engine.hwUpgrade(msg.nodeId, msg.patch);
+        if (!r.ok && r.reason) engine.pushOut(msg.nodeId, `железо: ${r.reason}`);
+        post({ t: "linkResult", reqId: msg.reqId, ok: r.ok, reason: r.reason });
+        break;
+      }
       case "wifiConnect": {
         const r = engine.wifiAssociate(msg.nodeId, msg.apId, msg.password);
         if (!r.ok && r.reason) engine.pushOut(msg.nodeId, `nmcli: ${r.reason}`);

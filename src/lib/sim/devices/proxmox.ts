@@ -11,6 +11,38 @@ import { SwitchL3 } from "./switch3";
 export class Proxmox extends SwitchL3 {
   remoteCli: { deviceId: string; kind: "console" | "qm" } | null = null;
 
+  /** занятые ресурсы узла: RAM/CPU — суммой ЗАПУЩЕННЫХ гостей, диск — всеми
+      гостями и бэкапами. Полоса хоста конечна: «создать 10000 ВМ» больше нельзя. */
+  usage(): {
+    ramUsedMiB: number; coresUsed: number; diskUsedGiB: number;
+    ramTotalMiB: number; coresTotal: number; diskTotalGiB: number;
+  } {
+    const guests = (this.cfg.guests || []) as GuestCfg[];
+    let ramUsedMiB = 0, coresUsed = 0, diskUsedGiB = 12;
+    for (const g of guests) {
+      if (g.state === "running") { ramUsedMiB += g.ramMiB; coresUsed += g.cores; }
+      diskUsedGiB += g.diskGiB;
+    }
+    for (const b of ((this as any).backups || []) as { sizeGiB: number }[]) diskUsedGiB += b.sizeGiB;
+    return {
+      ramUsedMiB, coresUsed,
+      diskUsedGiB: Math.min(diskUsedGiB, this.spec.diskGiB),
+      ramTotalMiB: this.spec.ramMiB, coresTotal: this.spec.cores, diskTotalGiB: this.spec.diskGiB,
+    };
+  }
+
+  /** свободная ОЗУ узла прямо сейчас (для проверок запуска гостей) */
+  freeRamMiB(): number {
+    const u = this.usage();
+    return Math.max(0, u.ramTotalMiB - u.ramUsedMiB);
+  }
+
+  /** свободное место в хранилище (GiB) */
+  freeDiskGiB(): number {
+    const u = this.usage();
+    return Math.max(0, u.diskTotalGiB - u.diskUsedGiB);
+  }
+
   applyLabConfig(cfg: NodeCfg): void {
     // аппаратные порты из спецификации
     for (const hw of this.spec.ports) {
@@ -227,9 +259,16 @@ export class Proxmox extends SwitchL3 {
         return i >= 0 ? flags[i + 1] : undefined;
       };
       const name = get("name") || `${kind}${vmid}`;
-      const cores = Math.max(1, Math.min(16, parseInt(get("cores") || "1", 10) || 1));
+      const cores = Math.max(1, Math.min(this.spec.cores, parseInt(get("cores") || "1", 10) || 1));
       const mem = Math.max(128, Math.min(this.spec.ramMiB, parseInt(get("memory") || (kind === "vm" ? "2048" : "512"), 10) || 2048));
       const disk = Math.max(4, Math.min(this.spec.diskGiB, parseInt(get(kind === "vm" ? "disk" : "rootfs") || "8", 10) || 8));
+      // ресурсы узла конечны: диск — всеми гостями и бэкапами, RAM проверится при старте
+      const diskFree = this.freeDiskGiB();
+      if (disk > diskFree) {
+        out.push(`${tool}: (400) недостаточно места в хранилище: нужно ${disk} GB, свободно ${Math.floor(diskFree)} GB`);
+        out.push(`Освободите место (pvesm status, vzdump --purge) или уменьшите диск гостя`);
+        return out;
+      }
       // net0: virtio,bridge=vmbr0,tag=N
       let bridge = "vmbr0", tag = 1;
       const net0 = get("net0");
@@ -302,14 +341,21 @@ export class Proxmox extends SwitchL3 {
       if (!g) { out.push(`${tool}: VM ${argv[2] || ""} не найдена`); return out; }
       if (argv.includes("--verbose") || argv.includes("-v")) {
         if (g.state !== "running") { out.push(`status: ${g.state}`); out.push("qmp status: halted"); return out; }
-        const seedLoad = ((vmid2 % 7) + 1) / 10;
+        // живая (но детерминированная по виртуальному времени) нагрузка гостя
+        const t = this.ctx.now();
+        const wave = 0.5 + 0.5 * Math.sin(t / 9000 + vmid2 * 2.399); // золотое сечение — фазы гостей расходятся
+        const cpu = Math.min(0.97, 0.07 + wave * 0.42 + (g.cores > 4 ? 0.08 : 0));
+        const memUsed = Math.round(g.ramMiB * (0.35 + wave * 0.3));
+        const startedAt = (g as unknown as { startedAt?: number }).startedAt ?? t;
+        const up = Math.max(15, Math.floor((t - startedAt) / 1000));
         out.push(`status: running`);
         out.push(`qmp status: running`);
-        out.push(`cpu: ${seedLoad.toFixed(3)}  (${Math.round(seedLoad * 100)}%)`);
-        out.push(`mem: ${Math.round(g.ramMiB * (0.3 + seedLoad * 0.4))}/${g.ramMiB} MB`);
+        out.push(`cpu: ${cpu.toFixed(3)}  (${Math.round(cpu * 100)}%)`);
+        out.push(`mem: ${memUsed}/${g.ramMiB} MB`);
         out.push(`maxmem: ${g.ramMiB} MB`);
-        out.push(`uptime: ${Math.floor(Math.max(60, (this.ctx.now() % 360000) / 1000))}s`);
-        out.push(`netin/netout: ${(vmid2 % 97 + 11)} MB / ${(vmid2 % 53 + 5)} MB`);
+        out.push(`uptime: ${up}s`);
+        const u = this.usage();
+        out.push(`host RAM: ${u.ramUsedMiB}/${u.ramTotalMiB} MB занято запущенными гостями`);
         return out;
       }
       out.push(`status: ${g.state}`);
@@ -333,9 +379,17 @@ export class Proxmox extends SwitchL3 {
 
     if (sub === "start") {
       if (g.state === "running") { out.push(`${tool}: VM ${vmid} уже запущена`); return out; }
+      // RAM узла конечна: сумма запущенных гостей не может превысить ОЗУ хоста
+      const free = this.freeRamMiB();
+      if (g.ramMiB > free) {
+        out.push(`${tool}: (500) START_ERROR — не хватает ОЗУ узла: свободно ${free} MB, ВМ требует ${g.ramMiB} MB`);
+        out.push(`Уменьшите memory ВМ (qm set ${vmid} --memory N) или остановите другие гости`);
+        this.ctx.log?.("error", `${this.cfg.hostname}: запуск ${kind === "vm" ? "ВМ" : "CT"} ${vmid} отклонён — не хватает ОЗУ (${free} MB свободно, нужно ${g.ramMiB} MB)`, this.id);
+        return out;
+      }
       this.ctx.guestState(this.id, vmid, "running");
       out.push(`${tool}: задача UPDATES — VM ${vmid} запускается…`);
-      out.push(`${tool}: VM ${vmid} (${g.name}) запущена`);
+      out.push(`${tool}: VM ${vmid} (${g.name}) запущена — ОЗУ узла: ${this.freeRamMiB()} MB свободно`);
       return out;
     }
     if (sub === "stop" || sub === "shutdown") {

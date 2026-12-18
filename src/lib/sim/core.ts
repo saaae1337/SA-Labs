@@ -6,7 +6,7 @@
 export type NodeType =
   | "pc" | "server" | "laptop" | "phone" | "pi"
   | "switch-l2" | "switch-l3" | "router" | "firewall" | "proxmox"
-  | "pdu"
+  | "pdu" | "ups"
   | "printer" | "ap" | "cloud"
   | "nas"
   | "camera"

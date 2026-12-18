@@ -7,7 +7,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useSim, requestTables, sendCli } from "@/lib/store";
 import { NodeTables } from "@/lib/protocol";
 import { OS_CATALOG } from "@/lib/sim/core";
-import { CONNECTOR_LABEL } from "@/lib/sim/hardware";
+import { CONNECTOR_LABEL, CPU_MODELS, RAM_KITS, DISK_KITS, GPU_MODELS } from "@/lib/sim/hardware";
 import { deviceIcon, ConnectorGlyph, IconTerminal, IconCog } from "./icons";
 import PveApp from "./PveWebUI";
 import WindowsDesktop from "./WindowsDesktop";
@@ -17,15 +17,20 @@ const TABS: { id: string; title: string }[] = [
   { id: "ports", title: "Порты" },
   { id: "tables", title: "Таблицы" },
   { id: "services", title: "Службы" },
+  { id: "hw", title: "Железо" },
   { id: "system", title: "Система" },
   { id: "desktop", title: "Рабочий стол" },
   { id: "proxmox", title: "Proxmox VE" },
 ];
 
+/* типы устройств со сменными комплектующими */
+const UPGRADABLE = new Set(["pc", "laptop", "server", "pi", "nas", "proxmox", "printer", "camera"]);
+
 const TYPE_TITLE: Record<string, string> = {
   pc: "ПК", server: "Сервер", laptop: "Ноутбук", phone: "Телефон", nas: "NAS-хранилище",
   "switch-l2": "Коммутатор L2", "switch-l3": "Коммутатор L3",
   router: "Роутер", firewall: "Файрвол", proxmox: "Proxmox VE", pdu: "PDU стойки",
+  ups: "ИБП с картой управления",
   mikrotik: "MikroTik hEX",
 };
 
@@ -128,12 +133,13 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
   const visibleTabs = TABS.filter((t) => {
     if (t.id === "proxmox") return node.type === "proxmox";
     if (t.id === "desktop") return isWindowsOs;
+    if (t.id === "hw") return UPGRADABLE.has(node.type) || node.type === "server";
     if (t.id === "services") return !!node.services || node.type === "server" || node.type === "nas" || node.type === "pi" || node.type === "proxmox";
     return true;
   });
 
   const startCable = () => {
-    if (!linkMode) startLink();
+    if (!linkMode) startLink(node.id);
   };
 
   return (
@@ -208,6 +214,10 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
             </div>
             <div className="dim dw-note">Кабель встанет только в подходящий разъём: RJ45 → RJ45, SFP+/SFP28 → SFP+, QSFP+ → QSFP+, console → USB-A/USB-C, питание C14 → розетка C13 (PDU).</div>
           </div>
+        )}
+
+        {win.tab === "hw" && (
+          <HardwareTab nodeId={nodeId} hw={hw} nodeType={node.type} onUpgrade={(patch) => useSim.getState().hwUpgrade(nodeId, patch)} />
         )}
 
         {win.tab === "tables" && (
@@ -342,3 +352,101 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
     </div>
   );
 }
+
+/* ---------- вкладка «Железо»: замена комплектующих ---------- */
+
+function HardwareTab({ hw, nodeType, onUpgrade }: {
+  nodeId: string;
+  hw?: NodeTables["hardware"];
+  nodeType: string;
+  onUpgrade: (patch: { cpuId?: string; gpuId?: string; ramKitId?: string; diskKitId?: string }) => void;
+}) {
+  const [cpu, setCpu] = useState("");
+  const [gpu, setGpu] = useState("");
+  const [ram, setRam] = useState("");
+  const [disk, setDisk] = useState("");
+  const [done, setDone] = useState("");
+  void nodeType;
+
+  const apply = () => {
+    const patch: { cpuId?: string; gpuId?: string; ramKitId?: string; diskKitId?: string } = {};
+    if (cpu) patch.cpuId = cpu;
+    if (gpu) patch.gpuId = gpu;
+    if (ram) patch.ramKitId = ram;
+    if (disk) patch.diskKitId = disk;
+    if (!Object.keys(patch).length) return;
+    onUpgrade(patch);
+    setDone(`Отправлено на «сборку»: ${[
+      cpu && `CPU`, gpu && `GPU`, ram && `ОЗУ`, disk && `диск`,
+    ].filter(Boolean).join(", ")}. Обновлённые значения появятся через мгновение.`);
+    setCpu(""); setGpu(""); setRam(""); setDisk("");
+    setTimeout(() => setDone(""), 6000);
+  };
+
+  const ramLabel = (m?: number) => (m ? (m >= 1024 ? `${(m / 1024).toFixed(0)} ГБ` : `${m} МБ`) : "—");
+  const diskLabel = (g?: number) => (g ? (g >= 1024 ? `${(g / 1024).toFixed(0)} ТБ` : `${g} ГБ`) : "—");
+
+  return (
+    <div className="dw-body">
+      <div className="dw-block">
+        <div className="dw-block-head">Текущая конфигурация</div>
+        <div className="dw-table">
+          <div className="dw-tr"><span>Платформа</span><span className="mono dim">{hw?.platform || "—"}</span></div>
+          <div className="dw-tr"><span>Процессор</span><span className="mono">{hw?.cores ?? "—"} vCPU</span></div>
+          <div className="dw-tr"><span>ОЗУ</span><span className="mono">{ramLabel(hw?.ramMiB)}</span></div>
+          <div className="dw-tr"><span>Диск</span><span className="mono">{diskLabel(hw?.diskGiB)}</span></div>
+        </div>
+        <div className="dim dw-note">
+          Замена комплектующих влияет на всё: лимиты гостей Proxmox (ОЗУ/диск узла), вывод
+          lscpu/free/lsblk и скорость обработки кадров. Слабый CPU — тормозят маршрутизаторы.
+        </div>
+      </div>
+
+      <div className="dw-block">
+        <div className="dw-block-head">Модификация / пересборка</div>
+        <div className="dw-hw-grid">
+          <label>
+            <span>Процессор</span>
+            <select className="input small" value={cpu} onChange={(e) => setCpu(e.target.value)}>
+              <option value="">— оставить текущий —</option>
+              {CPU_MODELS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>Видеокарта</span>
+            <select className="input small" value={gpu} onChange={(e) => setGpu(e.target.value)}>
+              <option value="">— оставить текущую —</option>
+              {GPU_MODELS.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>Оперативная память</span>
+            <select className="input small" value={ram} onChange={(e) => setRam(e.target.value)}>
+              <option value="">— оставить текущую —</option>
+              {RAM_KITS.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>Накопитель</span>
+            <select className="input small" value={disk} onChange={(e) => setDisk(e.target.value)}>
+              <option value="">— оставить текущий —</option>
+              {DISK_KITS.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="dw-actions">
+          <button className="btn small primary" onClick={apply} disabled={!cpu && !gpu && !ram && !disk}>
+            Применить (пересобрать)
+          </button>
+          {done && <span className="dim small">{done}</span>}
+        </div>
+        <div className="dim dw-note">
+          У Proxmox нельзя урезать ОЗУ/диск ниже занятого запущенными гостями — движок отклонит
+          апгрейд с подсказкой. Хотите слабое «железо»? Возьмите Celeron и 4 ГБ — и попробуйте
+          запустить три ВМ по 2 ГБ: ресурсов не хватит, как и в жизни.
+        </div>
+      </div>
+    </div>
+  );
+}
+

@@ -36,7 +36,7 @@ interface Burst {
 }
 
 const KIND_COLOR: Record<Node["kind"], string> = {
-  inet: "#8ab4f8",
+  inet: "#7EB6E8",
   router: "#2E7DD1",
   switch: "#148A50",
   server: "#F5B81C",
@@ -291,7 +291,7 @@ export default function TopologyDemo() {
         }
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(138,180,248,${b.alpha})`;
+        ctx.strokeStyle = `rgba(126, 182, 232,${b.alpha})`;
         ctx.lineWidth = 2;
         ctx.stroke();
       }
@@ -327,7 +327,7 @@ export default function TopologyDemo() {
             b: dir ? bi : ai,
             t: 0,
             speed: 0.5,
-            color: "#8ab4f8",
+            color: "#7EB6E8",
             size: 3,
           });
           void k;
@@ -356,7 +356,7 @@ export default function TopologyDemo() {
         if (entries[0]?.isIntersecting && !document.hidden) start();
         else stop();
       },
-      { threshold: 0.05 },
+      { threshold: 0.25 }, // стартуем, когда плеер реально виден
     );
     io.observe(wrap);
     const ro = new ResizeObserver(resize);
@@ -367,7 +367,7 @@ export default function TopologyDemo() {
     const onVis = () => (document.hidden ? stop() : start());
     document.addEventListener("visibilitychange", onVis);
 
-    start();
+    /* сам не стартуем: решение за IntersectionObserver (виден — значит работаем) */
     return () => {
       disposed = true;
       stop();

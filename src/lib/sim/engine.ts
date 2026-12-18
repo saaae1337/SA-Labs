@@ -15,11 +15,12 @@ import { SwitchL3 } from "./devices/switch3";
 import { Firewall } from "./devices/firewall";
 import { Proxmox } from "./devices/proxmox";
 import { Pdu } from "./devices/pdu";
+import { Ups } from "./devices/ups";
 import { Printer } from "./devices/printer";
 import { Camera } from "./devices/camera";
 import { AccessPoint } from "./devices/ap";
 import { Cloud } from "./devices/cloud";
-import { cableById, checkCableConnect, lengthFromCanvas, specOf, ethPortsOf } from "./hardware";
+import { cableById, checkCableConnect, lengthFromCanvas, specOf, ethPortsOf, cpuById, gpuById, ramById, diskById } from "./hardware";
 
 interface SimLink extends LabLink {
   a: { node: string; port: string };
@@ -113,7 +114,6 @@ export class Engine {
       dev.recalcOper();
     }
     this.recomputeStp(true);
-    this.recomputeStp(true);
     this.topoDirty = true;
   }
 
@@ -136,6 +136,7 @@ export class Engine {
       type === "pdu" ? new Pdu(id, type as any, label, cfg) :
       type === "printer" ? new Printer(id, type as any, label, cfg) :
       type === "camera" ? new Camera(id, type as any, label, cfg) :
+      type === "ups" ? new Ups(id, type as any, label, cfg) :
       type === "ap" ? new AccessPoint(id, type as any, label, cfg) :
       type === "cloud" ? new Cloud(id, type as any, label, cfg) :
       new Host(id, type as any, label, cfg);
@@ -193,6 +194,7 @@ export class Engine {
       deviceMode: (nodeId) => this.nodes.get(nodeId)?.cli.mode ?? null,
       deviceHostname: (nodeId) => this.nodes.get(nodeId)?.cfg.hostname ?? null,
       deviceIsServer: (nodeId) => this.nodes.get(nodeId)?.type === "server",
+      deviceType: (nodeId) => this.nodes.get(nodeId)?.type ?? null,
       deviceServiceRunning: (nodeId, unit) => {
         const t = this.nodes.get(nodeId);
         if (!t || t.type !== "server") return null;
@@ -407,6 +409,7 @@ export class Engine {
         outcome: "dropped", dropReason: "interface down", proto: protoOf(frame),
         summary: `Кадр отброшен: интерфейс ${portName} в состоянии down`, length: frame.bytes, frame,
       });
+      this.dropAnim(link.id, link.a.node === nodeId && link.a.port === portName ? 1 : -1);
       return;
     }
     const peer = p.peer!;
@@ -419,6 +422,7 @@ export class Engine {
         summary: `Кадр отброшен: интерфейс ${peer.port} на ${peerDev.hostname} в состоянии down`,
         length: frame.bytes, frame,
       });
+      this.dropAnim(link.id, link.a.node === nodeId && link.a.port === portName ? 1 : -1);
       return;
     }
 
@@ -442,16 +446,51 @@ export class Engine {
     }
 
     p.counters.tx += 1;
-    // задержка: распространение + обработка получателя
-    const prop = link.length * 0.000005;
-    const proc = 0.4 + this.rng.next() * 1.2;
-    const serial = (frame.bytes * 8) / 1e9 * 1000; // гигабит, мс
-    const delay = Math.max(0.05, prop + proc + serial);
+    // задержка: распространение + сериализация ПО СКОРОСТИ ЛИНКА + обработка получателя.
+    // Занятость линка: если предыдущий кадр ещё «в проводе», новый ждёт освобождения —
+    // так проявляется и полоса (Fast Ethernet ощутимо медленнее гигабита), и очередь порта.
+    const prop = link.length * 0.000005; // 5 мкс/км
+    const speed = Math.max(1, link.speedMbps || 1000);
+    const serial = (frame.bytes * 8) / (speed * 1e6) * 1000; // мс
+    const busyUntil = this.linkBusy.get(link.id) ?? 0;
+    const startAt = Math.max(this.clock, busyUntil);
+    this.linkBusy.set(link.id, startAt + serial);
+    const queueWait = startAt - this.clock;
+    const proc = this.nodeProcDelay(peerDev.type);
+    const delay = Math.max(0.05, prop + serial + queueWait + proc);
     this.schedule(delay, peer.node, () => {
       if (!peerPort.adminUp || !peerPort.operUp) return;
       if (!link.up) return;
       peerDev.handleFrame(frame, peer.port);
     });
+  }
+
+  /* занятость линков (модель FIFO-очереди на среде) */
+  private linkBusy = new Map<string, number>();
+
+  /** обработка кадра получателем: задержка зависит от класса устройства */
+  private nodeProcDelay(type: string): number {
+    switch (type) {
+      case "switch-l2":
+      case "ap":
+        return 0.12 + this.rng.next() * 0.45; // коммутация L2 — быстро
+      case "switch-l3":
+      case "proxmox":
+        return 0.3 + this.rng.next() * 0.9;
+      case "router":
+      case "firewall":
+      case "mikrotik":
+      case "cloud":
+        return 0.8 + this.rng.next() * 1.6; // маршрутизация — дороже
+      default:
+        return 0.4 + this.rng.next() * 1.2; // хосты
+    }
+  }
+
+  /** короткая анимация «кадр умер в проводе» — красный крест на линке */
+  private dropAnim(linkId: string | undefined, dir: 1 | -1): void {
+    if (this.checkMode || !linkId) return;
+    this.anims.push({ id: this.animSeq++, linkId, dir, proto: "icmp", t0: this.clock, dur: 340, kind: "drop" });
   }
 
   /* ---------------- STP (центральный пересчёт) ---------------- */
@@ -879,9 +918,16 @@ export class Engine {
   }
 
   private hasL2Loop(): boolean {
+    /* петля ищется только по сетевым линкам: консольные и силовые кабели
+       L2-домен не образуют и ложных «петель» создавать не должны */
+    const isNetworkLink = (l: { cable?: string; air?: boolean }): boolean => {
+      if ((l as unknown as { air?: boolean }).air) return true; // Wi-Fi — часть L2
+      const c = l.cable || "utp-cat5e";
+      return c.startsWith("utp") || c.startsWith("fiber") || c.startsWith("dac") || c.startsWith("aoc");
+    };
     const adj = new Map<string, string[]>();
     for (const l of this.links.values()) {
-      if (!l.up) continue;
+      if (!l.up || !isNetworkLink(l)) continue;
       if (!adj.has(l.a.node)) adj.set(l.a.node, []);
       if (!adj.has(l.b.node)) adj.set(l.b.node, []);
       adj.get(l.a.node)!.push(l.b.node);
@@ -948,6 +994,13 @@ export class Engine {
     if (!parent || parent.type !== "proxmox") return false;
     const guests = (parent.cfg.guests = parent.cfg.guests || []);
     if (guests.some((x: GuestCfg) => x.vmid === g.vmid)) return false;
+    // диск хранилища конечен: базовая система 12 GiB + все гости + бэкапы
+    const backupsDisk = ((parent.cfg as any).backups || []).reduce((s: number, b: { sizeGiB: number }) => s + b.sizeGiB, 0);
+    const disksSum = 12 + guests.reduce((s: number, x: GuestCfg) => s + x.diskGiB, 0) + g.diskGiB + backupsDisk;
+    if (disksSum > parent.spec.diskGiB) {
+      this.log("error", `${parent.cfg.hostname}: недостаточно места в local-lvm — нужно ${g.diskGiB} GB, свободно ${Math.max(0, Math.floor(parent.spec.diskGiB - 12 - guests.reduce((s: number, x: GuestCfg) => s + x.diskGiB, 0) - backupsDisk))} GB`, parentId);
+      return false;
+    }
     guests.push(deepClone(g));
     this.materializeGuest(parentId, g);
     this.recomputeStp();
@@ -976,6 +1029,15 @@ export class Engine {
     const guests = (parent.cfg.guests || []) as GuestCfg[];
     const g = guests.find((x) => x.vmid === vmid);
     if (!g) return false;
+    if (state === "running") {
+      // ОЗУ хоста конечна: сумма запущенных гостей не может превысить память узла
+      const othersRam = guests.filter((x) => x.vmid !== vmid && x.state === "running").reduce((s, x) => s + x.ramMiB, 0);
+      if (othersRam + g.ramMiB > parent.spec.ramMiB) {
+        this.log("error", `${parent.cfg.hostname}: запуск отклонён — занято ${othersRam} MB, свободно ${parent.spec.ramMiB - othersRam} MB, гостю нужно ${g.ramMiB} MB`, parentId);
+        return false;
+      }
+      (g as unknown as { startedAt?: number }).startedAt = this.clock;
+    }
     g.state = state;
     const gdev = this.nodes.get(guestNodeId(parentId, vmid));
     if (gdev) {
@@ -1001,12 +1063,16 @@ export class Engine {
       if (l.cable !== "power") continue;
       const a = this.nodes.get(l.a.node), b = this.nodes.get(l.b.node);
       if (!a || !b) continue;
-      const pduSide = a.type === "pdu" ? a : b.type === "pdu" ? b : null;
-      const devSide = pduSide === a ? b : pduSide === b ? a : null;
-      if (!pduSide || !devSide || devSide.type === "pdu") continue;
-      if (!pduSide.powered && devSide.powered) {
+      const source = a.type === "pdu" || a.type === "ups" ? a : b.type === "pdu" || b.type === "ups" ? b : null;
+      const devSide = source === a ? b : source === b ? a : null;
+      if (!source || !devSide || devSide.type === "pdu" || devSide.type === "ups") continue;
+      // розетка ИБП может быть выключена из CLI (ups outlet out2 off) — тоже обесточивает
+      const outletOn = source.type === "ups"
+        ? ((source.cfg as unknown as { ups?: { outlets?: Record<string, boolean> } }).ups?.outlets?.[source === a ? l.a.port : l.b.port] ?? true)
+        : true;
+      if ((!source.powered || !outletOn) && devSide.powered) {
         devSide.setPower(false);
-        this.log("warning", `PDU ${pduSide.cfg.hostname}: розетка обесточена — ${devSide.cfg.hostname} теряет питание`, devSide.id);
+        this.log("warning", `${source.type === "ups" ? "ИБП" : "PDU"} ${source.cfg.hostname}: розетка обесточена — ${devSide.cfg.hostname} теряет питание`, devSide.id);
       }
     }
   }
@@ -1058,18 +1124,22 @@ export class Engine {
       g.name = nn;
       if (gdev) { gdev.cfg.hostname = nn; gdev.label = nn; }
     }
-    if (patch.cores !== undefined && patch.cores >= 1) g.cores = Math.min(64, patch.cores);
-    if (patch.ramMiB !== undefined && patch.ramMiB >= 64) g.ramMiB = Math.min(parent.spec.ramMiB * 2, patch.ramMiB);
-    if (patch.diskGiB !== undefined && patch.diskGiB >= 1) g.diskGiB = Math.min(4096, patch.diskGiB);
+    if (patch.cores !== undefined && patch.cores >= 1) g.cores = Math.min(parent.spec.cores, patch.cores);
+    if (patch.ramMiB !== undefined && patch.ramMiB >= 64) g.ramMiB = Math.min(parent.spec.ramMiB, patch.ramMiB);
+    if (patch.diskGiB !== undefined && patch.diskGiB >= 1) {
+      const othersDisk = guests.filter((x) => x.vmid !== vmid).reduce((s, x) => s + x.diskGiB, 0);
+      const backupsDisk = ((parent.cfg as any).backups || []).reduce((s: number, b: { sizeGiB: number }) => s + b.sizeGiB, 0);
+      const maxDisk = Math.max(1, parent.spec.diskGiB - 12 - othersDisk - backupsDisk);
+      g.diskGiB = Math.min(4096, maxDisk, patch.diskGiB);
+    }
     if (patch.netModel !== undefined) (g as any).netModel = patch.netModel;
     if (patch.bridge !== undefined || patch.vlan !== undefined) {
       if (patch.bridge) g.bridge = patch.bridge;
       if (patch.vlan !== undefined) g.vlan = Math.max(1, patch.vlan);
       (parent as Proxmox).ensureTap?.(g);
-      if (!guests.some((x) => x.vmid !== vmid && false)) {
-        if (g.vlan > 1 && !(parent.cfg as any).vlans?.some((v: { id: number }) => v.id === g.vlan)) {
-          (parent.cfg as any).vlans = ((parent.cfg as any).vlans || []).concat([{ id: g.vlan, name: `tag${g.vlan}` }]);
-        }
+      // регистрируем тег VLAN на бридже гипервизора, если его там ещё нет
+      if (g.vlan > 1 && !(parent.cfg as any).vlans?.some((v: { id: number }) => v.id === g.vlan)) {
+        (parent.cfg as any).vlans = ((parent.cfg as any).vlans || []).concat([{ id: g.vlan, name: `tag${g.vlan}` }]);
       }
     }
     if (patch.ipCfg) {
@@ -1082,7 +1152,6 @@ export class Engine {
           ifc.ip = dhcp ? undefined : ic.ip;
           ifc.prefix = dhcp ? undefined : (ic.prefix ?? 24);
           ifc.gateway = ic.gateway;
-          ifc.up = ifc.up;
         }
         const p = gdev.port("eth0");
         if (p) {
@@ -1117,6 +1186,43 @@ export class Engine {
     dev.recalcOper();
     this.log("info", `${dev.cfg.hostname}: ifreload — vmbr0 ${m.ip ? `${m.ip}/${m.prefix ?? 24}` : "(без адреса)"}`, parentId);
     return true;
+  }
+
+  /** апгрейд железа устройства: замена CPU/ОЗУ/диска/GPU («пересборка ПК»).
+      Влияет на всё: лимиты Proxmox, lscpu/free/lsblk, производительность. */
+  hwUpgrade(nodeId: string, patch: { cpuId?: string; gpuId?: string; ramKitId?: string; diskKitId?: string }): { ok: boolean; reason?: string } {
+    const dev = this.nodes.get(nodeId);
+    if (!dev) return { ok: false, reason: "узел не найден" };
+    if (dev.type === "phone" || dev.type === "pdu" || dev.type === "cloud") {
+      return { ok: false, reason: "это устройство неразборное — комплектующие не меняются" };
+    }
+    // защита гипервизора: нельзя урезать ресурсы ниже занятых запущенными гостями
+    if (dev.type === "proxmox") {
+      const p = dev as unknown as {
+        usage: () => { ramUsedMiB: number; diskUsedGiB: number };
+        spec: { ramMiB: number; diskGiB: number };
+      };
+      const u = p.usage();
+      const nextRam = patch.ramKitId ? (ramById(patch.ramKitId)?.mib ?? p.spec.ramMiB) : p.spec.ramMiB;
+      const nextDisk = patch.diskKitId ? (diskById(patch.diskKitId)?.gib ?? p.spec.diskGiB) : p.spec.diskGiB;
+      if (nextRam < u.ramUsedMiB) {
+        return { ok: false, reason: `запущенные гости уже занимают ${u.ramUsedMiB} MB ОЗУ — сначала остановите их или уменьшите память гостей` };
+      }
+      if (nextDisk < u.diskUsedGiB) {
+        return { ok: false, reason: `диски гостей и бэкапы занимают ${Math.ceil(u.diskUsedGiB)} GiB — выберите диск большего объёма` };
+      }
+    }
+    const hw = (dev.cfg as any).hw = ((dev.cfg as any).hw || {}) as { cpuId?: string; gpuId?: string; ramKitId?: string; diskKitId?: string };
+    const parts: string[] = [];
+    if (patch.cpuId) { hw.cpuId = patch.cpuId; parts.push(`CPU → ${cpuById(patch.cpuId)?.name ?? patch.cpuId}`); }
+    if (patch.gpuId) { hw.gpuId = patch.gpuId; parts.push(`GPU → ${gpuById(patch.gpuId)?.name ?? patch.gpuId}`); }
+    if (patch.ramKitId) { hw.ramKitId = patch.ramKitId; parts.push(`ОЗУ → ${ramById(patch.ramKitId)?.name ?? patch.ramKitId}`); }
+    if (patch.diskKitId) { hw.diskKitId = patch.diskKitId; parts.push(`диск → ${diskById(patch.diskKitId)?.name ?? patch.diskKitId}`); }
+    if (!parts.length) return { ok: false, reason: "ничего не выбрано" };
+    dev.recalcOper();
+    this.topoDirty = true;
+    this.log("success", `${dev.cfg.hostname}: модификация железа — ${parts.join(", ")}`, nodeId);
+    return { ok: true };
   }
 
   /** откат ВМ/CT к снимку (qm rollback) — гость должен быть остановлен */

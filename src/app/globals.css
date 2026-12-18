@@ -476,6 +476,35 @@ select.input { cursor: pointer; }
   font-family: var(--mono); font-size: 9.5px; color: var(--ink-faint); letter-spacing: 0.05em;
   pointer-events: none; text-align: right; line-height: 1.7;
 }
+
+/* ============ Легенда сети (цвета кабелей + типы пакетов) ============ */
+.canvas-legend {
+  position: absolute; left: 12px; bottom: 14px; z-index: 6;
+  min-width: 172px; max-width: 236px;
+  background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(6px);
+  border: 1px solid var(--line-2); border-radius: 12px;
+  box-shadow: var(--sh-2); overflow: hidden;
+  user-select: none;
+}
+.canvas-legend.closed { min-width: 0; }
+.canvas-legend .cl-head {
+  display: flex; align-items: center; gap: 5px; width: 100%;
+  border: none; background: var(--panel-2); color: var(--ink);
+  font-size: 11px; font-weight: 600; letter-spacing: 0.02em;
+  padding: 6px 10px; cursor: pointer;
+}
+.canvas-legend .cl-head:hover { background: var(--panel-3); }
+.canvas-legend .cl-body { padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 3px; }
+.canvas-legend .cl-row {
+  display: flex; align-items: center; gap: 7px;
+  font-family: var(--mono); font-size: 10px; color: var(--ink-dim);
+}
+.canvas-legend .cl-sep {
+  margin-top: 5px; font-family: var(--mono); font-size: 9px;
+  text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink-faint);
+}
+.canvas-legend .cl-pkts { flex-wrap: wrap; gap: 4px 8px; }
+.canvas-legend .cl-pkt { display: inline-flex; align-items: center; gap: 3px; font-family: var(--mono); font-size: 9.5px; color: var(--ink-dim); }
 .boot-overlay {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   background: var(--bg-deep); color: var(--ink-faint); z-index: 10;
@@ -1983,6 +2012,7 @@ select.input { cursor: pointer; }
 .pvex-kv { border: 1px solid #cfcfcf; }
 .pvex-kv-row { display: flex; border-bottom: 1px solid #ececec; }
 .pvex-kv-row:last-child { border-bottom: none; }
+.pvex-warn-note { color: #B54708; font-weight: 600; }
 .pvex-kv-k { width: 220px; padding: 5px 10px; color: #555; background: #fafafa; border-right: 1px solid #e5e5e5; font-size: 12.5px; flex-shrink: 0; }
 .pvex-kv-v { padding: 5px 10px; color: #111; font-size: 12.5px; flex: 1; }
 .pvex-kv-v b { color: #000; }
@@ -2284,10 +2314,26 @@ select.input { cursor: pointer; }
 .wd-edge-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #F3F5F9; border-bottom: 1px solid #E5E7EC; }
 .wd-edge-nav { color: #565C63; font-size: 13px; }
 .wd-edge-url { flex: 1; background: #fff; border: 1px solid #DDDFE5; border-radius: 14px; padding: 4px 12px; font-size: 12px; color: #333; }
+.wd-edge-url-input {
+  flex: 1; background: #fff; border: 1px solid #DDDFE5; border-radius: 14px;
+  padding: 5px 12px; font-size: 12px; color: #222; outline: none;
+  font-family: var(--mono);
+}
+.wd-edge-url-input:focus { border-color: #0067C0; box-shadow: 0 0 0 2px rgba(0, 103, 192, 0.14); }
 .wd-edge-page { flex: 1; overflow: auto; padding: 28px 34px; background: #fff; color: #22262a; }
 .wd-edge-page h1 { font-size: 20px; margin: 0 0 10px; }
 .wd-edge-page p { font-size: 13px; line-height: 1.6; margin: 6px 0; }
 .wd-edge-page .dim { color: #7A8087; font-size: 12px; }
+
+/* диспетчер задач: ресурсы */
+.wd-res { display: flex; flex-direction: column; gap: 12px; padding: 8px 2px; }
+.wd-res-cell { border: 1px solid #ECECF2; border-radius: 8px; padding: 10px 12px; background: #fff; }
+.wd-res-head { display: flex; justify-content: space-between; font-size: 12px; color: #333; margin-bottom: 6px; }
+.wd-res-bar { height: 8px; border-radius: 5px; background: #E6E9EF; overflow: hidden; }
+.wd-res-bar span { display: block; height: 100%; background: linear-gradient(90deg, #2E7FD6, #1B5FAF); }
+.wd-res-cell small { display: block; color: #6A7177; font-size: 10.5px; margin-top: 5px; }
+.wd-tmgr-tabs button { border: none; background: none; color: #6A7177; font-size: 12px; cursor: pointer; padding: 0 0 4px; }
+.wd-tmgr-tabs button.on { color: #0067C0; font-weight: 600; border-bottom: 2px solid #0067C0; }
 
 /* вкладка «Рабочий стол» в DeviceWindow — корпус под десктоп */
 .dw-windesk-host { position: absolute; inset: 0; z-index: 2; }
@@ -2374,3 +2420,16 @@ select.input { cursor: pointer; }
 .labjson-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .labjson-err { margin: 8px 12px 0; padding: 7px 10px; border-radius: 7px; background: rgba(226, 69, 60, 0.12); color: #C5221F; font-size: 12px; border: 1px solid rgba(226, 69, 60, 0.35); }
 .labjson-text { flex: 1; resize: none; border: none; outline: none; background: var(--console-bg, #131820); color: var(--console-ink, #E8EEF4); font-family: var(--mono); font-size: 12px; line-height: 1.55; padding: 12px; }
+
+/* вкладка «Железо»: сетка выбора комплектующих */
+.dw-hw-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dw-hw-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--ink-dim); }
+.dw-hw-grid select { width: 100%; }
+
+/* ИБП: плитки статуса в веб-морде */
+.ups-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.ups-cards .wdm-tile { border: 1px solid var(--line-2); border-radius: 10px; padding: 10px 12px; background: var(--panel); }
+.ups-cards .wdm-tile small { display: block; color: var(--ink-faint); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; }
+.ups-cards .wdm-tile b { display: block; font-size: 17px; margin-top: 2px; }
+.ups-cards .wdm-tile .ok { color: var(--ok); }
+.ups-cards .wdm-tile .wd-exp-drive-bar { margin-top: 6px; }

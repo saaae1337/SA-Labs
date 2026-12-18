@@ -33,7 +33,7 @@ export function primaryIpOf(n?: TopoNodeView): string | undefined {
 }
 
 /** какой сервис слушает порт на устройстве */
-function serviceOnPort(n: TopoNodeView, port: number): { ok: boolean; why?: string } {
+export function serviceOnPort(n: TopoNodeView, port: number): { ok: boolean; why?: string } {
   const t = n.type;
   const pve = t === "proxmox";
   if (pve) {
@@ -63,6 +63,10 @@ function serviceOnPort(n: TopoNodeView, port: number): { ok: boolean; why?: stri
     if (port === 554) return { ok: false, why: "554 — порт RTSP: видео-поток, не HTTP-страница" };
     if (port === 8899) return { ok: false, why: "8899 — ONVIF SOAP-служба, не HTTP-страница" };
     return { ok: false, why: "прошивка камеры слушает 80 (HTTP), 554 (RTSP), 8899 (ONVIF)" };
+  }
+  if (t === "ups") {
+    if (port === 80) return { ok: true }; // карта управления ИБП
+    return { ok: false, why: "карта управления ИБП слушает только 80 (HTTP)" };
   }
   if (port === 80 || port === 8080) {
     if (t === "server" || t === "pi" || t === "pc" || t === "laptop" || t === "phone") {
@@ -300,7 +304,7 @@ function ErrorPage({ err }: { err: PageError }) {
 
 /* ---------- страницы устройств ---------- */
 
-function DevicePage({ node, tables, url, simClock }: { node: TopoNodeView; tables: NodeTables | null; url: string; simClock: number }) {
+export function DevicePage({ node, tables, url, simClock }: { node: TopoNodeView; tables: NodeTables | null; url: string; simClock: number }) {
   switch (node.type) {
     case "proxmox": return <PveApp node={node} tables={tables} simClock={simClock} />;
     case "router": case "switch-l2": case "switch-l3": return <NetDevicePage node={node} tables={tables} />;
@@ -315,6 +319,7 @@ function DevicePage({ node, tables, url, simClock }: { node: TopoNodeView; table
     case "pi": return node.os.toLowerCase().includes("openwrt") ? <LuciPage node={node} tables={tables} /> : <NginxPage node={node} />;
     case "server": case "pc": case "laptop": case "phone": return <NginxPage node={node} />;
     case "ap": return <ApPage node={node} tables={tables} />;
+    case "ups": return <UpsPage node={node} tables={tables} />;
     default: return <NginxPage node={node} />;
   }
 }
@@ -624,6 +629,69 @@ function ApPage({ node, tables }: { node: TopoNodeView; tables: NodeTables | nul
             <tr><td>Канал</td><td>6 · 2.4 ГГц</td></tr>
           </tbody>
         </table>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- ИБП: карта управления Smart-UPS (:80) ---------- */
+
+function UpsPage({ node, tables }: { node: TopoNodeView; tables: NodeTables | null }) {
+  const ups = (tables as unknown as { ups?: { batteryPct: number; onBattery: boolean; outlets: Record<string, boolean>; loadWatts: number; runtimeMin: number } } | null)?.ups;
+  const battery = ups?.batteryPct ?? 100;
+  const onBattery = ups?.onBattery ?? false;
+  const load = ups?.loadWatts ?? 0;
+  const runtime = ups?.runtimeMin ?? 0;
+  return (
+    <div className="wdm">
+      <div className="wdm-head">
+        <div>
+          <h2>{node.hostname} — Smart-UPS 1500</h2>
+          <span className="dim">Карта управления · SNMP v3 · NTP</span>
+        </div>
+        <span className={`wdm-badge ${onBattery ? "warn" : "ok"}`}>{onBattery ? "ON BATTERY" : "ONLINE"}</span>
+      </div>
+      <div className="wdm-sec ups-cards">
+        <div className="wdm-tile">
+          <small>Вход</small>
+          <b className={onBattery ? "" : "ok"}>{onBattery ? "нет сети" : "220В OK"}</b>
+        </div>
+        <div className="wdm-tile">
+          <small>Батарея</small>
+          <b>{battery}%</b>
+          <div className="wd-exp-drive-bar"><span style={{ width: `${battery}%`, background: battery < 25 ? "#E2453C" : "#148A50" }} /></div>
+        </div>
+        <div className="wdm-tile">
+          <small>Нагрузка</small>
+          <b>{load} ВА</b>
+        </div>
+        <div className="wdm-tile">
+          <small>Автономность</small>
+          <b>{onBattery ? `≈ ${runtime} мин` : "—"}</b>
+        </div>
+      </div>
+      <div className="wdm-sec">
+        <table className="wdm-table">
+          <thead>
+            <tr><th>Розетка</th><th>Состояние</th><th>Нагрузка</th></tr>
+          </thead>
+          <tbody>
+            {[1, 2, 3, 4].map((i) => {
+              const port = tables?.interfaces?.find((p) => p.name === `out${i}`);
+              const on = ups?.outlets?.[`out${i}`] ?? true;
+              return (
+                <tr key={i}>
+                  <td className="mono">out{i}</td>
+                  <td className={on ? "" : "err"}>{on && node.powered ? "ON" : "OFF"}</td>
+                  <td>{port?.cable?.peer ? `${port.cable.peer}:${port.cable.peerPort}` : "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="wdm-sec">
+        <span className="dim">Управление розетками — из CLI ИБП: <code>ups outlet out2 off</code>. Розетка off обесточивает подключённое устройство (гейтинг питания).</span>
       </div>
     </div>
   );

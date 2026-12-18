@@ -165,7 +165,8 @@ interface SimState {
 
   addNode(type: NodeType, osPreset?: string): void;
   removeSelected(): void;
-  startLink(): void;
+  startLink(fromNodeId?: string): void;
+  hwUpgrade(nodeId: string, patch: { cpuId?: string; gpuId?: string; ramKitId?: string; diskKitId?: string }): void;
   setLinkCable(id: string): void;
   relengthLink(linkId: string): void;
   linkPortPick(nodeId: string, screenX: number, screenY: number): void;
@@ -377,8 +378,9 @@ export const useSim = create<SimState>((set, get) => {
       }
       case "anim": {
         const now = get().estClock();
-        const alive = get().anims.filter((a) => a.t0 + a.dur > now - 2000);
-        set({ anims: [...alive, ...m.anims].slice(-120) });
+        // окно 3.2 c — согласовано со счётчиком «кадр/3с» в режиме трафика
+        const alive = get().anims.filter((a) => a.t0 + a.dur > now - 3200);
+        set({ anims: [...alive, ...m.anims].slice(-160) });
         break;
       }
       case "capture": {
@@ -744,7 +746,7 @@ export const useSim = create<SimState>((set, get) => {
     addNode(type, osPreset) {
       const st = get();
       const names: Record<NodeType, string> = {
-        pc: "PC", server: "SRV", laptop: "LT", phone: "PH", pi: "PI", "switch-l2": "SW", "switch-l3": "SW-L3", router: "R", firewall: "FW", proxmox: "PVE", pdu: "PDU",
+        pc: "PC", server: "SRV", laptop: "LT", phone: "PH", pi: "PI", "switch-l2": "SW", "switch-l3": "SW-L3", router: "R", firewall: "FW", proxmox: "PVE", pdu: "PDU", ups: "UPS",
         printer: "PRN", ap: "AP", cloud: "ISP", nas: "NAS", camera: "CAM", mikrotik: "MT",
       };
       const count = st.nodes.filter((n) => n.type === type).length + 1;
@@ -781,7 +783,14 @@ export const useSim = create<SimState>((set, get) => {
       }
     },
 
-    startLink() {
+    startLink(fromNodeId?: string) {
+      if (fromNodeId && !get().linkMode) {
+        // «Кабель отсюда»: включаем режим с предвыбранным источником —
+        // остаётся кликнуть подсвеченное устройство и выбрать его порт
+        set({ linkMode: true, linkFrom: fromNodeId, linkFromPort: null, portPick: null });
+        get().toast(`Источник: ${get().nodes.find((n) => n.id === fromNodeId)?.label ?? fromNodeId} — кликните его на канвасе и выберите порт`, "info");
+        return;
+      }
       set((s) => ({ linkMode: !s.linkMode, linkFrom: null, linkFromPort: null, portPick: null }));
     },
 
@@ -792,6 +801,14 @@ export const useSim = create<SimState>((set, get) => {
         // при смене кабеля в середине — начать сначала
         set({ linkFrom: null, linkFromPort: null });
       }
+    },
+
+    /** модификация железа: замена CPU/ОЗУ/диска/GPU с сохранением в лабу */
+    hwUpgrade(nodeId, patch) {
+      const reqId = nextReq();
+      sim?.post({ t: "hwSet", nodeId, patch, reqId });
+      set({ labDirty: true });
+      setTimeout(() => { requestTables(nodeId, () => void 0); }, 500);
     },
 
     /** перекладка кабеля по факту расстояния (после переноса устройств) */

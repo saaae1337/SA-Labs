@@ -49,6 +49,7 @@ const PALETTE_GROUPS: PaletteGroup[] = [
       { type: "pi", title: "Raspberry Pi 5", hint: "DNS/DHCP/веб или Pi-hole, Gigabit Ethernet" },
       { type: "cloud", title: "Облако провайдера", hint: "DHCP абонентам · DNS 8.8.8.8 · http://example.net" },
       { type: "pdu", title: "PDU стойки", hint: "8 розеток C13: розетка off — устройство обесточено" },
+      { type: "ups", title: "ИБП с картой управления", hint: "вход C14, 4 розетки C13, веб-морда :80, CLI: ups outlet out2 off" },
     ],
   },
 ] as any;
@@ -147,7 +148,7 @@ export default function Sidebar() {
           </button>
         ))}
         <div className="rail-sep" />
-        <button className={`rail-btn ${linkMode ? "accent" : ""}`} title={linkMode ? "Отмена кабеля" : "Проложить кабель"} onClick={startLink}>
+        <button className={`rail-btn ${linkMode ? "accent" : ""}`} title={linkMode ? "Отмена кабеля" : "Проложить кабель"} onClick={() => startLink()}>
           <IconCable size={18} />
         </button>
         <button className="rail-btn" title="Сломать сеть" onClick={() => injectFaults(1)}>
@@ -233,7 +234,7 @@ export default function Sidebar() {
           )}
         </div>
         <div className="sb-row">
-          <button className={`btn small ${linkMode ? "warning" : "ghost"}`} onClick={startLink}>
+          <button className={`btn small ${linkMode ? "warning" : "ghost"}`} onClick={() => startLink()}>
             <IconCable /> {linkMode ? "Отмена кабеля" : "Проложить кабель"}
           </button>
         </div>

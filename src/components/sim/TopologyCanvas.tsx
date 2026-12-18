@@ -118,6 +118,21 @@ const PKT_COLORS: Record<string, string> = {
   "icmp-echo": "#DD7A1C",
   "icmp-reply": "#148A50",
   "icmp-err": "#E2453C",
+  drop: "#E2453C",
+};
+
+/* форма и буква пакета: чтобы из зала было видно, ЧТО идёт по сети,
+   а не просто «квадратик бежит» */
+const PKT_SHAPES: Record<string, { shape: "diamond" | "circle" | "square" | "tri" | "cross"; ch: string; title: string }> = {
+  arp: { shape: "diamond", ch: "A", title: "ARP-запрос/ответ" },
+  dhcp: { shape: "circle", ch: "D", title: "DHCP (DORA)" },
+  dns: { shape: "circle", ch: "N", title: "DNS-запрос/ответ" },
+  tcp: { shape: "square", ch: "T", title: "TCP (SYN/ACK/FIN)" },
+  http: { shape: "square", ch: "H", title: "HTTP-запрос/ответ" },
+  "icmp-echo": { shape: "tri", ch: "E", title: "ICMP echo request (ping)" },
+  "icmp-reply": { shape: "tri", ch: "R", title: "ICMP echo reply (ответ на ping)" },
+  "icmp-err": { shape: "cross", ch: "!", title: "ICMP unreachable / time-exceeded" },
+  drop: { shape: "cross", ch: "✕", title: "Кадр отброшен (линк/VLAN/ACL/порт down)" },
 };
 
 const OS_BADGE: Record<string, string> = {
@@ -211,9 +226,19 @@ export default function TopologyCanvas() {
   useEffect(() => {
     let raf = 0;
     let last = 0;
+    /* тикаем только когда есть что анимировать: пакеты, режим маршрутов
+       или активное взаимодействие. На статичной топологии рендеров нет —
+       раньше цикл гонял 20 перерисовок/с всегда */
     const loop = (t: number) => {
-      if (t - last > 50) { last = t; setTick((x) => x + 1); }
       raf = requestAnimationFrame(loop);
+      if (t - last <= 50) return;
+      last = t;
+      const st = useSim.getState();
+      const busy =
+        (st.settings.anims && st.anims.length > 0) ||
+        st.canvasMode === "routes" ||
+        !!dragRef.current || !!siteDragRef.current || !!panRef.current;
+      if (busy) setTick((x) => x + 1);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
@@ -226,8 +251,11 @@ export default function TopologyCanvas() {
   }, [view]);
 
   /* зум колесом: нативный non-passive слушатель — React вешает onWheel пассивно,
-     и e.preventDefault() в нём вызывает console-ошибку */
+     и e.preventDefault() в нём вызывает console-ошибку.
+     Над панелями поверх канваса (маршруты/карта/легенда) колесо отдаём скроллу. */
   const onWheel = useCallback((e: WheelEvent) => {
+    const target = e.target as Element | null;
+    if (target?.closest?.(".path-panel,.geo-panel,.phys-legend,.canvas-legend,.mode-hud,.link-banner,.port-pick")) return;
     e.preventDefault();
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -269,13 +297,19 @@ export default function TopologyCanvas() {
     setView({ k, x: -minX * k + (rect.width - (maxX - minX) * k) / 2, y: -minY * k + (rect.height - (maxY - minY) * k) / 2 });
   };
 
+  /* автозум: один раз, когда топология впервые появилась (или сменилась лаба).
+     Не сбрасывает вью пользователя при каждом добавлении узла. */
+  const didFitRef = useRef("");
   useEffect(() => {
     if (!visibleNodes.length) return;
+    const key = visibleNodes.length ? "has-nodes" : "";
+    if (didFitRef.current === key) return;
+    didFitRef.current = key;
     const t1 = setTimeout(fit, 60);
     const t2 = setTimeout(fit, 400);
     return () => { clearTimeout(t1); clearTimeout(t2); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bootedFitKey(visibleNodes)]);
+  }, [visibleNodes.length > 0]);
 
   // при входе в режим карты — вписать площадки целиком
   useEffect(() => {
@@ -397,6 +431,7 @@ export default function TopologyCanvas() {
   })();
 
   const [pathInput, setPathInput] = useState("");
+  const [legendOpen, setLegendOpen] = useState(true);
 
   /* ---------- физическая геометрия (режимы «Ф» и «К») ---------- */
 
@@ -455,11 +490,25 @@ export default function TopologyCanvas() {
       if (rect) {
         const sx = rect.left + view.x + (p.x + NODE_W / 2) * view.k;
         const sy = rect.top + view.y + (p.y + NODE_H) * view.k;
-        if (!linkFrom || (linkFrom && linkFrom !== n.id && linkFromPort)) {
+        if (!linkFrom) {
+          // первый конец кабеля
           linkPortPick(n.id, sx, sy);
           return;
         }
-        if (linkFrom === n.id) { selectNode(n.id); return; }
+        if (linkFrom === n.id) {
+          if (!linkFromPort) {
+            // источник предвыбран («Кабель отсюда»), но порт ещё не выбран — выбираем порт
+            linkPortPick(n.id, sx, sy);
+          } else {
+            selectNode(n.id);
+          }
+          return;
+        }
+        if (!linkFromPort) {
+          // источник задан без порта — сначала нужен порт ИСТОЧНИКА, не приёмника
+          useSim.getState().toast(`Сначала выберите порт источника — кликните подсвеченное устройство`, "info");
+          return;
+        }
         // второй конец — тоже через выбор порта
         linkPortPick(n.id, sx, sy);
         return;
@@ -677,6 +726,11 @@ export default function TopologyCanvas() {
             const isConsole = l.cable === "console";
             const isAir = !!(l as any).air;
             const spec = cableById(l.cable || "utp-cat5e");
+            // режим портов: trunk рисуем двумя параллельными линиями, access — бейджем VLAN
+            const portA = nodes.find((n) => n.id === l.fromNode)?.ports.find((x) => x.name === l.fromPort);
+            const portB = nodes.find((n) => n.id === l.toNode)?.ports.find((x) => x.name === l.toPort);
+            const isTrunk = portA?.mode === "trunk" || portB?.mode === "trunk";
+            const accessVlan = portA?.mode === "access" && portB?.mode === "access" && portA.vlan === portB.vlan ? `VLAN ${portA.vlan ?? 1}` : null;
             const geo = physMode ? linkGeom.get(l.id) : undefined;
             // гео-режим: межплощадочная магистраль уже нарисована выше на уровне зон
             if (canvasMode === "geo" && !isAir) {
@@ -720,17 +774,32 @@ export default function TopologyCanvas() {
                   </>
                 ) : (
                   <>
-                    <line
-                      x1={ep.x1} y1={ep.y1} x2={ep.x2} y2={ep.y2}
-                      stroke={stroke}
-                      strokeWidth={width}
-                      strokeDasharray={dash}
-                      strokeLinecap="square"
-                      className={isAir ? "link-line link-air" : "link-line"}
-                      style={{ cursor: "pointer" }}
-                      onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
-                      onContextMenu={(e) => linkContext(e, l)}
-                    />
+                    {(() => {
+                      // trunk = два реальных кабеля параллельно; access — одна линия
+                      const off = isTrunk ? 2.3 : 0;
+                      const dx = ep.x2 - ep.x1, dy = ep.y2 - ep.y1;
+                      const len = Math.hypot(dx, dy) || 1;
+                      const ox = (-dy / len) * off, oy = (dx / len) * off;
+                      const line = (o: number) => (
+                        <line
+                          x1={ep.x1 + ox * o} y1={ep.y1 + oy * o} x2={ep.x2 + ox * o} y2={ep.y2 + oy * o}
+                          stroke={stroke}
+                          strokeWidth={width}
+                          strokeDasharray={dash}
+                          strokeLinecap="square"
+                          className={isAir ? "link-line link-air" : "link-line"}
+                          style={{ cursor: "pointer" }}
+                          onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
+                          onContextMenu={(e) => linkContext(e, l)}
+                        />
+                      );
+                      return (
+                        <>
+                          {off ? line(1) : line(0)}
+                          {off ? line(-1) : null}
+                        </>
+                      );
+                    })()}
                     <line className="link-hit" x1={ep.x1} y1={ep.y1} x2={ep.x2} y2={ep.y2} strokeWidth={14}
                       style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); selectLink(l.id); }}
                       onContextMenu={(e) => linkContext(e, l)} />
@@ -763,7 +832,7 @@ export default function TopologyCanvas() {
                           ? `${linkEndLabel(l.fromNode, l.fromPort)} ⇄ ${linkEndLabel(l.toNode, l.toPort)}`
                           : canvasMode === "traffic"
                             ? (traffic > 0 ? `${traffic} кадр/3с` : "")
-                            : `${cableShort(l.cable || "utp-cat5e")} · ${l.length} м${l.speedMbps ? ` · ${l.speedMbps >= 1000 ? `${l.speedMbps / 1000}G` : `${l.speedMbps}M`}` : ""}`}
+                            : `${cableShort(l.cable || "utp-cat5e")} · ${l.length} м${l.speedMbps ? ` · ${l.speedMbps >= 1000 ? `${l.speedMbps / 1000}G` : `${l.speedMbps}M`}` : ""}${isTrunk ? " · TRUNK" : accessVlan ? ` · ${accessVlan}` : ""}`}
                   </text>
                 )}
                 {isConsole && (
@@ -775,13 +844,15 @@ export default function TopologyCanvas() {
             );
           })}
 
-          {/* анимация пакетов */}
+          {/* анимация пакетов: цвет = протокол, форма/буква = тип кадра,
+              крест — кадр отброшен (доезжает до ~45% линка и гаснет) */}
           {(settings.anims ? anims : []).map((a) => {
             const l = links.find((x) => x.id === a.linkId);
             if (!l) return null;
             const raw = (nowV - a.t0) / Math.max(1, a.dur);
             if (raw < 0 || raw > 1.2) return null;
-            const t = Math.min(1, raw);
+            const isDrop = a.kind === "drop";
+            const t = Math.min(1, raw) * (isDrop ? 0.45 : 1);
             const g = physMode ? linkGeom.get(a.linkId) : undefined;
             let p: Pt;
             if (g) {
@@ -795,7 +866,29 @@ export default function TopologyCanvas() {
                 : { x: ep.x2 + (ep.x1 - ep.x2) * t, y: ep.y2 + (ep.y1 - ep.y2) * t };
             }
             const color = PKT_COLORS[a.kind] || "#DD7A1C";
-            return <rect key={a.id} className="pkt" x={p.x - 3.5} y={p.y - 3.5} width={7} height={7} fill={color} opacity={raw > 1 ? 0 : 0.95} />;
+            const ps = PKT_SHAPES[a.kind] || { shape: "square" as const, ch: "?", title: a.kind };
+            const S = ps.shape === "cross" ? 4 : 4.8;
+            const opacity = isDrop
+              ? raw < 0.4 ? 0.95 : Math.max(0, 1 - (raw - 0.4) / 0.3)
+              : raw > 1 ? 0 : 0.95;
+            return (
+              <g key={a.id} className="pkt" transform={`translate(${p.x},${p.y})`} opacity={opacity}>
+                <title>{ps.title}</title>
+                {ps.shape === "diamond" && <rect x={-S} y={-S} width={S * 2} height={S * 2} fill={color} transform="rotate(45)" rx={1.4} />}
+                {ps.shape === "circle" && <circle r={S} fill={color} />}
+                {ps.shape === "square" && <rect x={-S} y={-S} width={S * 2} height={S * 2} fill={color} rx={1.4} />}
+                {ps.shape === "tri" && <path d={`M0,${-S - 1.2} L${S + 1.2},${S} L${-S - 1.2},${S} Z`} fill={color} rx={1} />}
+                {ps.shape === "cross" && (
+                  <g stroke={color} strokeWidth={2.2} strokeLinecap="round">
+                    <line x1={-S} y1={-S} x2={S} y2={S} />
+                    <line x1={-S} y1={S} x2={S} y2={-S} />
+                  </g>
+                )}
+                {ps.shape !== "cross" && (
+                  <text y={2} textAnchor="middle" fontSize={6.2} fontWeight={700} fill="#FFFFFF" fontFamily="var(--mono, monospace)">{ps.ch}</text>
+                )}
+              </g>
+            );
           })}
 
           {/* анимация трассировки пути: пакет идёт по маршруту хоп за хопом,
@@ -835,8 +928,8 @@ export default function TopologyCanvas() {
             }
             pushDwell(0, false, "source: reply получен — RTT закрыт", 1400);
             const cycle = phases.reduce((s, p) => s + p.dur, 0);
-            // текущая фаза по времени цикла
-            let t = performance.now() % cycle;
+            // текущая фаза по ВИРТУАЛЬНОМУ времени — пауза симуляции реально останавливает анимацию
+            let t = nowV % cycle;
             let cur: { x: number; y: number } = hopsPts[0];
             let curPhase: Phase = phases[0];
             let curAction = "";
@@ -1178,6 +1271,39 @@ export default function TopologyCanvas() {
         </div>
       )}
 
+      {/* легенда: цвета кабелей и типы пакетов — чтобы управление было понятным без догадок */}
+      {canvasMode !== "geo" && (
+        <div className={`canvas-legend${legendOpen ? "" : " closed"}`}>
+          <button type="button" className="cl-head" onClick={() => setLegendOpen((v) => !v)}>
+            <span style={{ fontSize: 12, width: 14 }}>{legendOpen ? "▾" : "▸"}</span>
+            Легенда сети
+          </button>
+          {legendOpen && (
+            <div className="cl-body">
+              <div className="cl-row"><svg width="36" height="10"><line x1="2" y1="5" x2="34" y2="5" stroke="#565D6D" strokeWidth="2.2" /></svg>медь · Ethernet</div>
+              <div className="cl-row"><svg width="36" height="10"><line x1="2" y1="5" x2="34" y2="5" stroke="#0B7D67" strokeWidth="2.6" strokeDasharray="10 3" /></svg>оптика</div>
+              <div className="cl-row"><svg width="36" height="10"><line x1="2" y1="5" x2="34" y2="5" stroke="#2E7DD1" strokeWidth="4" /></svg>DAC/AOC</div>
+              <div className="cl-row"><svg width="36" height="10"><line x1="2" y1="3.5" x2="34" y2="3.5" stroke="#565D6D" strokeWidth="1.6" /><line x1="2" y1="7.5" x2="34" y2="7.5" stroke="#565D6D" strokeWidth="1.6" /></svg>trunk — два кабеля</div>
+              <div className="cl-row"><svg width="36" height="10"><line x1="2" y1="5" x2="34" y2="5" stroke="#8430CE" strokeWidth="1.5" strokeDasharray="2 3" /></svg>console</div>
+              <div className="cl-row"><svg width="36" height="10"><line x1="2" y1="5" x2="34" y2="5" stroke="#E2453C" strokeWidth="1.8" strokeDasharray="9 2 2 2" /></svg>питание 220В</div>
+              <div className="cl-row"><svg width="36" height="10"><line x1="2" y1="5" x2="34" y2="5" stroke="#2E7DD1" strokeWidth="1.8" strokeDasharray="3 5" /></svg>Wi-Fi</div>
+              <div className="cl-row"><svg width="36" height="10"><line x1="2" y1="5" x2="34" y2="5" stroke="#E2453C" strokeWidth="2" strokeDasharray="5 4" /></svg>down / натянут</div>
+              <div className="cl-sep">пакеты</div>
+              <div className="cl-row cl-pkts">
+                <span className="cl-pkt" title="ARP"><svg width="14" height="14"><rect x="2.2" y="2.2" width="9.6" height="9.6" transform="rotate(45 7 7)" fill="#DD7A1C" rx="1.5" /></svg>ARP</span>
+                <span className="cl-pkt" title="DHCP"><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="#2E7DD1" /></svg>DHCP</span>
+                <span className="cl-pkt" title="DNS"><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="#8430CE" /></svg>DNS</span>
+                <span className="cl-pkt" title="TCP"><svg width="14" height="14"><rect x="2.2" y="2.2" width="9.6" height="9.6" fill="#2E7DD1" rx="1.5" /></svg>TCP</span>
+                <span className="cl-pkt" title="HTTP"><svg width="14" height="14"><rect x="2.2" y="2.2" width="9.6" height="9.6" fill="#148A50" rx="1.5" /></svg>HTTP</span>
+                <span className="cl-pkt" title="ICMP echo"><svg width="14" height="14"><path d="M7,1.4 L12.6,12 L1.4,12 Z" fill="#DD7A1C" /></svg>ping</span>
+                <span className="cl-pkt" title="ICMP reply"><svg width="14" height="14"><path d="M7,12.6 L1.4,2 L12.6,2 Z" fill="#148A50" /></svg>reply</span>
+                <span className="cl-pkt" title="Кадр отброшен"><svg width="14" height="14"><g stroke="#E2453C" strokeWidth="2" strokeLinecap="round"><line x1="3" y1="3" x2="11" y2="11" /><line x1="3" y1="11" x2="11" y2="3" /></g></svg>дроп</span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="canvas-hint">
         колесо — масштаб · перетаскивание фона — панорама · правый клик — меню · двойной клик — панель устройства · F — вписать · 1–6 — режимы (физика — вид «стойки и здания»)
       </div>
@@ -1187,5 +1313,6 @@ export default function TopologyCanvas() {
 
 /* ключ для однократного автозума при первой загрузке топологии */
 function bootedFitKey(nodes: TopoNodeView[]): string {
-  return nodes.length ? nodes.map((n) => n.id).join(",") : "";
+  return nodes.length ? "has-nodes" : "";
 }
+void bootedFitKey;

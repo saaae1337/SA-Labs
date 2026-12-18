@@ -489,7 +489,7 @@ export default function ParticleField({
     if (reduced) {
       draw2D(); // статичный кадр
     } else {
-      let inView = true;
+      let inView = false; // старт только после подтверждения IO — не раньше
       const sync = () => {
         if (inView && !document.hidden) start();
         else stop();
@@ -531,7 +531,7 @@ export default function ParticleField({
         cleanups.push(() => mio.disconnect());
       }
 
-      start();
+      /* без безусловного start(): видимость решает IntersectionObserver */
     }
 
     return () => {
