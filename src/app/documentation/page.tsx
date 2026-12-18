@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import DocsPage from "@/components/docs/DocsPage";
-import "../landing-ag.css";
-import "./docs-ag.css";
+import "../landing-sa.css";
+import "./docs-sa.css";
 
 /* HTML всегда свежий: старый HTML ссылается на хешированные чанки, удалённые новым билдом */
 export const dynamic = "force-dynamic";

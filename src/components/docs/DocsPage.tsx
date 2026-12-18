@@ -1,16 +1,16 @@
 "use client";
 
-/* Документация SA Labs — дизайн-система лендинга «Antigravity»:
+/* Документация SA Labs — фирменная дизайн-система лендинга «Workbench»:
    фиксированная шапка с мега-меню, липкое оглавление со скролл-спаем
    и фильтром, терминальные блоки кода с копированием, карточки-таблицы,
    callout-подсказки, reveal-анимации секций, живой вордмарк в футере. */
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import Header from "@/components/landing/agy/Header";
-import Footer from "@/components/landing/agy/Footer";
-import Reveal from "@/components/landing/agy/Reveal";
-import Typed from "@/components/landing/agy/Typed";
+import Header from "@/components/landing/sa/Header";
+import Footer from "@/components/landing/sa/Footer";
+import Reveal from "@/components/landing/sa/Reveal";
+import Typed from "@/components/landing/sa/Typed";
 
 /* ---------- терминальный блок кода с кнопкой копирования ---------- */
 function Code({ title, children }: { title?: string; children: string }) {
@@ -41,15 +41,15 @@ function Code({ title, children }: { title?: string; children: string }) {
     }
   };
   return (
-    <div className="agy-doc-code">
-      <div className="agy-doc-code-head">
-        <span className="agy-doc-code-dots" aria-hidden="true">
+    <div className="sa-doc-code">
+      <div className="sa-doc-code-head">
+        <span className="sa-doc-code-dots" aria-hidden="true">
           <i />
           <i />
           <i />
         </span>
-        <span className="agy-doc-code-title">{title ?? "console"}</span>
-        <button type="button" className="agy-doc-code-copy" onClick={copy}>
+        <span className="sa-doc-code-title">{title ?? "console"}</span>
+        <button type="button" className="sa-doc-code-copy" onClick={copy}>
           <span className="material-symbols-rounded">{copied ? "check" : "content_copy"}</span>
           {copied ? "Скопировано" : "Копировать"}
         </button>
@@ -71,8 +71,8 @@ function Note({
 }) {
   const icon = kind === "ok" ? "check_circle" : kind === "warn" ? "warning" : kind === "info" ? "info" : "lightbulb";
   return (
-    <div className={`agy-doc-note kind-${kind}`}>
-      <span className="agy-doc-note-ico material-symbols-rounded" aria-hidden="true">
+    <div className={`sa-doc-note kind-${kind}`}>
+      <span className="sa-doc-note-ico material-symbols-rounded" aria-hidden="true">
         {icon}
       </span>
       <p>
@@ -116,7 +116,7 @@ const SECTIONS = [
 /* заголовок секции */
 function H2({ no, children }: { no: string; children: React.ReactNode }) {
   return (
-    <h2 className="agy-doc-h2">
+    <h2 className="sa-doc-h2">
       <span className="no">{no}</span>
       {children}
     </h2>
@@ -131,7 +131,7 @@ export default function DocsPage() {
 
   /* скролл-спай: подсветка активного раздела в оглавлении */
   useEffect(() => {
-    const els = Array.from(document.querySelectorAll<HTMLElement>(".agy-doc-section"));
+    const els = Array.from(document.querySelectorAll<HTMLElement>(".sa-doc-section"));
     const io = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
@@ -154,7 +154,7 @@ export default function DocsPage() {
   /* активная ссылка всегда видна в списке; крутится только сам список —
      scrollIntoView внутри position:sticky уводит страницу в осцилляцию */
   useEffect(() => {
-    const nav = navRef.current?.querySelector<HTMLElement>(".agy-docs-nav");
+    const nav = navRef.current?.querySelector<HTMLElement>(".sa-docs-nav");
     const el = nav?.querySelector<HTMLElement>(`a[href="#${active}"]`);
     if (!nav || !el) return;
     const navBox = nav.getBoundingClientRect();
@@ -171,37 +171,37 @@ export default function DocsPage() {
   }, [filter]);
 
   return (
-    <div className="agy agy-docs">
+    <div className="sa sa-docs">
       <Header />
 
       {/* ================= HERO ================= */}
-      <section className="agy-docs-hero">
-        <div className="agy-container">
-          <nav className="agy-docs-crumbs" aria-label="Хлебные крошки">
+      <section className="sa-docs-hero">
+        <div className="sa-container">
+          <nav className="sa-docs-crumbs" aria-label="Хлебные крошки">
             <Link href="/">Главная</Link>
             <span className="material-symbols-rounded">chevron_right</span>
             <span>Документация</span>
           </nav>
-          <Typed as="h1" className="agy-docs-title" text="Документация SA Labs" speed={24} />
-          <p className="agy-docs-lead">
+          <Typed as="h1" className="sa-docs-title" text="Документация SA Labs" speed={24} />
+          <p className="sa-docs-lead">
             Всё о симуляторе: от первого кабеля до OSPF, Proxmox и экзаменов. Каждый раздел — про то, как сеть
             работает на самом деле: команды выполняются, пакеты считаются, автогрейдер проверяет результат.
           </p>
-          <div className="agy-docs-meta">
-            <span className="agy-chip">Симулятор сетей</span>
-            <span className="agy-chip">v0.1713</span>
-            <span className="agy-chip">Формат лаборатории JSON v1.2</span>
-            <span className="agy-chip">24 раздела</span>
+          <div className="sa-docs-meta">
+            <span className="sa-chip">Симулятор сетей</span>
+            <span className="sa-chip">v0.1713</span>
+            <span className="sa-chip">Формат лаборатории JSON v1.2</span>
+            <span className="sa-chip">24 раздела</span>
           </div>
         </div>
       </section>
 
       {/* ================= LAYOUT ================= */}
-      <div className="agy-container agy-docs-layout">
+      <div className="sa-container sa-docs-layout">
         {/* --- липкое оглавление --- */}
-        <aside className="agy-docs-side" aria-label="Оглавление">
-          <div className="agy-docs-side-sticky" ref={navRef}>
-            <label className="agy-docs-search">
+        <aside className="sa-docs-side" aria-label="Оглавление">
+          <div className="sa-docs-side-sticky" ref={navRef}>
+            <label className="sa-docs-search">
               <span className="material-symbols-rounded">search</span>
               <input
                 type="search"
@@ -211,22 +211,22 @@ export default function DocsPage() {
                 aria-label="Поиск по разделам документации"
               />
             </label>
-            <nav className="agy-docs-nav">
+            <nav className="sa-docs-nav">
               {visible.map((s) => (
                 <a key={s.id} href={`#${s.id}`} className={active === s.id ? "active" : ""}>
                   <span className="no">{s.no}</span>
                   {s.title}
                 </a>
               ))}
-              {visible.length === 0 && <p className="agy-docs-nav-empty">Ничего не найдено</p>}
+              {visible.length === 0 && <p className="sa-docs-nav-empty">Ничего не найдено</p>}
             </nav>
           </div>
         </aside>
 
         {/* --- статья --- */}
-        <article className="agy-docs-article">
+        <article className="sa-docs-article">
           {/* мобильное оглавление */}
-          <details className="agy-docs-toc-mobile">
+          <details className="sa-docs-toc-mobile">
             <summary>
               <span className="material-symbols-rounded">list</span> Содержание · 24 раздела
             </summary>
@@ -242,7 +242,7 @@ export default function DocsPage() {
 
           {/* ============ 01 БЫСТРЫЙ СТАРТ ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="start">
+            <section className="sa-doc-section" id="start">
               <H2 no="01">Быстрый старт</H2>
               <ol>
                 <li>
@@ -265,9 +265,9 @@ export default function DocsPage() {
 
           {/* ============ 02 КАТАЛОГ УСТРОЙСТВ ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="devices">
+            <section className="sa-doc-section" id="devices">
               <H2 no="02">Каталог устройств</H2>
-              <div className="agy-doc-table">
+              <div className="sa-doc-table">
                 <table>
                   <thead>
                     <tr>
@@ -299,7 +299,7 @@ export default function DocsPage() {
 
           {/* ============ 03 CLI CISCO IOS ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="cli-ios">
+            <section className="sa-doc-section" id="cli-ios">
               <H2 no="03">CLI Cisco IOS</H2>
               <p>
                 Поддерживаются режимы <code>user exec → privileged → global config → interface / vlan / dhcp-pool</code>,
@@ -349,7 +349,7 @@ clear arp                  clear ip dhcp binding *`}</Code>
 
           {/* ============ 04 CLI LINUX ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="cli-linux">
+            <section className="sa-doc-section" id="cli-linux">
               <H2 no="04">CLI Linux (ПК и сервер)</H2>
               <Code title="iproute2 и сеть">{`ip addr show                          ip addr add 192.168.1.10/24 dev eth0
 ip link set eth0 up|down              ip route add default via 192.168.1.1
@@ -391,7 +391,7 @@ whoami  ·  ls [-l]  ·  ls /etc`}</Code>
 
           {/* ============ 05 СЛУЖБЫ СЕРВЕРА ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="services">
+            <section className="sa-doc-section" id="services">
               <H2 no="05">Службы сервера</H2>
               <p>
                 Сервер управляется через systemd-подобный интерфейс. Остановка службы сразу меняет поведение сети: DNS
@@ -412,7 +412,7 @@ dhcpd leases`}</Code>
 
           {/* ============ 06 DHCP ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="dhcp">
+            <section className="sa-doc-section" id="dhcp">
               <H2 no="06">DHCP: клиент и сервер</H2>
               <p>
                 Реализована полная последовательность DORA: Discover → Offer → Request → Ack — каждый кадр виден в
@@ -430,7 +430,7 @@ dhcpd leases`}</Code>
 
           {/* ============ 07 DNS ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="dns">
+            <section className="sa-doc-section" id="dns">
               <H2 no="07">DNS: имена в сети</H2>
               <ul>
                 <li>Клиент хранит <code>/etc/resolv.conf</code> (<code>resolv add 8.8.8.8</code>) и кеш; сервер DHCP может прилетать с DNS автоматически.</li>
@@ -443,7 +443,7 @@ dhcpd leases`}</Code>
 
           {/* ============ 08 NAT ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="nat">
+            <section className="sa-doc-section" id="nat">
               <H2 no="08">NAT и PAT</H2>
               <ol>
                 <li>Разметьте роли интерфейсов: <code>ip nat inside</code> / <code>ip nat outside</code>.</li>
@@ -460,7 +460,7 @@ dhcpd leases`}</Code>
 
           {/* ============ 09 ACL ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="acl">
+            <section className="sa-doc-section" id="acl">
               <H2 no="09">ACL: списки доступа</H2>
               <Code title="standard и extended ACL">{`! standard (1-99): только источник
 access-list 1 permit 192.168.1.0 0.0.0.255
@@ -481,7 +481,7 @@ interface gi0/1
 
           {/* ============ 10 OSPF ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="ospf">
+            <section className="sa-doc-section" id="ospf">
               <H2 no="10">OSPF: динамическая маршрутизация</H2>
               <p>
                 OSPFv2 реализован поверх DES: hello-протокол (5/20 с в сжатом тайминге симуляции), смежность по модели
@@ -512,7 +512,7 @@ show ip protocols             ! активные протоколы маршру
 
           {/* ============ 11 L3 ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="l3switch">
+            <section className="sa-doc-section" id="l3switch">
               <H2 no="11">Коммутатор L3 и меж-VLAN маршрутизация</H2>
               <p>
                 <b>Коммутатор L3</b> — это коммутатор L2 плюс SVI-интерфейсы. Классическая схема «интер-VLAN на одной
@@ -538,7 +538,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</Code>
 
           {/* ============ 12 ДИАГНОСТИКА ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="diagnostics">
+            <section className="sa-doc-section" id="diagnostics">
               <H2 no="12">Диагностика</H2>
               <ul>
                 <li><b>ping</b> — по IP и по имени; <code>-c N</code> на Linux; Ctrl+C прерывает.</li>
@@ -554,7 +554,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</Code>
 
           {/* ============ 13 МИССИИ ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="missions">
+            <section className="sa-doc-section" id="missions">
               <H2 no="13">Миссии и экзамены</H2>
               <p>
                 Миссии проверяют <b>конечное состояние сети</b>, а не последовательность команд: ping-проверки (в т.ч.
@@ -570,7 +570,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</Code>
 
           {/* ============ 14 РЕДАКТОР ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="editor">
+            <section className="sa-doc-section" id="editor">
               <H2 no="14">Редактор и режимы канваса</H2>
               <ul>
                 <li>Добавление устройств из палитры (ПК, сервер, L2, L3, роутер), перетаскивание по канвасу.</li>
@@ -582,7 +582,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</Code>
               <p>
                 Шесть режимов топологии — кнопки в HUD над канвасом или клавиши <K>1</K>–<K>6</K>:
               </p>
-              <div className="agy-doc-table">
+              <div className="sa-doc-table">
                 <table>
                   <thead>
                     <tr><th>Режим</th><th>Что показывает</th></tr>
@@ -602,7 +602,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</Code>
 
           {/* ============ 15 ЖУРНАЛ ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="journal">
+            <section className="sa-doc-section" id="journal">
               <H2 no="15">Журнал, снимки, экспорт</H2>
               <ul>
                 <li><b>Журнал</b> (вкладка справа) — лента всех команд с фильтром: видно, кто и что настраивал.</li>
@@ -617,7 +617,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</Code>
 
           {/* ============ 16 ФОРМАТ ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="format">
+            <section className="sa-doc-section" id="format">
               <H2 no="16">Формат лаборатории (JSON v1.2)</H2>
               <Code title="lab-nat-inet.json">{`{
   "version": "1.2",
@@ -665,9 +665,9 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</Code>
 
           {/* ============ 17 ГОРЯЧИЕ КЛАВИШИ ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="hotkeys">
+            <section className="sa-doc-section" id="hotkeys">
               <H2 no="17">Горячие клавиши</H2>
-              <div className="agy-doc-table">
+              <div className="sa-doc-table">
                 <table>
                   <thead>
                     <tr><th>Клавиши</th><th>Действие</th></tr>
@@ -691,7 +691,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</Code>
 
           {/* ============ 18 КАБЕЛИ ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="cables">
+            <section className="sa-doc-section" id="cables">
               <H2 no="18">Кабели, разъёмы и порты</H2>
               <p>
                 У каждого устройства — физические порты с конкретным разъёмом. Кабель подходит только в совместимый
@@ -702,7 +702,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</Code>
                 12 px) и проверяется по пределу среды передачи. На пластине устройства — LED-полоска портов: зелёный —
                 link up, янтарный — кабель воткнут без линка, серый — свободен.
               </p>
-              <div className="agy-doc-table">
+              <div className="sa-doc-table">
                 <table>
                   <thead>
                     <tr><th>Кабель</th><th>Разъёмы</th><th>Скорость</th><th>Максимум</th><th>Назначение</th></tr>
@@ -740,7 +740,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</Code>
 
           {/* ============ 19 PDU ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="power">
+            <section className="sa-doc-section" id="power">
               <H2 no="19">Питание стойки: PDU</H2>
               <p>
                 У сетевых устройств есть вход БП IEC C14 (<code>PS1</code>), у PDU — 8 розеток C13 и вход C14.
@@ -755,7 +755,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</Code>
 
           {/* ============ 20 ОС ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="os">
+            <section className="sa-doc-section" id="os">
               <H2 no="20">Операционные системы устройств</H2>
               <p>
                 Новые ПК, ноутбуки, телефоны и серверы появляются «голой железякой»: терминал показывает экран UEFI без
@@ -782,7 +782,7 @@ show ip route                         ! C 192.168.10.0/24 … Vlan10`}</Code>
 
           {/* ============ 21 PROXMOX ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="pve">
+            <section className="sa-doc-section" id="pve">
               <H2 no="21">Proxmox VE: гипервизор, ВМ и контейнеры</H2>
               <p>
                 Установите на сервер Proxmox VE (или возьмите готовый узел из палитры «Сервер с Proxmox VE»). Узел
@@ -823,7 +823,7 @@ systemctl list-units          # pveproxy (Web UI 8006), pvedaemon…`}</Code>
 
           {/* ============ 22 ПАНЕЛЬ УПРАВЛЕНИЯ ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="ui40">
+            <section className="sa-doc-section" id="ui40">
               <H2 no="22">Панель управления и контекстное меню</H2>
               <ul>
                 <li><b>Двойной клик по устройству</b> — плавающая панель управления: перетаскивается за шапку и растягивается за угол под ваши нужды. Вкладки: Обзор (аппаратура, действия), Порты (разъёмы, кабели, пиры), Таблицы (ARP/MAC/маршруты/VLAN), Службы (кнопки systemctl), Система (ОС и питание), Proxmox.</li>
@@ -837,14 +837,14 @@ systemctl list-units          # pveproxy (Web UI 8006), pvedaemon…`}</Code>
 
           {/* ============ 23 ВЕБ-ИНТЕРФЕЙСЫ ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="webui">
+            <section className="sa-doc-section" id="webui">
               <H2 no="23">Веб-интерфейсы устройств</H2>
               <p>
                 У многих устройств есть собственный веб-интерфейс — как в жизни: правый клик → «Веб-интерфейс
                 (браузер)» открывает плавающий браузер оператора. Страница появится только если у устройства есть IP,
                 питание и слушающий HTTP-порт — иначе честная ошибка браузера (timeout / refused / unresolved).
               </p>
-              <div className="agy-doc-table">
+              <div className="sa-doc-table">
                 <table>
                   <thead>
                     <tr><th>Устройство / ОС</th><th>Адрес</th><th>Что внутри</th></tr>
@@ -871,7 +871,7 @@ systemctl list-units          # pveproxy (Web UI 8006), pvedaemon…`}</Code>
 
           {/* ============ 24 DES ============ */}
           <Reveal>
-            <section className="agy-doc-section" id="how">
+            <section className="sa-doc-section" id="how">
               <H2 no="24">Как это работает (DES)</H2>
               <p>
                 Ядро — дискретно-событийная симуляция: события («пакет прибыл на порт», «истёк таймер STP», «истекла
@@ -892,18 +892,18 @@ systemctl list-units          # pveproxy (Web UI 8006), pvedaemon…`}</Code>
 
           {/* ============ CTA ============ */}
           <Reveal>
-            <section className="agy-docs-cta">
-              <h3 className="agy-h3">Проверьте документацию на практике</h3>
+            <section className="sa-docs-cta">
+              <h3 className="sa-h3">Проверьте документацию на практике</h3>
               <p>Теория сразу закрепляется в симуляторе: соберите стенд из раздела и запустите автопроверку.</p>
-              <div className="agy-docs-cta-row">
-                <Link href="/app" className="agy-btn agy-btn--primary-inverse">
+              <div className="sa-docs-cta-row">
+                <Link href="/app" className="sa-btn sa-btn--primary-inverse">
                   Открыть симулятор
                 </Link>
                 <a
                   href="https://github.com/saaae1337/SA-Labs"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="agy-btn agy-btn--secondary-inverse"
+                  className="sa-btn sa-btn--secondary-inverse"
                 >
                   GitHub
                   <span className="material-symbols-rounded">arrow_outward</span>
@@ -919,7 +919,7 @@ systemctl list-units          # pveproxy (Web UI 8006), pvedaemon…`}</Code>
       {/* наверх */}
       <button
         type="button"
-        className={`agy-docs-top${showTop ? " show" : ""}`}
+        className={`sa-docs-top${showTop ? " show" : ""}`}
         aria-label="Наверх"
         onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
       >

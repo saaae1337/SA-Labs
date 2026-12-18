@@ -1,7 +1,7 @@
 "use client";
 
 /* Четыре «медиа-карточки» для секции возможностей (аналог фото/видео
-   в feature-explorer на antigravity.google). Всё живое: автопечать CLI,
+   в живых демонстрационных карточках). Всё живое: автопечать CLI,
    трассировка по хопам, чек-лист миссии, стойка с LED. */
 
 import { useEffect, useRef, useState } from "react";
@@ -101,23 +101,23 @@ export function TerminalDemo() {
   const visible = session.lines.slice(startLine, lineIdx + 1);
 
   return (
-    <div className="agy-media agy-media--term">
-      <div className="agy-term-head">
-        <span className="agy-term-dot" />
-        <span className="agy-term-dot" />
-        <span className="agy-term-dot" />
-        <span className="agy-term-title">{session.shell}</span>
+    <div className="sa-media sa-media--term">
+      <div className="sa-term-head">
+        <span className="sa-term-dot" />
+        <span className="sa-term-dot" />
+        <span className="sa-term-dot" />
+        <span className="sa-term-title">{session.shell}</span>
       </div>
-      <div className="agy-term-body" ref={bodyRef}>
+      <div className="sa-term-body" ref={bodyRef}>
         {visible.map(([prompt, text], i) => {
           const isLast = i === visible.length - 1;
           const typed = isLast ? text.slice(0, charIdx) : text;
           const typingCmd = isLast && !!prompt;
           return (
             <p key={i} className={prompt ? "is-cmd" : "is-out"}>
-              {prompt && <span className="agy-term-prompt">{prompt} </span>}
+              {prompt && <span className="sa-term-prompt">{prompt} </span>}
               {typed}
-              {typingCmd && <span className="agy-caret blink" />}
+              {typingCmd && <span className="sa-caret blink" />}
             </p>
           );
         })}
@@ -145,19 +145,19 @@ export function TraceDemo() {
   }, []);
 
   return (
-    <div className="agy-media agy-media--trace">
-      <p className="agy-trace-title">traceroute 10.10.20.11</p>
-      <ol className="agy-trace-list">
+    <div className="sa-media sa-media--trace">
+      <p className="sa-trace-title">traceroute 10.10.20.11</p>
+      <ol className="sa-trace-list">
         {HOPS.map((h, i) => (
           <li key={h.name} className={i === hop ? "active" : i < hop ? "passed" : ""}>
-            <span className="agy-trace-dot" />
-            <span className="agy-trace-hop">{h.name}</span>
-            <span className="agy-trace-note">{i <= hop ? h.note : "…"}</span>
+            <span className="sa-trace-dot" />
+            <span className="sa-trace-hop">{h.name}</span>
+            <span className="sa-trace-note">{i <= hop ? h.note : "…"}</span>
           </li>
         ))}
       </ol>
-      <p className="agy-trace-status">
-        {HOPS[hop].note} <i className="agy-trace-ttl">TTL {64 - hop}</i>
+      <p className="sa-trace-status">
+        {HOPS[hop].note} <i className="sa-trace-ttl">TTL {64 - hop}</i>
       </p>
     </div>
   );
@@ -186,23 +186,23 @@ export function MissionDemo() {
   const shown = Math.min(done, CHECKS.length);
 
   return (
-    <div className="agy-media agy-media--mission">
-      <div className="agy-mission-head">
-        <span className="agy-chip agy-chip--blue">Лаба 4 · DHCP и DNS</span>
-        <span className="agy-chip">автопроверка</span>
+    <div className="sa-media sa-media--mission">
+      <div className="sa-mission-head">
+        <span className="sa-chip sa-chip--accent">Лаба 4 · DHCP и DNS</span>
+        <span className="sa-chip">автопроверка</span>
       </div>
-      <ul className="agy-mission-list">
+      <ul className="sa-mission-list">
         {CHECKS.map((c, i) => (
           <li key={c} className={i < shown ? "done" : ""}>
-            <span className="agy-check material-symbols-rounded">{i < shown ? "check_circle" : "radio_button_unchecked"}</span>
+            <span className="sa-check material-symbols-rounded">{i < shown ? "check_circle" : "radio_button_unchecked"}</span>
             {c}
           </li>
         ))}
       </ul>
-      <div className="agy-mission-bar">
+      <div className="sa-mission-bar">
         <i style={{ width: `${(shown / CHECKS.length) * 100}%` }} />
       </div>
-      <p className="agy-mission-score">
+      <p className="sa-mission-score">
         {shown}/{CHECKS.length} · автогрейдер {shown === CHECKS.length ? "принял" : "проверяет"}
       </p>
     </div>
@@ -223,18 +223,18 @@ const RACK_DEVICES = [
 
 export function RackDemo() {
   return (
-    <div className="agy-media agy-media--rack">
-      <div className="agy-rack">
-        <div className="agy-rack-rail" aria-hidden="true">
+    <div className="sa-media sa-media--rack">
+      <div className="sa-rack">
+        <div className="sa-rack-rail" aria-hidden="true">
           {Array.from({ length: 12 }).map((_, i) => (
             <span key={i}>{12 - i}U</span>
           ))}
         </div>
-        <div className="agy-rack-body">
+        <div className="sa-rack-body">
           {RACK_DEVICES.map((d, di) => (
-            <div key={d.name} className={`agy-rack-dev is-${d.kind}`} style={{ height: d.u * 34 }}>
-              <span className="agy-rack-dev-name">{d.name}</span>
-              <span className="agy-rack-leds" aria-hidden="true">
+            <div key={d.name} className={`sa-rack-dev is-${d.kind}`} style={{ height: d.u * 34 }}>
+              <span className="sa-rack-dev-name">{d.name}</span>
+              <span className="sa-rack-leds" aria-hidden="true">
                 {Array.from({ length: d.leds }).map((_, i) => (
                   <i
                     key={i}
@@ -247,10 +247,10 @@ export function RackDemo() {
           ))}
         </div>
       </div>
-      <div className="agy-rack-caption">
-        <span className="agy-chip">стойка 42U</span>
-        <span className="agy-chip">передние панели · LED портов</span>
-        <span className="agy-chip">кабель → дальний конец</span>
+      <div className="sa-rack-caption">
+        <span className="sa-chip">стойка 42U</span>
+        <span className="sa-chip">передние панели · LED портов</span>
+        <span className="sa-chip">кабель → дальний конец</span>
       </div>
     </div>
   );

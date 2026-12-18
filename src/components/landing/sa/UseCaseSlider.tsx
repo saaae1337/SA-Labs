@@ -1,6 +1,6 @@
 "use client";
 
-/* Слайдер кейсов — аналог use-cases слайдера antigravity.google:
+/* Слайдер кейсов — фирменный карусельный блок:
    три больших слайда, типированный заголовок поверх, кастомный курсор
    «Открыть →», drag + стрелки, копирайт справа со ссылками. */
 
@@ -35,57 +35,57 @@ const SLIDES = [
 function Scene({ kind }: { kind: string }) {
   if (kind === "office") {
     return (
-      <div className="agy-scene agy-scene--office">
-        <div className="agy-scene-row">
-          <span className="agy-node is-pc">
+      <div className="sa-scene sa-scene--office">
+        <div className="sa-scene-row">
+          <span className="sa-node is-pc">
             <i className="material-symbols-rounded">desktop_windows</i>pc-01
           </span>
-          <span className="agy-node is-pc">
+          <span className="sa-node is-pc">
             <i className="material-symbols-rounded">desktop_windows</i>pc-02
           </span>
-          <span className="agy-node is-pc">
+          <span className="sa-node is-pc">
             <i className="material-symbols-rounded">print</i>prn-01
           </span>
         </div>
-        <span className="agy-link-v" />
-        <span className="agy-node is-sw">
+        <span className="sa-link-v" />
+        <span className="sa-node is-sw">
           <i className="material-symbols-rounded">lan</i>sw-office
         </span>
-        <span className="agy-link-v" />
-        <div className="agy-scene-row">
-          <span className="agy-node is-gw">
+        <span className="sa-link-v" />
+        <div className="sa-scene-row">
+          <span className="sa-node is-gw">
             <i className="material-symbols-rounded">router</i>gw-01
           </span>
-          <span className="agy-node is-nas">
+          <span className="sa-node is-nas">
             <i className="material-symbols-rounded">storage</i>nas-01
           </span>
         </div>
-        <span className="agy-packet p1" />
-        <span className="agy-packet p2" />
+        <span className="sa-packet p1" />
+        <span className="sa-packet p2" />
       </div>
     );
   }
   if (kind === "ospf") {
     return (
-      <div className="agy-scene agy-scene--ospf">
-        <span className="agy-node is-gw n1">
+      <div className="sa-scene sa-scene--ospf">
+        <span className="sa-node is-gw n1">
           <i className="material-symbols-rounded">router</i>r1
         </span>
-        <span className="agy-node is-gw n2">
+        <span className="sa-node is-gw n2">
           <i className="material-symbols-rounded">router</i>r2
         </span>
-        <span className="agy-node is-gw n3">
+        <span className="sa-node is-gw n3">
           <i className="material-symbols-rounded">router</i>r3
         </span>
-        <svg className="agy-ospf-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <svg className="sa-ospf-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           <path d="M30,28 L70,32" />
           <path d="M70,32 L48,76" />
           <path d="M48,76 L30,28" />
         </svg>
-        <span className="agy-hello h1">hello</span>
-        <span className="agy-hello h2">LSA</span>
-        <span className="agy-hello h3">hello</span>
-        <div className="agy-ospf-card">
+        <span className="sa-hello h1">hello</span>
+        <span className="sa-hello h2">LSA</span>
+        <span className="sa-hello h3">hello</span>
+        <div className="sa-ospf-card">
           <p>show ip ospf neighbor</p>
           <p>
             r2 · FULL/BDR <i>· r3 · FULL</i>
@@ -95,20 +95,20 @@ function Scene({ kind }: { kind: string }) {
     );
   }
   return (
-    <div className="agy-scene agy-scene--class">
-      <div className="agy-class-grid">
+    <div className="sa-scene sa-scene--class">
+      <div className="sa-class-grid">
         {Array.from({ length: 6 }).map((_, i) => (
-          <span key={i} className={`agy-node is-pc ${i < 4 ? "ok" : ""}`}>
+          <span key={i} className={`sa-node is-pc ${i < 4 ? "ok" : ""}`}>
             <i className="material-symbols-rounded">{i < 4 ? "check_circle" : "desktop_windows"}</i>
             student-{String(i + 1).padStart(2, "0")}
           </span>
         ))}
       </div>
-      <div className="agy-class-console">
-        <span className="agy-node is-gw">
+      <div className="sa-class-console">
+        <span className="sa-node is-gw">
           <i className="material-symbols-rounded">co_present</i>преподаватель
         </span>
-        <span className="agy-chip agy-chip--blue">экзамен · 45:00</span>
+        <span className="sa-chip sa-chip--accent">экзамен · 45:00</span>
       </div>
     </div>
   );
@@ -131,7 +131,7 @@ export default function UseCaseSlider() {
   const idxRef = useRef(0);
   idxRef.current = idx;
 
-  /* плавное следование с lerp — как курсор-кружок на antigravity.google */
+  /* плавное следование с lerp — курсор-кружок */
   useEffect(() => {
     const tick = () => {
       const p = posRef.current;
@@ -165,7 +165,7 @@ export default function UseCaseSlider() {
     if (movedRef.current > 56) go(idx + (dx < 0 ? 1 : -1));
   };
 
-  /* клик по активному слайду открывает симулятор — как «Explore» на antigravity;
+  /* клик по активному слайду открывает симулятор;
      клик по соседнему листает к нему. Перетаскивание кликом не считается. */
   const onSlideClick = (i: number) => {
     if (movedRef.current > 6) return;
@@ -182,8 +182,8 @@ export default function UseCaseSlider() {
     targetRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     const el = cursorRef.current;
     if (!el) return;
-    const media = (e.target as HTMLElement | null)?.closest?.(".agy-slide-media");
-    const slideEl = media?.closest(".agy-slide");
+    const media = (e.target as HTMLElement | null)?.closest?.(".sa-slide-media");
+    const slideEl = media?.closest(".sa-slide");
     if (media && slideEl) {
       const i = Array.prototype.indexOf.call(slideEl.parentElement?.children ?? [], slideEl);
       if (labelRef.current) labelRef.current.textContent = i === idxRef.current ? "Открыть" : "Листнуть";
@@ -202,15 +202,15 @@ export default function UseCaseSlider() {
   };
 
   return (
-    <div className="agy-usecases" id="cases">
-      <div className="agy-container">
+    <div className="sa-usecases" id="cases">
+      <div className="sa-container">
         <Reveal>
-        <div className="agy-usecases-head">
-          <h2 className="agy-h4">
+        <div className="sa-usecases-head">
+          <h2 className="sa-h4">
             <span>Построен для практиков</span>
             <span className="muted">в эпоху рук на клавиатуре</span>
           </h2>
-          <p className="agy-body muted">
+          <p className="sa-body muted">
             SA Labs доверяют там, где важна правда о сети: сисадмины, сетевые инженеры и преподаватели — каждый
             работает в своём сценарии, а пакет всегда считается по-настоящему.
           </p>
@@ -218,18 +218,18 @@ export default function UseCaseSlider() {
         </Reveal>
 
         <div
-          className="agy-slider"
+          className="sa-slider"
           ref={rootRef}
           onPointerMove={onPointerMove}
           onPointerLeave={onPointerLeave}
           onPointerDown={onPointerDown}
           onPointerUp={onPointerUp}
         >
-          <div className="agy-slider-track" style={{ transform: `translateX(-${(idx * 100) / SLIDES.length}%)`, ["--n" as string]: SLIDES.length }}>
+          <div className="sa-slider-track" style={{ transform: `translateX(-${(idx * 100) / SLIDES.length}%)`, ["--n" as string]: SLIDES.length }}>
             {SLIDES.map((s, i) => (
-              <div key={s.id} className={`agy-slide${i === idx ? " is-active" : ""}`}>
+              <div key={s.id} className={`sa-slide${i === idx ? " is-active" : ""}`}>
                 <div
-                  className="agy-slide-media"
+                  className="sa-slide-media"
                   role={i === idx ? "link" : "button"}
                   tabIndex={0}
                   aria-label={i === idx ? "Открыть симулятор" : `Показать кейс: ${s.title}`}
@@ -249,23 +249,23 @@ export default function UseCaseSlider() {
                 >
                   <Scene kind={s.scene} />
                 </div>
-                <div className="agy-slide-overlay">
-                  <Typed text={s.title} className="agy-h4" cursorPersists />
+                <div className="sa-slide-overlay">
+                  <Typed text={s.title} className="sa-h4" cursorPersists />
                 </div>
               </div>
             ))}
           </div>
 
-          <div ref={cursorRef} className="agy-slider-cursor" aria-hidden="true">
+          <div ref={cursorRef} className="sa-slider-cursor" aria-hidden="true">
             <span className="material-symbols-rounded">north_east</span>
             <span ref={labelRef}>Открыть</span>
           </div>
 
-          <div className="agy-slider-nav">
+          <div className="sa-slider-nav">
             <button type="button" onClick={() => go(idx - 1)} disabled={idx === 0} aria-label="Предыдущий кейс">
               <span className="material-symbols-rounded">arrow_back</span>
             </button>
-            <span className="agy-slider-count">
+            <span className="sa-slider-count">
               {idx + 1} / {SLIDES.length}
             </span>
             <button type="button" onClick={() => go(idx + 1)} disabled={idx === SLIDES.length - 1} aria-label="Следующий кейс">
@@ -274,14 +274,14 @@ export default function UseCaseSlider() {
           </div>
         </div>
 
-        <div className="agy-slider-copy">
-          <strong className="agy-slider-copy-role">{SLIDES[idx].title}</strong>
-          <p className="agy-body">{SLIDES[idx].copy}</p>
-          <div className="agy-slider-links">
-            <Link href="/app" className="agy-btn agy-btn--primary">
+        <div className="sa-slider-copy">
+          <strong className="sa-slider-copy-role">{SLIDES[idx].title}</strong>
+          <p className="sa-body">{SLIDES[idx].copy}</p>
+          <div className="sa-slider-links">
+            <Link href="/app" className="sa-btn sa-btn--primary">
               Открыть лабу
             </Link>
-            <Link href="/documentation" className="agy-link">
+            <Link href="/documentation" className="sa-link">
               Документация
             </Link>
           </div>

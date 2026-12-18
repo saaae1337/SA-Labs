@@ -1,9 +1,9 @@
 "use client";
 
-/* «Демо-стенд» — замена видео-секции antigravity.google: как у оригинала,
+/* «Демо-стенд» — живая топология вместо статичного скриншота:
    это большой ЧЁРНЫЙ блок с радужной живой графикой. Настоящая иерархия сети:
    inet → gw-01 → sw-core → доступные коммутаторы → 17 устройств. Пакеты
-   светятся Google-цветами, узлы притягиваются к курсору, клик — ping-волна. */
+   светятся фирменными цветами SA, узлы притягиваются к курсору, клик — ping-волна. */
 
 import { useEffect, useRef, useState } from "react";
 
@@ -37,15 +37,15 @@ interface Burst {
 
 const KIND_COLOR: Record<Node["kind"], string> = {
   inet: "#8ab4f8",
-  router: "#4285f4",
-  switch: "#34a853",
-  server: "#fbbc04",
-  pc: "#ea4335",
-  wifi: "#ea4335",
+  router: "#2E7DD1",
+  switch: "#148A50",
+  server: "#F5B81C",
+  pc: "#E5484D",
+  wifi: "#E5484D",
   nas: "#9aa0a6",
 };
 
-const PACKET_COLORS = ["#4285f4", "#ea4335", "#fbbc04", "#34a853"];
+const PACKET_COLORS = ["#2E7DD1", "#E5484D", "#F5B81C", "#148A50"];
 
 function buildTopology(): { nodes: Node[]; links: [number, number][] } {
   const defs: Array<[string, Node["kind"], number, number]> = [
@@ -169,7 +169,7 @@ export default function TopologyDemo() {
       ctx.fill();
       ctx.shadowColor = "transparent";
       ctx.lineWidth = 1;
-      ctx.strokeStyle = "rgba(230,234,240,0.18)";
+      ctx.strokeStyle = "rgba(228, 233, 241,0.18)";
       ctx.stroke();
       // LED роли
       ctx.beginPath();
@@ -181,7 +181,7 @@ export default function TopologyDemo() {
       ctx.shadowColor = "transparent";
       // подпись
       ctx.font = `500 ${Math.max(11, Math.min(12.5, W * 0.0085))}px "JetBrains Mono", ui-monospace, monospace`;
-      ctx.fillStyle = "rgba(230,234,240,0.92)";
+      ctx.fillStyle = "rgba(228, 233, 241,0.92)";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(n.label, x - w / 2 + 24, y + 0.5);
@@ -196,7 +196,7 @@ export default function TopologyDemo() {
       ctx.scale(dpr, dpr);
 
       // фон: едва заметная сетка стойки на чёрном
-      ctx.strokeStyle = "rgba(230,234,240,0.045)";
+      ctx.strokeStyle = "rgba(228, 233, 241,0.045)";
       ctx.lineWidth = 1;
       const gridStep = 56;
       ctx.beginPath();
@@ -242,7 +242,7 @@ export default function TopologyDemo() {
       for (const [ai, bi] of links) {
         const a = nodePx(nodes[ai]);
         const b = nodePx(nodes[bi]);
-        ctx.strokeStyle = "rgba(230,234,240,0.15)";
+        ctx.strokeStyle = "rgba(228, 233, 241,0.15)";
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
@@ -265,7 +265,7 @@ export default function TopologyDemo() {
         const ease = p.t < 0.5 ? 2 * p.t * p.t : 1 - Math.pow(-2 * p.t + 2, 2) / 2;
         const x = a.x + (b.x - a.x) * ease;
         const y = a.y + (b.y - a.y) * ease;
-        // светящийся пакет — как радужные частицы на чёрном видео-блоке Antigravity
+        // светящийся пакет на чёрном полотне демо-плеера
         ctx.beginPath();
         ctx.arc(x, y, p.size, 0, Math.PI * 2);
         ctx.fillStyle = p.color;
@@ -381,17 +381,17 @@ export default function TopologyDemo() {
   }, [playing]);
 
   return (
-    <div className="agy-demo-player" ref={wrapRef}>
-      <canvas ref={canvasRef} className="agy-demo-canvas" />
-      <div className="agy-demo-hud">
-        <span className="agy-demo-live">
+    <div className="sa-demo-player" ref={wrapRef}>
+      <canvas ref={canvasRef} className="sa-demo-canvas" />
+      <div className="sa-demo-hud">
+        <span className="sa-demo-live">
           <i /> live-демо · пакеты идут по сети
         </span>
-        <span className="agy-demo-hint">курсор отклоняет узлы · клик — ping</span>
+        <span className="sa-demo-hint">курсор отклоняет узлы · клик — ping</span>
       </div>
       <button
         type="button"
-        className={`agy-demo-play${playing ? " is-playing" : ""}`}
+        className={`sa-demo-play${playing ? " is-playing" : ""}`}
         aria-label={playing ? "Пауза" : "Продолжить"}
         onClick={() => setPlaying(!playing)}
       >

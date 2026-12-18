@@ -18,7 +18,7 @@ const mono = IBM_Plex_Mono({
   weight: ["400", "500", "600"],
   variable: "--font-mono",
 });
-/* Шрифты лендинга (в стиле Google Sans Flex): Onest — геометрический гротеск с кириллицей */
+/* Шрифты лендинга: Onest — геометрический гротеск с кириллицей */
 const landingSans = Onest({
   subsets: ["latin", "cyrillic"],
   variable: "--font-landing-sans",

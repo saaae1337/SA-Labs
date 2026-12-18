@@ -1,20 +1,19 @@
 "use client";
 
-/* Живое поле частиц — порт системы antigravity.google:
-   тысячи микро-точек, органический дрейф (сумма гармоник вместо simplex),
-   кольцо-курсор вытесняет частицы (smoothstep-полоса + память смещения),
-   пульс размера через velocity, три цвета Google.
+/* Живое поле частиц SA Labs (своя система): тысячи микро-точек,
+   органический дрейф (сумма гармоник), кольцо-курсор вытесняет частицы
+   (smoothstep-полоса + память смещения), пульс размера через velocity.
    Опционально частицы собираются в глиф («сервер») при появлении секции.
    CPU-симуляция в typed-массивах + WebGL POINTS, деградация в 2D-canvas. */
 
 import { useEffect, useRef } from "react";
 
 export type ParticleColors = [number, number, number];
-/** палитра 3–4 цветов в виде 0xRRGGBB — как конфетти Google в герое antigravity.google */
+/** палитра 3–4 цветов в виде 0xRRGGBB */
 export type ParticlePalette = number[];
 
 export interface ParticleFieldProps {
-  /** базовая плотность (230 — герой Antigravity, 50 — блоки solutions) */
+  /** базовая плотность (230 — герой, 50 — компактные блоки) */
   density?: number;
   /** масштаб размера точки (0.59 — герой) */
   particleScale?: number;
@@ -25,7 +24,7 @@ export interface ParticleFieldProps {
   ringWidth2?: number;
   /** сила вытеснения */
   ringDisplacement?: number;
-  /** палитра 3–4 цветов 0xRRGGBB; по умолчанию — конфетти Google */
+  /** палитра 3–4 цветов 0xRRGGBB; по умолчанию — фирменная четвёрка SA */
   colors?: ParticlePalette;
   dark?: boolean;
   /** глиф-морф: при появлении секции частицы собираются в силуэт */
@@ -35,9 +34,9 @@ export interface ParticleFieldProps {
   className?: string;
 }
 
-/* конфетти Google: синий · красный · жёлтый · зелёный — как в герое Antigravity */
-const CONFETTI_LIGHT: ParticlePalette = [0x2c64ed, 0xf84242, 0xffcf03, 0x188038];
-const DARK_COLORS: ParticlePalette = [0x8ab4f8, 0x4285f4, 0x1a73e8];
+/* фирменная четвёрка SA: бирюзовый · коралловый · янтарный · сине-серый */
+const CONFETTI_LIGHT: ParticlePalette = [0x0B7D67, 0xE5484D, 0xF5B81C, 0x2E7DD1];
+const DARK_COLORS: ParticlePalette = [0x53C7AE, 0x8AB9F0, 0xF5C96B];
 
 function hexToRGB(hex: number): ParticleColors {
   return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
@@ -260,7 +259,7 @@ export default function ParticleField({
       }
       gl.enable(gl.BLEND);
       // на светлой теме — обычное альфа-смешение (аддитивное даёт муар на белом),
-      // на тёмной — аддитивное свечение как в Antigravity download-секции
+      // на тёмной — аддитивное свечение (download-секция)
       if (dark) gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.clearColor(0, 0, 0, 0);
@@ -298,7 +297,7 @@ export default function ParticleField({
       mixv = new Float32Array(count);
       const aspect = W / H;
       // распределение best-candidate (Митчелл): случайно, но без решёточного муара —
-      // визуально близко к blue-noise/Пуассону из Antigravity
+      // сэмплирование с blue-noise/Пуассоновым уклонением
       const cand = 3;
       for (let i = 0; i < count; i++) {
         let bx = 0;
@@ -543,7 +542,7 @@ export default function ParticleField({
   }, [density, particleScale, ringRadius, ringWidth, ringWidth2, ringDisplacement, glyph, glyphZoom, dark, colors]);
 
   return (
-    <div ref={holderRef} className={`agy-particles ${className ?? ""}`} aria-hidden="true">
+    <div ref={holderRef} className={`sa-particles ${className ?? ""}`} aria-hidden="true">
       <canvas ref={canvasRef} />
     </div>
   );

@@ -1,14 +1,14 @@
 "use client";
 
-/* Шапка в стиле antigravity.google: навигация + под ней полная анонс-полоса
+/* Шапка SA Labs: навигация + под ней полная анонс-полоса
    (светлая, с чипом «Новое», разделителем и крестиком), фиксированная группа
-   прячется при скролле вниз и возвращается при скролле вверх — как на оригинале.
-   Мега-меню, компактные pill-кнопки справа, мобильное меню. */
+   прячется при скролле вниз и возвращается при скролле вверх.
+   Мега-меню, компактные кнопки справа, мобильное меню. */
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-const PILL_KEY = "sagy_pill_dismissed_v2";
+const PILL_KEY = "sa_pill_dismissed_v3";
 
 const MENUS: Record<string, { label: string; items: { title: string; desc: string; href: string; external?: boolean }[] }> = {
   product: {
@@ -54,7 +54,7 @@ export default function Header() {
     } catch {
       setBarOpen(true);
     }
-    /* прячем шапку при скролле вниз, показываем при скролле вверх — как на antigravity */
+    /* прячем шапку при скролле вниз, показываем при скролле вверх */
     const onScroll = () => {
       const y = window.scrollY;
       setScrolled(y > 8);
@@ -89,18 +89,18 @@ export default function Header() {
   const menu = openMenu ? MENUS[openMenu] : null;
 
   return (
-    <header className={`agy-header${scrolled ? " scrolled" : ""}${hidden ? " hide" : ""}`}>
-      <div className="agy-nav" data-menu-open={openMenu ?? undefined}>
-        <div className="agy-nav-inner">
-          <Link href="/" className="agy-logo" aria-label="SA Labs — на главную">
-            <span className="agy-logo-mark">SA</span>
-            <span className="agy-logo-text">SA&nbsp;Labs</span>
+    <header className={`sa-header${scrolled ? " scrolled" : ""}${hidden ? " hide" : ""}`}>
+      <div className="sa-nav" data-menu-open={openMenu ?? undefined}>
+        <div className="sa-nav-inner">
+          <Link href="/" className="sa-logo" aria-label="SA Labs — на главную">
+            <span className="sa-logo-mark">SA</span>
+            <span className="sa-logo-text">SA&nbsp;Labs</span>
           </Link>
 
-          <nav className="agy-menu" aria-label="Основная навигация">
+          <nav className="sa-menu" aria-label="Основная навигация">
             <button
               type="button"
-              className={`agy-menu-btn${openMenu === "product" ? " open" : ""}`}
+              className={`sa-menu-btn${openMenu === "product" ? " open" : ""}`}
               onMouseEnter={() => hoverOpen("product")}
               onMouseLeave={hoverClose}
               onClick={() => setOpenMenu(openMenu === "product" ? null : "product")}
@@ -111,7 +111,7 @@ export default function Header() {
             </button>
             <button
               type="button"
-              className={`agy-menu-btn${openMenu === "cases" ? " open" : ""}`}
+              className={`sa-menu-btn${openMenu === "cases" ? " open" : ""}`}
               onMouseEnter={() => hoverOpen("cases")}
               onMouseLeave={hoverClose}
               onClick={() => setOpenMenu(openMenu === "cases" ? null : "cases")}
@@ -120,12 +120,12 @@ export default function Header() {
               Кейсы
               <span className="material-symbols-rounded">expand_more</span>
             </button>
-            <Link href="/documentation" className="agy-menu-btn" onMouseEnter={hoverClose}>
+            <Link href="/documentation" className="sa-menu-btn" onMouseEnter={hoverClose}>
               Документация
             </Link>
             <button
               type="button"
-              className={`agy-menu-btn${openMenu === "resources" ? " open" : ""}`}
+              className={`sa-menu-btn${openMenu === "resources" ? " open" : ""}`}
               onMouseEnter={() => hoverOpen("resources")}
               onMouseLeave={hoverClose}
               onClick={() => setOpenMenu(openMenu === "resources" ? null : "resources")}
@@ -136,21 +136,21 @@ export default function Header() {
             </button>
           </nav>
 
-          <div className="agy-nav-cta">
+          <div className="sa-nav-cta">
             <a
               href="https://github.com/saaae1337/SA-Labs"
               target="_blank"
               rel="noopener noreferrer"
-              className="agy-btn agy-btn--secondary agy-btn--compact"
+              className="sa-btn sa-btn--secondary sa-btn--compact"
             >
               GitHub
             </a>
-            <Link href="/app" className="agy-btn agy-btn--primary agy-btn--compact">
+            <Link href="/app" className="sa-btn sa-btn--primary sa-btn--compact">
               Открыть симулятор
             </Link>
             <button
               type="button"
-              className="agy-burger"
+              className="sa-burger"
               aria-label="Меню"
               aria-expanded={mobileOpen}
               onClick={() => setMobileOpen(!mobileOpen)}
@@ -162,25 +162,25 @@ export default function Header() {
 
         {/* мега-меню */}
         <div
-          className={`agy-mega${menu ? " open" : ""}`}
+          className={`sa-mega${menu ? " open" : ""}`}
           onMouseEnter={() => openMenu && hoverOpen(openMenu)}
           onMouseLeave={hoverClose}
           aria-hidden={!menu}
         >
           {menu && (
-            <div className="agy-mega-inner">
-              <p className="agy-mega-label">{menu.label}</p>
-              <div className="agy-mega-grid">
+            <div className="sa-mega-inner">
+              <p className="sa-mega-label">{menu.label}</p>
+              <div className="sa-mega-grid">
                 {menu.items.map((item) =>
                   item.external ? (
-                    <a key={item.title} href={item.href} target="_blank" rel="noopener noreferrer" className="agy-mega-item">
-                      <span className="agy-mega-title">{item.title}</span>
-                      <span className="agy-mega-desc">{item.desc}</span>
+                    <a key={item.title} href={item.href} target="_blank" rel="noopener noreferrer" className="sa-mega-item">
+                      <span className="sa-mega-title">{item.title}</span>
+                      <span className="sa-mega-desc">{item.desc}</span>
                     </a>
                   ) : (
-                    <Link key={item.title} href={item.href} className="agy-mega-item" onClick={() => setOpenMenu(null)}>
-                      <span className="agy-mega-title">{item.title}</span>
-                      <span className="agy-mega-desc">{item.desc}</span>
+                    <Link key={item.title} href={item.href} className="sa-mega-item" onClick={() => setOpenMenu(null)}>
+                      <span className="sa-mega-title">{item.title}</span>
+                      <span className="sa-mega-desc">{item.desc}</span>
                     </Link>
                   ),
                 )}
@@ -190,20 +190,20 @@ export default function Header() {
         </div>
       </div>
 
-      {/* анонс-полоса под навигацией — как NEW-бар на antigravity */}
+      {/* анонс-полоса под навигацией */}
       {barOpen && (
-        <div className="agy-announce" role="region" aria-label="Новый анонс">
-          <span className="agy-announce-badge">
+        <div className="sa-announce" role="region" aria-label="Новый анонс">
+          <span className="sa-announce-badge">
             <span className="material-symbols-rounded">auto_awesome</span>
             Новое
           </span>
-          <p className="agy-announce-text">Proxmox VE 8.2, Windows Server 2022 и RDP — теперь в SA Labs</p>
-          <span className="agy-announce-div" aria-hidden="true" />
-          <Link href="/documentation" className="agy-announce-cta">
+          <p className="sa-announce-text">Proxmox VE 8.2, Windows Server 2022 и RDP — теперь в SA Labs</p>
+          <span className="sa-announce-div" aria-hidden="true" />
+          <Link href="/documentation" className="sa-announce-cta">
             Читать
             <span className="material-symbols-rounded">arrow_forward</span>
           </Link>
-          <button type="button" className="agy-announce-close" aria-label="Скрыть анонс" onClick={dismissBar}>
+          <button type="button" className="sa-announce-close" aria-label="Скрыть анонс" onClick={dismissBar}>
             <span className="material-symbols-rounded">close</span>
           </button>
         </div>
@@ -211,28 +211,28 @@ export default function Header() {
 
       {/* мобильное меню */}
       {mobileOpen && (
-        <div className="agy-mobile">
+        <div className="sa-mobile">
           <nav aria-label="Мобильная навигация">
-            <Link href="/app" onClick={() => setMobileOpen(false)} className="agy-mobile-link big">
+            <Link href="/app" onClick={() => setMobileOpen(false)} className="sa-mobile-link big">
               Открыть симулятор
             </Link>
-            <Link href="/documentation" onClick={() => setMobileOpen(false)} className="agy-mobile-link">
+            <Link href="/documentation" onClick={() => setMobileOpen(false)} className="sa-mobile-link">
               Документация
             </Link>
-            <a href="#features" onClick={() => setMobileOpen(false)} className="agy-mobile-link">
+            <a href="#features" onClick={() => setMobileOpen(false)} className="sa-mobile-link">
               Возможности
             </a>
-            <a href="#cases" onClick={() => setMobileOpen(false)} className="agy-mobile-link">
+            <a href="#cases" onClick={() => setMobileOpen(false)} className="sa-mobile-link">
               Кейсы
             </a>
-            <a href="#releases" onClick={() => setMobileOpen(false)} className="agy-mobile-link">
+            <a href="#releases" onClick={() => setMobileOpen(false)} className="sa-mobile-link">
               Релизы
             </a>
             <a
               href="https://github.com/saaae1337/SA-Labs"
               target="_blank"
               rel="noopener noreferrer"
-              className="agy-mobile-link"
+              className="sa-mobile-link"
             >
               GitHub ↗
             </a>

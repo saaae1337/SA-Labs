@@ -1,6 +1,6 @@
 "use client";
 
-/* Появление секций при скролле — как scroll-reveal на antigravity.google:
+/* Появление секций при скролле (IntersectionObserver + каскадные задержки):
    блок «всплывает» из-под нижней границы однажды, с мягким easing и
    задержкой --d для каскада в сетках. Поддерживает reduced-motion. */
 
@@ -49,7 +49,7 @@ export default function Reveal({ children, className, delay = 0, id }: RevealPro
     <div
       ref={ref}
       id={id}
-      className={`agy-reveal${inView ? " is-in" : ""}${className ? ` ${className}` : ""}`}
+      className={`sa-reveal${inView ? " is-in" : ""}${className ? ` ${className}` : ""}`}
       style={delay ? ({ ["--d" as string]: `${delay}ms` } as React.CSSProperties) : undefined}
     >
       {children}

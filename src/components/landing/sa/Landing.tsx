@@ -1,6 +1,6 @@
 "use client";
 
-/* Лендинг SA Labs — реплика структуры antigravity.google 1:1,
+/* Лендинг SA Labs — фирменная структура «Workbench»,
    адаптированная под системных администраторов:
    hero-частицы → демо-стенд → волна иконок → возможности → кейсы →
    морф-блоки → релизы → follow → download → футер. */
@@ -31,18 +31,18 @@ function CloneButton() {
     setTimeout(() => setCopied(false), 2200);
   };
   return (
-    <button type="button" className="agy-btn agy-btn--secondary-inverse" onClick={copy}>
+    <button type="button" className="sa-btn sa-btn--secondary-inverse" onClick={copy}>
       <span className="material-symbols-rounded">{copied ? "check" : "content_copy"}</span>
       {copied ? "Скопировано!" : "git clone SA-Labs"}
     </button>
   );
 }
 
-/* ---------- контекстное меню логотипа (easter egg из Antigravity) ---------- */
+/* ---------- контекстное меню логотипа (easter egg SA) ---------- */
 function LogoContextMenu() {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="32" viewBox="0 0 120 32"><text x="4" y="23" font-family="Onest, sans-serif" font-size="20" font-weight="600" fill="#121317">SA Labs</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="32" viewBox="0 0 120 32"><text x="4" y="23" font-family="Onest, sans-serif" font-size="20" font-weight="600" fill="#131820">SA Labs</text></svg>`;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(svg);
@@ -53,15 +53,15 @@ function LogoContextMenu() {
     setTimeout(() => setOpen(false), 900);
   };
   return (
-    <div className="agy-logo-ctx-wrap" onContextMenu={(e) => e.preventDefault()}>
+    <div className="sa-logo-ctx-wrap" onContextMenu={(e) => e.preventDefault()}>
       {open && (
-        <div className="agy-logo-ctx" role="menu">
+        <div className="sa-logo-ctx" role="menu">
           <button type="button" role="menuitem" onClick={copy}>
             <span className="material-symbols-rounded">content_copy</span>
             <span>Скопировать SVG</span>
-            <span className={`agy-logo-ctx-status${copied ? " show" : ""}`}>Готово!</span>
+            <span className={`sa-logo-ctx-status${copied ? " show" : ""}`}>Готово!</span>
           </button>
-          <div className="agy-logo-ctx-divider" />
+          <div className="sa-logo-ctx-divider" />
           <a role="menuitem" href="https://github.com/saaae1337/SA-Labs" target="_blank" rel="noopener noreferrer">
             <span className="material-symbols-rounded">code</span>
             <span>Исходный код</span>
@@ -70,7 +70,7 @@ function LogoContextMenu() {
       )}
       <button
         type="button"
-        className="agy-hero-logo"
+        className="sa-hero-logo"
         aria-label="SA Labs"
         onClick={(e) => {
           if (e.nativeEvent.button === 0 && open) setOpen(false);
@@ -80,14 +80,14 @@ function LogoContextMenu() {
           setOpen(true);
         }}
       >
-        <span className="agy-hero-logo-mark">SA</span>
+        <span className="sa-hero-logo-mark">SA</span>
         SA&nbsp;Labs
       </button>
     </div>
   );
 }
 
-/* ---------- «отправить ссылку» (mobile journey из Antigravity) ---------- */
+/* ---------- «отправить ссылку» на мобильном ---------- */
 function ShareLink() {
   const [state, setState] = useState<"idle" | "done">("idle");
   const share = async () => {
@@ -105,7 +105,7 @@ function ShareLink() {
     }
   };
   return (
-    <button type="button" className="agy-share" onClick={share}>
+    <button type="button" className="sa-share" onClick={share}>
       <span className="material-symbols-rounded">{state === "done" ? "check" : "ios_share"}</span>
       {state === "done" ? "Ссылка скопирована!" : "Отправить ссылку на рабочий стол"}
     </button>
@@ -178,7 +178,7 @@ export default function Landing() {
   const heroRef = useRef<HTMLDivElement>(null);
   const [followChip, setFollowChip] = useState(FOLLOW_CHIPS[0]);
 
-  /* параллакс логотипа героя — лёгкий, как на Antigravity */
+  /* параллакс логотипа героя — лёгкий */
   useEffect(() => {
     const el = heroRef.current;
     if (!el) return;
@@ -193,16 +193,16 @@ export default function Landing() {
   }, []);
 
   return (
-    <div className="agy">
+    <div className="sa">
       {/* без JS reveal-блоки не прячем */}
       <noscript>
-        <style>{"\n.agy-reveal{opacity:1!important;transform:none!important}\n      "}</style>
+        <style>{"\n.sa-reveal{opacity:1!important;transform:none!important}\n      "}</style>
       </noscript>
       <Header />
 
       {/* ================= HERO ================= */}
-      <section className="agy-hero" id="top">
-        <div className="agy-hero-particles">
+      <section className="sa-hero" id="top">
+        <div className="sa-hero-particles">
           <ParticleField
             density={11}
             particleScale={1.5}
@@ -212,37 +212,37 @@ export default function Landing() {
             ringDisplacement={0.55}
           />
         </div>
-        <div className="agy-hero-content" ref={heroRef}>
+        <div className="sa-hero-content" ref={heroRef}>
           <LogoContextMenu />
           <Typed
             as="h1"
             text="Соберите сеть руками — от кабеля до продакшена"
             speed={26}
-            className="agy-hero-h1"
+            className="sa-hero-h1"
           />
-          <div className="agy-hero-cta">
-            <Link href="/app" className="agy-btn agy-btn--secondary">
+          <div className="sa-hero-cta">
+            <Link href="/app" className="sa-btn sa-btn--secondary">
               Открыть симулятор
             </Link>
             <a
               href="https://github.com/saaae1337/SA-Labs"
               target="_blank"
               rel="noopener noreferrer"
-              className="agy-btn agy-btn--primary"
+              className="sa-btn sa-btn--primary"
             >
               GitHub
               <span className="material-symbols-rounded">arrow_outward</span>
             </a>
           </div>
-          <Link href="/documentation" className="agy-hero-banner">
-            <span className="agy-hero-banner-icos" aria-hidden="true">
+          <Link href="/documentation" className="sa-hero-banner">
+            <span className="sa-hero-banner-icos" aria-hidden="true">
               <span className="material-symbols-rounded ico-blue">terminal</span>
               <span className="material-symbols-rounded ico-green">lan</span>
             </span>
-            <span className="agy-hero-banner-text">
+            <span className="sa-hero-banner-text">
               Преподавателям и самоучкам — <b>готовые лабы</b> и автопроверка
             </span>
-            <span className="agy-hero-banner-go material-symbols-rounded" aria-hidden="true">
+            <span className="sa-hero-banner-go material-symbols-rounded" aria-hidden="true">
               arrow_forward
             </span>
           </Link>
@@ -251,19 +251,19 @@ export default function Landing() {
       </section>
 
       {/* ================= DEMO (видео-секция) ================= */}
-      <section className="agy-demo">
-        <div className="agy-container">
+      <section className="sa-demo">
+        <div className="sa-container">
           <TopologyDemo />
         </div>
       </section>
 
       {/* ================= AGENT-FIRST (волна иконок) ================= */}
-      <section className="agy-agentfirst">
+      <section className="sa-agentfirst">
         <Bouncers />
-        <div className="agy-container">
+        <div className="sa-container">
           <Typed
             as="p"
-            className="agy-h3 agy-agentfirst-text"
+            className="sa-h3 sa-agentfirst-text"
             text="SA Labs — инженерный тренажёр для сисадминов: вы строите сеть руками и отвечаете за каждый пакет."
             speed={17}
             cursorPersists
@@ -272,20 +272,20 @@ export default function Landing() {
       </section>
 
       {/* ================= FEATURES ================= */}
-      <section className="agy-features" id="features">
-        <div className="agy-container">
-          <div className="agy-feature-list">
+      <section className="sa-features" id="features">
+        <div className="sa-container">
+          <div className="sa-feature-list">
             {FEATURES.map((f, i) => (
-              <Reveal className="agy-feature-reveal" key={f.id}>
-                <div className="agy-feature" data-side={i % 2 ? "right" : "left"}>
-                  <div className="agy-feature-copy">
-                    <h3 className="agy-h4 agy-feature-title">
-                      <span className="agy-feature-no">0{i + 1}</span>
+              <Reveal className="sa-feature-reveal" key={f.id}>
+                <div className="sa-feature" data-side={i % 2 ? "right" : "left"}>
+                  <div className="sa-feature-copy">
+                    <h3 className="sa-h4 sa-feature-title">
+                      <span className="sa-feature-no">0{i + 1}</span>
                       {f.title}
                     </h3>
-                    <p className="agy-body muted">{f.desc}</p>
+                    <p className="sa-body muted">{f.desc}</p>
                   </div>
-                  <div className="agy-feature-media">
+                  <div className="sa-feature-media">
                     {f.media === "rack" && <RackDemo />}
                     {f.media === "term" && <TerminalDemo />}
                     {f.media === "trace" && <TraceDemo />}
@@ -294,11 +294,11 @@ export default function Landing() {
                 </div>
               </Reveal>
             ))}
-            <div className="agy-feature-cta">
-              <Link href="/app" className="agy-btn agy-btn--primary">
+            <div className="sa-feature-cta">
+              <Link href="/app" className="sa-btn sa-btn--primary">
                 Открыть симулятор
               </Link>
-              <Link href="/documentation" className="agy-btn agy-btn--secondary">
+              <Link href="/documentation" className="sa-btn sa-btn--secondary">
                 Начать с документации
               </Link>
             </div>
@@ -310,11 +310,11 @@ export default function Landing() {
       <UseCaseSlider />
 
       {/* ================= SOLUTIONS (морф-частицы) ================= */}
-      <section className="agy-solutions">
-        <div className="agy-container">
+      <section className="sa-solutions">
+        <div className="sa-container">
           <Reveal>
-          <div className="agy-solution agy-solution--flip">
-            <div className="agy-solution-bg left">
+          <div className="sa-solution sa-solution--flip">
+            <div className="sa-solution-bg left">
               <ParticleField
                 density={1300}
                 particleScale={0.42}
@@ -326,19 +326,19 @@ export default function Landing() {
                 colors={[0x676a72, 0xf84242, 0x2c64ed]}
               />
             </div>
-            <div className="agy-solution-content">
-              <p className="agy-small muted">Бесплатно · open source · MIT</p>
-              <p className="agy-h4">Для инженеров</p>
-              <p className="agy-h3 sub">Поднимите свою лабораторию</p>
-              <Link href="/app" className="agy-btn agy-btn--primary">
+            <div className="sa-solution-content">
+              <p className="sa-small muted">Бесплатно · open source · MIT</p>
+              <p className="sa-h4">Для инженеров</p>
+              <p className="sa-h3 sub">Поднимите свою лабораторию</p>
+              <Link href="/app" className="sa-btn sa-btn--primary">
                 Открыть симулятор
               </Link>
             </div>
           </div>
           </Reveal>
           <Reveal>
-          <div className="agy-solution">
-            <div className="agy-solution-bg right">
+          <div className="sa-solution">
+            <div className="sa-solution-bg right">
               <ParticleField
                 density={1300}
                 particleScale={0.42}
@@ -350,11 +350,11 @@ export default function Landing() {
                 colors={[0x676a72, 0xffcf03, 0x188038]}
               />
             </div>
-            <div className="agy-solution-content">
-              <p className="agy-small muted">Лаборатории и автогрейдер включены</p>
-              <p className="agy-h4">Для классов</p>
-              <p className="agy-h3 sub">Вся аудитория — за одним стендом</p>
-              <Link href="/documentation" className="agy-btn agy-btn--secondary">
+            <div className="sa-solution-content">
+              <p className="sa-small muted">Лаборатории и автогрейдер включены</p>
+              <p className="sa-h4">Для классов</p>
+              <p className="sa-h3 sub">Вся аудитория — за одним стендом</p>
+              <Link href="/documentation" className="sa-btn sa-btn--secondary">
                 Методика в документации
               </Link>
             </div>
@@ -364,12 +364,12 @@ export default function Landing() {
       </section>
 
       {/* ================= RELEASES (блог-карточки) ================= */}
-      <section className="agy-releases" id="releases">
-        <div className="agy-container">
-          <div className="agy-releases-head">
-            <h2 className="agy-h4">Последние релизы</h2>
+      <section className="sa-releases" id="releases">
+        <div className="sa-container">
+          <div className="sa-releases-head">
+            <h2 className="sa-h4">Последние релизы</h2>
             <a
-              className="agy-link"
+              className="sa-link"
               href="https://github.com/saaae1337/SA-Labs/blob/main/CHANGELOG.md"
               target="_blank"
               rel="noopener noreferrer"
@@ -378,24 +378,24 @@ export default function Landing() {
               <span className="material-symbols-rounded">arrow_outward</span>
             </a>
           </div>
-          <div className="agy-release-grid">
+          <div className="sa-release-grid">
             {RELEASES.map((r, i) => (
               <Reveal key={r.title} delay={i * 90}>
               <a
-                className="agy-release-card"
+                className="sa-release-card"
                 href="https://github.com/saaae1337/SA-Labs/blob/main/CHANGELOG.md"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <span className="agy-release-cover" data-tag={r.tag} aria-hidden="true">
-                  <span className="agy-release-cover-ico material-symbols-rounded">{r.icon}</span>
+                <span className="sa-release-cover" data-tag={r.tag} aria-hidden="true">
+                  <span className="sa-release-cover-ico material-symbols-rounded">{r.icon}</span>
                 </span>
-                <span className="agy-release-meta">
-                  <span className="agy-chip">{r.tag}</span>
+                <span className="sa-release-meta">
+                  <span className="sa-chip">{r.tag}</span>
                   <time>{r.date}</time>
                 </span>
-                <span className="agy-release-title">{r.title}</span>
-                <span className="agy-release-desc">{r.desc}</span>
+                <span className="sa-release-title">{r.title}</span>
+                <span className="sa-release-desc">{r.desc}</span>
               </a>
               </Reveal>
             ))}
@@ -404,20 +404,20 @@ export default function Landing() {
       </section>
 
       {/* ================= FOLLOW (newsletter-аналог) ================= */}
-      <section className="agy-follow">
-        <div className="agy-container">
+      <section className="sa-follow">
+        <div className="sa-container">
           <Reveal>
-          <div className="agy-follow-box">
-            <h2 className="agy-h4">Будьте в курсе релизов SA Labs</h2>
-            <p className="agy-body muted agy-follow-sub">
+          <div className="sa-follow-box">
+            <h2 className="sa-h4">Будьте в курсе релизов SA Labs</h2>
+            <p className="sa-body muted sa-follow-sub">
               Новые лаборатории, CLI и ядро — каждый спринт. Релизы выходят в GitHub Releases.
             </p>
-            <div className="agy-follow-chips" role="group" aria-label="Темы обновлений">
+            <div className="sa-follow-chips" role="group" aria-label="Темы обновлений">
               {FOLLOW_CHIPS.map((c) => (
                 <button
                   key={c}
                   type="button"
-                  className={`agy-follow-chip${followChip === c ? " on" : ""}`}
+                  className={`sa-follow-chip${followChip === c ? " on" : ""}`}
                   onClick={() => setFollowChip(c)}
                 >
                   {followChip === c && <span className="material-symbols-rounded">check</span>}
@@ -426,26 +426,26 @@ export default function Landing() {
               ))}
             </div>
             <a
-              className="agy-follow-input"
+              className="sa-follow-input"
               href="https://github.com/saaae1337/SA-Labs/releases"
               target="_blank"
               rel="noopener noreferrer"
             >
-              <span className="agy-follow-url">github.com/saaae1337/SA-Labs/releases</span>
-              <span className="agy-follow-btn">
+              <span className="sa-follow-url">github.com/saaae1337/SA-Labs/releases</span>
+              <span className="sa-follow-btn">
                 Watch
                 <span className="material-symbols-rounded">notifications</span>
               </span>
             </a>
-            <p className="agy-small muted">Watch на GitHub — и уведомления о новых релизах придут вам.</p>
+            <p className="sa-small muted">Watch на GitHub — и уведомления о новых релизах придут вам.</p>
           </div>
           </Reveal>
         </div>
       </section>
 
       {/* ================= DOWNLOAD (тёмная секция с частицами) ================= */}
-      <section className="agy-download">
-        <div className="agy-download-bg">
+      <section className="sa-download">
+        <div className="sa-download-bg">
           <ParticleField
             dark
             density={220}
@@ -456,15 +456,15 @@ export default function Landing() {
             ringDisplacement={0.23}
           />
         </div>
-        <div className="agy-download-content">
-          <Typed as="p" className="agy-h3" text="Запустите SA Labs локально" cursorPersists />
-          <div className="agy-download-cta">
-            <Link href="/app" className="agy-btn agy-btn--primary-inverse">
+        <div className="sa-download-content">
+          <Typed as="p" className="sa-h3" text="Запустите SA Labs локально" cursorPersists />
+          <div className="sa-download-cta">
+            <Link href="/app" className="sa-btn sa-btn--primary-inverse">
               Открыть симулятор
             </Link>
             <CloneButton />
           </div>
-          <p className="agy-download-note agy-small">Node.js 20+ · npm install · npm run dev · PWA работает офлайн</p>
+          <p className="sa-download-note sa-small">Node.js 20+ · npm install · npm run dev · PWA работает офлайн</p>
         </div>
       </section>
 

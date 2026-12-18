@@ -8,9 +8,9 @@ const Simulator = NextDynamic(() => import("@/components/sim/Simulator"), {
     <div
       style={{
         display: "flex", alignItems: "center", justifyContent: "center", height: "100vh",
-        color: "#9C947F", fontFamily: "var(--font-mono), monospace",
+        color: "#6F7480", fontFamily: "var(--font-mono), monospace",
         fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase",
-        background: "#E6E1D3",
+        background: "#F3F5FA",
       }}
     >
       Инициализация SA Labs…

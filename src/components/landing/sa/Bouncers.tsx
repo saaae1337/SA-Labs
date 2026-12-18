@@ -1,6 +1,6 @@
 "use client";
 
-/* «Пружинки» — волна иконок как data-bouncer-list на antigravity.google:
+/* «Пружинки» — волна иконок возможностей:
    ряд системных иконок идёт синусоидой (y = sin((x+phase)/w·2π)·35),
    ряд медленно уплывает влево при скролле, стартует при входе в вьюпорт. */
 
@@ -33,7 +33,7 @@ export default function Bouncers() {
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    const items = Array.from(list.querySelectorAll<HTMLElement>(".agy-bouncer"));
+    const items = Array.from(list.querySelectorAll<HTMLElement>(".sa-bouncer"));
     if (items.length === 0) return;
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -89,9 +89,9 @@ export default function Bouncers() {
   }, []);
 
   return (
-    <ul className="agy-bouncers" ref={listRef} aria-hidden="true">
+    <ul className="sa-bouncers" ref={listRef} aria-hidden="true">
       {ICONS.map((icon) => (
-        <li key={icon} className="agy-bouncer">
+        <li key={icon} className="sa-bouncer">
           <span className="material-symbols-rounded">{icon}</span>
         </li>
       ))}
