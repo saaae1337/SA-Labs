@@ -11,7 +11,7 @@ export default function Footer() {
     <footer className="sa-footer">
       <div className="sa-container">
         <div className="sa-footer-grid">
-          <p className="sa-footer-title">Experience liftoff для сисадминов</p>
+          <p className="sa-footer-title">Соберите сеть руками — и поймите, как она работает</p>
           <nav className="sa-footer-col" aria-label="Продукт">
             <p className="sa-caption">Продукт</p>
             <Link href="/app">Симулятор</Link>

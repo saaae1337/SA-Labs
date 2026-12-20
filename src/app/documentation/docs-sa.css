@@ -115,8 +115,162 @@
 .sa-docs-nav .no { font-family: var(--sa-mono); font-size: 11px; color: var(--sa-ink-3); letter-spacing: 0.06em; }
 .sa-docs-nav-empty { font-size: 13.5px; color: var(--sa-ink-3); padding: 8px 11px; margin: 0; }
 
+/* инструменты оглавления: «открыто N» + всё/ничего */
+.sa-docs-nav-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 0;
+}
+.sa-docs-open-count {
+  font-family: var(--sa-mono);
+  font-size: 11px;
+  color: var(--sa-ink-3);
+  letter-spacing: 0.04em;
+}
+.sa-docs-nav-btns { display: flex; gap: 6px; }
+.sa-docs-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 9px 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--sa-line-2);
+  background: var(--sa-white);
+  color: var(--sa-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 0.18s, color 0.18s, border-color 0.18s;
+}
+.sa-docs-nav-btn:hover:not(:disabled) { background: var(--sa-surface-2); color: var(--sa-ink); border-color: var(--sa-ink-3); }
+.sa-docs-nav-btn:disabled { opacity: 0.45; cursor: default; }
+.sa-docs-nav-btn .material-symbols-rounded { font-size: 15px; }
+.sa-docs-nav-note {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--sa-ink-3);
+  padding: 0 6px;
+  margin: 0;
+  border-top: 1px dashed var(--sa-line-2);
+  padding-top: 8px;
+}
+
 /* ---------- статья ---------- */
 .sa-docs-article { min-width: 0; }
+
+/* вводный абзац про сворачивание */
+.sa-docs-intro {
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: var(--sa-ink-2);
+  border: 1px dashed var(--sa-line-2);
+  border-radius: 14px;
+  background: var(--sa-surface);
+  padding: 12px 18px;
+  margin: 0 0 18px;
+  max-width: none;
+}
+
+/* ---------- сворачиваемый раздел (первый уровень) ---------- */
+.sa-doc-sec {
+  border-top: 1px solid var(--sa-line);
+  scroll-margin-top: 118px;
+}
+.sa-doc-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 6px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  border-radius: 14px;
+  transition: background 0.18s;
+}
+.sa-doc-sec-head::-webkit-details-marker { display: none; }
+.sa-doc-sec-head:hover { background: var(--sa-surface); }
+.sa-doc-sec-head .no {
+  font-family: var(--sa-mono);
+  font-size: 13px;
+  color: var(--sa-accent);
+  letter-spacing: 0.1em;
+  flex: 0 0 auto;
+}
+.sa-doc-sec-head .t {
+  font-size: clamp(22px, 2.4vw, 32px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--sa-ink);
+  min-width: 0;
+}
+.sa-doc-sec-head .hint {
+  font-size: 13.5px;
+  color: var(--sa-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-left: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.sa-doc-sec-head .chev {
+  flex: 0 0 auto;
+  font-size: 26px;
+  color: var(--sa-ink-3);
+  transition: transform 0.3s cubic-bezier(0.3, 0.7, 0.2, 1), color 0.2s;
+  margin-left: 4px;
+}
+.sa-doc-sec.open .sa-doc-sec-head .chev { transform: rotate(180deg); color: var(--sa-accent); }
+.sa-doc-sec-head:hover .chev { color: var(--sa-ink); }
+
+/* тело раздела: выезжает при раскрытии */
+.sa-doc-sec-body {
+  padding: 2px 6px clamp(30px, 3.6vw, 52px);
+}
+.sa-doc-sec:not(.open) .sa-doc-sec-body { display: none; }
+
+/* ---------- сворачиваемый подраздел (второй уровень) ---------- */
+.sa-doc-fold {
+  border: 1px solid var(--sa-line);
+  border-radius: 14px;
+  background: var(--sa-surface);
+  margin: 14px 0;
+  overflow: hidden;
+  max-width: 880px;
+}
+.sa-doc-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 15px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--sa-ink);
+  transition: background 0.18s;
+}
+.sa-doc-fold > summary::-webkit-details-marker { display: none; }
+.sa-doc-fold > summary:hover { background: var(--sa-surface-2); }
+.sa-doc-fold .chev {
+  font-size: 20px;
+  color: var(--sa-ink-3);
+  transition: transform 0.25s cubic-bezier(0.3, 0.7, 0.2, 1);
+  flex: 0 0 auto;
+}
+.sa-doc-fold[open] > summary .chev { transform: rotate(90deg); color: var(--sa-accent); }
+.sa-doc-fold-body {
+  padding: 2px 16px 14px;
+  border-top: 1px solid var(--sa-line);
+}
+.sa-doc-fold-body p { font-size: 15.5px; }
+.sa-doc-fold-body .sa-doc-note { background: var(--sa-white); }
+
+/* ---------- прочие блоки статьи ---------- */
 .sa-doc-section {
   padding: clamp(38px, 4.6vw, 68px) 0 clamp(30px, 3.6vw, 52px);
   border-top: 1px solid var(--sa-line);
@@ -284,7 +438,7 @@
 .sa-doc-table tr:last-child td { border-bottom: none; }
 .sa-doc-table tbody tr { transition: background 0.18s; }
 .sa-doc-table tbody tr:hover { background: var(--sa-surface); }
-.sa-doc-table td:first-child { color: var(--sa-ink); font-weight: 500; white-space: nowrap; }
+.sa-doc-table td:first-child, .sa-doc-table td.first { color: var(--sa-ink); font-weight: 500; }
 .sa-doc-table td.mono { font-family: var(--sa-mono); font-size: 13px; color: var(--sa-ink); white-space: nowrap; }
 
 /* ---------- callout-подсказки ---------- */
@@ -396,4 +550,26 @@
   .sa-docs-top { right: 14px; bottom: 14px; }
   .sa-doc-table td, .sa-doc-table th { padding: 10px 13px; }
   .sa-docs-article code { white-space: normal; }
+  .sa-doc-sec-head { gap: 10px; }
+  .sa-doc-sec-head .hint { display: none; }
+  .sa-doc-sec-head .t { font-size: 19px; }
+  .sa-doc-sec-body { padding-inline: 2px; }
+  .sa-doc-fold-body { padding-inline: 12px; }
+}
+
+/* ---------- печать: оглавление скрыто, код не режется ----------
+   Разделы разворачиваются целиком в обработчике beforeprint. */
+@media print {
+  .sa-docs-side,
+  .sa-docs-toc-mobile,
+  .sa-docs-top,
+  .sa-docs-cta,
+  .sa-docs-intro,
+  .sa-header { display: none !important; }
+  .sa-docs-hero { padding-top: 0; }
+  .sa-docs-layout { display: block; }
+  .sa-doc-sec { border-top: 1px solid #ccc; }
+  .sa-doc-code pre { white-space: pre-wrap; }
+  .sa-doc-code-copy { display: none; }
+  .sa-footer-mark { display: none; }
 }

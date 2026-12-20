@@ -14,18 +14,21 @@ const SLIDES = [
   {
     id: "sysadmin",
     title: "Сисадмин",
+    tags: ["VLAN", "DHCP", "NAT"],
     copy: "Домашняя и офисная сеть как в жизни: VLAN на доступных коммутаторах, DHCP-аренды, masquerade на gw-01 и честный «порт закрыт», когда служба не слушает.",
     scene: "office",
   },
   {
     id: "neteng",
     title: "Сетевой инженер",
+    tags: ["OSPF", "STP", "ACL"],
     copy: "OSPF: hello-пакеты, смежности, лавина LSDB и SPF-Дейкстра — с show ip ospf neighbor/database. STP с таймерами и ACL standard/extended на реальном потоке кадров.",
     scene: "ospf",
   },
   {
     id: "teacher",
     title: "Преподаватель",
+    tags: ["34 миссии", "экзамен", "автогрейдер"],
     copy: "34 миссии в 13 лабораториях с автопроверкой конечного состояния сети: режим экзамена с таймером, генератор неисправностей, снимки с диффом и откатом.",
     scene: "class",
   },
@@ -208,11 +211,11 @@ export default function UseCaseSlider() {
         <div className="sa-usecases-head">
           <h2 className="sa-h4">
             <span>Построен для практиков</span>
-            <span className="muted">в эпоху рук на клавиатуре</span>
+            <span className="muted">сисадмин · сетевой инженер · преподаватель</span>
           </h2>
           <p className="sa-body muted">
-            SA Labs доверяют там, где важна правда о сети: сисадмины, сетевые инженеры и преподаватели — каждый
-            работает в своём сценарии, а пакет всегда считается по-настоящему.
+            SA Labs доверяют там, где важна правда о сети: каждый работает в своём сценарии,
+            а пакет всегда считается по-настоящему — по таблицам, TTL и таймерам.
           </p>
         </div>
         </Reveal>
@@ -250,6 +253,13 @@ export default function UseCaseSlider() {
                   <Scene kind={s.scene} />
                 </div>
                 <div className="sa-slide-overlay">
+                  <span className="sa-slide-tags">
+                    {s.tags.map((t) => (
+                      <span key={t} className="sa-chip">
+                        {t}
+                      </span>
+                    ))}
+                  </span>
                   <Typed text={s.title} className="sa-h4" cursorPersists />
                 </div>
               </div>

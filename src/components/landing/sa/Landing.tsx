@@ -17,10 +17,17 @@ import Reveal from "./Reveal";
 import Footer from "./Footer";
 import { TerminalDemo, TraceDemo, MissionDemo, RackDemo } from "./MediaDemos";
 
-/* ---------- кнопка «скопировать git clone’» ---------- */
-function CloneButton() {
+/* ---------- карточка установки в download-секции ---------- */
+const INSTALL_LINES: Array<[string, string]> = [
+  ["1", "git clone https://github.com/saaae1337/SA-Labs.git"],
+  ["2", "cd SA-Labs"],
+  ["3", "npm install"],
+  ["4", "npm run dev"],
+];
+
+function InstallCard() {
   const [copied, setCopied] = useState(false);
-  const cmd = "git clone https://github.com/saaae1337/SA-Labs.git";
+  const cmd = INSTALL_LINES.map(([, c]) => c).join("\n");
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(cmd);
@@ -31,10 +38,36 @@ function CloneButton() {
     setTimeout(() => setCopied(false), 2200);
   };
   return (
-    <button type="button" className="sa-btn sa-btn--secondary-inverse" onClick={copy}>
-      <span className="material-symbols-rounded">{copied ? "check" : "content_copy"}</span>
-      {copied ? "Скопировано!" : "git clone SA-Labs"}
-    </button>
+    <div className="sa-install-card">
+      <div className="sa-install-head">
+        <span>bash · установка за минуту</span>
+        <button type="button" className="sa-install-copy" onClick={copy}>
+          <span className="material-symbols-rounded">{copied ? "check" : "content_copy"}</span>
+          {copied ? "Скопировано" : "Копировать"}
+        </button>
+      </div>
+      {INSTALL_LINES.map(([no, line]) => (
+        <div className="sa-install-line" key={no}>
+          <span className="no">{no}</span>
+          <span>
+            {line.startsWith("git") ? (
+              <>
+                <b>git clone</b>
+                {line.slice("git clone".length)}
+              </>
+            ) : line.startsWith("npm run") ? (
+              <>
+                <b>npm run</b>
+                {line.slice("npm run".length)}
+              </>
+            ) : (
+              line
+            )}
+          </span>
+        </div>
+      ))}
+      <div className="sa-install-foot">http://localhost:3000 — лендинг, документация и симулятор</div>
+    </div>
   );
 }
 
@@ -113,6 +146,13 @@ function ShareLink() {
 }
 
 /* ---------- данные секций ---------- */
+
+const HERO_STATS = [
+  { v: "268", l: "автотестов DES-ядра" },
+  { v: "34", l: "миссии в 13 лабораториях" },
+  { v: "19", l: "типов кабелей и разъёмов" },
+  { v: "7", l: "CLI: IOS, RouterOS, Linux…" },
+];
 
 const FEATURES = [
   {
@@ -246,6 +286,14 @@ export default function Landing() {
               arrow_forward
             </span>
           </Link>
+          <div className="sa-hero-stats" aria-label="SA Labs в цифрах">
+            {HERO_STATS.map((s) => (
+              <div className="sa-hero-stat" key={s.l}>
+                <b>{s.v}</b>
+                <span>{s.l}</span>
+              </div>
+            ))}
+          </div>
           <ShareLink />
         </div>
       </section>
@@ -274,6 +322,14 @@ export default function Landing() {
       {/* ================= FEATURES ================= */}
       <section className="sa-features" id="features">
         <div className="sa-container">
+          <div className="sa-section-head">
+            <p className="sa-eyebrow">Возможности</p>
+            <h2 className="sa-h2">Всё, что делает сисадмин, — в одном стенде</h2>
+            <p className="sa-body muted">
+              От розетки PDU и витой пары до OSPF и веб-интерфейсов: каждый инструмент симулятора
+              про одно — показать сеть так, как её видит настоящее устройство.
+            </p>
+          </div>
           <div className="sa-feature-list">
             {FEATURES.map((f, i) => (
               <Reveal className="sa-feature-reveal" key={f.id}>
@@ -316,14 +372,14 @@ export default function Landing() {
           <div className="sa-solution sa-solution--flip">
             <div className="sa-solution-bg left">
               <ParticleField
-                density={1300}
-                particleScale={0.42}
+                density={950}
+                particleScale={0.58}
                 glyph="server"
-                glyphZoom={3.1}
+                glyphZoom={2.5}
                 ringRadius={0.24}
                 ringWidth2={0.12}
                 ringDisplacement={0.3}
-                colors={[0x676a72, 0xf84242, 0x2c64ed]}
+                colors={[0x454b57, 0x0b7d67, 0x53c7ae]}
               />
             </div>
             <div className="sa-solution-content">
@@ -340,14 +396,14 @@ export default function Landing() {
           <div className="sa-solution">
             <div className="sa-solution-bg right">
               <ParticleField
-                density={1300}
-                particleScale={0.42}
+                density={950}
+                particleScale={0.58}
                 glyph="cube"
-                glyphZoom={3.1}
+                glyphZoom={2.5}
                 ringRadius={0.24}
                 ringWidth2={0.12}
                 ringDisplacement={0.3}
-                colors={[0x676a72, 0xffcf03, 0x188038]}
+                colors={[0x454b57, 0xf5b81c, 0x148a50]}
               />
             </div>
             <div className="sa-solution-content">
@@ -366,8 +422,11 @@ export default function Landing() {
       {/* ================= RELEASES (блог-карточки) ================= */}
       <section className="sa-releases" id="releases">
         <div className="sa-container">
-          <div className="sa-releases-head">
-            <h2 className="sa-h4">Последние релизы</h2>
+          <div className="sa-section-head-row">
+            <div className="sa-section-head">
+              <p className="sa-eyebrow">Релизы</p>
+              <h2 className="sa-h2">Что нового</h2>
+            </div>
             <a
               className="sa-link"
               href="https://github.com/saaae1337/SA-Labs/blob/main/CHANGELOG.md"
@@ -408,6 +467,7 @@ export default function Landing() {
         <div className="sa-container">
           <Reveal>
           <div className="sa-follow-box">
+            <p className="sa-eyebrow">Не пропустить</p>
             <h2 className="sa-h4">Будьте в курсе релизов SA Labs</h2>
             <p className="sa-body muted sa-follow-sub">
               Новые лаборатории, CLI и ядро — каждый спринт. Релизы выходят в GitHub Releases.
@@ -457,14 +517,20 @@ export default function Landing() {
           />
         </div>
         <div className="sa-download-content">
-          <Typed as="p" className="sa-h3" text="Запустите SA Labs локально" cursorPersists />
-          <div className="sa-download-cta">
-            <Link href="/app" className="sa-btn sa-btn--primary-inverse">
-              Открыть симулятор
-            </Link>
-            <CloneButton />
+          <div className="sa-download-left">
+            <Typed as="h2" className="sa-h2" text="Запустите SA Labs локально" cursorPersists />
+            <p className="sa-body" style={{ color: "rgba(228, 233, 241, 0.72)", maxWidth: 460 }}>
+              Открытый код под MIT: клонируйте репозиторий, поднимите дев-сервер —
+              и симулятор работает даже без интернета как PWA.
+            </p>
+            <div className="sa-download-cta">
+              <Link href="/app" className="sa-btn sa-btn--primary-inverse">
+                Открыть симулятор
+              </Link>
+            </div>
+            <p className="sa-download-note">Node.js 20+ · npm · PWA работает офлайн</p>
           </div>
-          <p className="sa-download-note sa-small">Node.js 20+ · npm install · npm run dev · PWA работает офлайн</p>
+          <InstallCard />
         </div>
       </section>
 

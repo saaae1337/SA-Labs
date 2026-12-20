@@ -1,9 +1,10 @@
 "use client";
 
 /* «Демо-стенд» — живая топология вместо статичного скриншота:
-   это большой ЧЁРНЫЙ блок с радужной живой графикой. Настоящая иерархия сети:
-   inet → gw-01 → sw-core → доступные коммутаторы → 17 устройств. Пакеты
-   светятся фирменными цветами SA, узлы притягиваются к курсору, клик — ping-волна. */
+   тёмный «плеер» в палитре Workbench. Настоящая иерархия сети:
+   inet → gw-01 → sw-core → доступные коммутаторы → конечные устройства.
+   Пакеты светятся фирменными цветами SA, узлы притягиваются к курсору,
+   клик — ping-волна. */
 
 import { useEffect, useRef, useState } from "react";
 
@@ -35,17 +36,18 @@ interface Burst {
   alpha: number;
 }
 
+/* цвета ролей — в фирменной палитре Workbench: бирюза · зелёный · янтарь · коралл */
 const KIND_COLOR: Record<Node["kind"], string> = {
-  inet: "#7EB6E8",
-  router: "#2E7DD1",
+  inet: "#8A94A6",
+  router: "#0B7D67",
   switch: "#148A50",
   server: "#F5B81C",
   pc: "#E5484D",
-  wifi: "#E5484D",
+  wifi: "#53C7AE",
   nas: "#9aa0a6",
 };
 
-const PACKET_COLORS = ["#2E7DD1", "#E5484D", "#F5B81C", "#148A50"];
+const PACKET_COLORS = ["#0B7D67", "#E5484D", "#F5B81C", "#148A50"];
 
 function buildTopology(): { nodes: Node[]; links: [number, number][] } {
   const defs: Array<[string, Node["kind"], number, number]> = [
@@ -291,7 +293,7 @@ export default function TopologyDemo() {
         }
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(126, 182, 232,${b.alpha})`;
+        ctx.strokeStyle = `rgba(83, 199, 174,${b.alpha})`;
         ctx.lineWidth = 2;
         ctx.stroke();
       }
@@ -327,7 +329,7 @@ export default function TopologyDemo() {
             b: dir ? bi : ai,
             t: 0,
             speed: 0.5,
-            color: "#7EB6E8",
+            color: "#53C7AE",
             size: 3,
           });
           void k;
