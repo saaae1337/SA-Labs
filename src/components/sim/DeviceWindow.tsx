@@ -11,6 +11,7 @@ import { CONNECTOR_LABEL, CPU_MODELS, RAM_KITS, DISK_KITS, GPU_MODELS } from "@/
 import { deviceIcon, ConnectorGlyph, IconTerminal, IconCog } from "./icons";
 import PveApp from "./PveWebUI";
 import WindowsDesktop from "./WindowsDesktop";
+import PhoneScreen from "./PhoneScreen";
 
 const TABS: { id: string; title: string }[] = [
   { id: "overview", title: "Обзор" },
@@ -20,6 +21,7 @@ const TABS: { id: string; title: string }[] = [
   { id: "hw", title: "Железо" },
   { id: "system", title: "Система" },
   { id: "desktop", title: "Рабочий стол" },
+  { id: "screen", title: "Экран" },
   { id: "proxmox", title: "Proxmox VE" },
 ];
 
@@ -130,9 +132,11 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
   const hw = tables?.hardware;
 
   const isWindowsOs = !!node.os?.includes("Windows");
+  const isPhone = node.type === "phone";
   const visibleTabs = TABS.filter((t) => {
     if (t.id === "proxmox") return node.type === "proxmox";
     if (t.id === "desktop") return isWindowsOs;
+    if (t.id === "screen") return isPhone;
     if (t.id === "hw") return UPGRADABLE.has(node.type) || node.type === "server";
     if (t.id === "services") return !!node.services || node.type === "server" || node.type === "nas" || node.type === "pi" || node.type === "proxmox";
     return true;
@@ -338,6 +342,12 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
         {win.tab === "desktop" && isWindowsOs && (
           <div className="dw-windesk-host">
             <WindowsDesktop nodeId={node.id} />
+          </div>
+        )}
+
+        {win.tab === "screen" && isPhone && (
+          <div className="dw-phone-host">
+            <PhoneScreen nodeId={node.id} />
           </div>
         )}
 

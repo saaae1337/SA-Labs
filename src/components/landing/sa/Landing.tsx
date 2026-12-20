@@ -120,31 +120,6 @@ function LogoContextMenu() {
   );
 }
 
-/* ---------- «отправить ссылку» на мобильном ---------- */
-function ShareLink() {
-  const [state, setState] = useState<"idle" | "done">("idle");
-  const share = async () => {
-    const url = "https://github.com/saaae1337/SA-Labs";
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: "SA Labs", url });
-      } else {
-        await navigator.clipboard.writeText(url);
-      }
-      setState("done");
-      setTimeout(() => setState("idle"), 2000);
-    } catch {
-      /* пользователь отменил */
-    }
-  };
-  return (
-    <button type="button" className="sa-share" onClick={share}>
-      <span className="material-symbols-rounded">{state === "done" ? "check" : "ios_share"}</span>
-      {state === "done" ? "Ссылка скопирована!" : "Отправить ссылку на рабочий стол"}
-    </button>
-  );
-}
-
 /* ---------- данные секций ---------- */
 
 const HERO_STATS = [
@@ -186,28 +161,28 @@ const RELEASES = [
     tag: "Продукт",
     date: "17 дек 2026",
     title: "Proxmox VE от входа до noVNC-консоли",
-    desc: "Веб-интерфейс на :8006, дерево ресурсов, мастера VM/CT, запуск гостя и shell внутри — ВМ и LXC становятся полноправными узлами сети.",
+    desc: "Веб-интерфейс на :8006, дерево ресурсов, мастера VM/CT, shell внутри гостя.",
     icon: "dns",
   },
   {
     tag: "CLI",
     date: "v7.0",
     title: "Windows Server 2022, RDP и кабельный цех",
-    desc: "Установка ОС на голое железо, PowerShell и netsh, mstsc-сессия; 19 кабелей с разъёмами RJ45/SFP+/USB/IEC и согласованием скорости.",
+    desc: "Установка ОС на голое железо, PowerShell и netsh, mstsc-сессия; 19 кабелей с разъёмами.",
     icon: "terminal",
   },
   {
     tag: "Роутеры",
     date: "v5.0",
     title: "MikroTik hEX и OpenWrt 23.05",
-    desc: "Аутентичный RouterOS 7: дерево меню, NAT, /export, WebFig. OpenWrt на Raspberry Pi: uci, LuCI на :80 — как на настоящем железе.",
+    desc: "Аутентичный RouterOS 7: дерево меню, NAT, /export, WebFig. OpenWrt: uci, LuCI на :80.",
     icon: "router",
   },
   {
     tag: "Инфраструктура",
     date: "v0.1713",
     title: "CI и ядро под наблюдением",
-    desc: "GitHub Actions: typecheck → 268 интеграционных проверок DES-ядра → production-build на каждый push. Шаблоны issues и PR.",
+    desc: "GitHub Actions: typecheck → 268 проверок DES-ядра → production-build на каждый push.",
     icon: "hub",
   },
 ];
@@ -280,7 +255,7 @@ export default function Landing() {
               <span className="material-symbols-rounded ico-green">lan</span>
             </span>
             <span className="sa-hero-banner-text">
-              Преподавателям и самоучкам — <b>готовые лабы</b> и автопроверка
+              <b>Готовые лаборатории</b> с автопроверкой
             </span>
             <span className="sa-hero-banner-go material-symbols-rounded" aria-hidden="true">
               arrow_forward
@@ -294,7 +269,6 @@ export default function Landing() {
               </div>
             ))}
           </div>
-          <ShareLink />
         </div>
       </section>
 
@@ -325,10 +299,6 @@ export default function Landing() {
           <div className="sa-section-head">
             <p className="sa-eyebrow">Возможности</p>
             <h2 className="sa-h2">Всё, что делает сисадмин, — в одном стенде</h2>
-            <p className="sa-body muted">
-              От розетки PDU и витой пары до OSPF и веб-интерфейсов: каждый инструмент симулятора
-              про одно — показать сеть так, как её видит настоящее устройство.
-            </p>
           </div>
           <div className="sa-feature-list">
             {FEATURES.map((f, i) => (
@@ -469,9 +439,6 @@ export default function Landing() {
           <div className="sa-follow-box">
             <p className="sa-eyebrow">Не пропустить</p>
             <h2 className="sa-h4">Будьте в курсе релизов SA Labs</h2>
-            <p className="sa-body muted sa-follow-sub">
-              Новые лаборатории, CLI и ядро — каждый спринт. Релизы выходят в GitHub Releases.
-            </p>
             <div className="sa-follow-chips" role="group" aria-label="Темы обновлений">
               {FOLLOW_CHIPS.map((c) => (
                 <button
@@ -497,7 +464,6 @@ export default function Landing() {
                 <span className="material-symbols-rounded">notifications</span>
               </span>
             </a>
-            <p className="sa-small muted">Watch на GitHub — и уведомления о новых релизах придут вам.</p>
           </div>
           </Reveal>
         </div>
@@ -519,16 +485,11 @@ export default function Landing() {
         <div className="sa-download-content">
           <div className="sa-download-left">
             <Typed as="h2" className="sa-h2" text="Запустите SA Labs локально" cursorPersists />
-            <p className="sa-body" style={{ color: "rgba(228, 233, 241, 0.72)", maxWidth: 460 }}>
-              Открытый код под MIT: клонируйте репозиторий, поднимите дев-сервер —
-              и симулятор работает даже без интернета как PWA.
-            </p>
             <div className="sa-download-cta">
               <Link href="/app" className="sa-btn sa-btn--primary-inverse">
                 Открыть симулятор
               </Link>
             </div>
-            <p className="sa-download-note">Node.js 20+ · npm · PWA работает офлайн</p>
           </div>
           <InstallCard />
         </div>

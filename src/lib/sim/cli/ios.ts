@@ -263,6 +263,7 @@ const CMD: CmdDef[] = [
   { words: "show interfaces status", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Таблица портов: порт, разъём, согласование, VLAN, статус", exec: execShowIfStatus },
   { words: "show cdp neighbors [detail]", modes: ["priv", "user"], help: "Соседи по CDP (по физическим кабелям)", exec: execShowCdp },
   { words: "show cdp neighbors", modes: ["priv", "user"], help: "Соседи по CDP", exec: execShowCdp },
+  { words: "show lldp neighbors", modes: ["priv", "user"], help: "Соседи по LLDP (протокол 802.1AB, живая таблица)", exec: execShowLldp },
   { words: "show arp", modes: ["priv", "user"], kinds: ["router", "switch-l3", "cloud"], help: "ARP-таблица", exec: execShowArp },
   { words: "show mac address-table", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Таблица MAC-адресов", exec: execShowMac },
   { words: "show vlan brief", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Список VLAN", exec: execShowVlan },
@@ -1211,6 +1212,33 @@ function execShowCdp(d: IosDev, _a: Record<string, string>, raw: string): string
   for (const r of rows) {
     out.push(`${r.peer.padEnd(16)} ${fullIfName(r.local).padEnd(17)} ${String(150).padEnd(10)} ${"R S".padEnd(11)} ${"SA Labs".padEnd(16)} ${fullIfName(r.peerPort)}`);
   }
+  return out;
+}
+
+/** show lldp neighbors — живая таблица соседей, собранная протоколом 802.1AB */
+function execShowLldp(d: IosDev): string[] {
+  const out: string[] = [];
+  const now = d.ctx.now();
+  const nbMap = (d as unknown as { lldpNb?: Map<string, { sysName: string; portId: string; sysDesc: string; at: number; expires: number }> }).lldpNb;
+  const rows: { local: string; sysName: string; portId: string; ttl: number; desc: string }[] = [];
+  for (const [local, nb] of nbMap?.entries() || []) {
+    if (nb.expires <= now) continue;
+    rows.push({ local, sysName: nb.sysName, portId: nb.portId, ttl: Math.round((nb.expires - now) / 1000), desc: nb.sysDesc });
+  }
+  rows.sort((a, b) => a.local.localeCompare(b.local, undefined, { numeric: true }));
+  out.push("Device ID        Local Intf           Hold-time  Capability     Port ID");
+  out.push("---------------- -------------------- ---------- -------------- --------------------");
+  if (!rows.length) {
+    out.push("Total entries displayed: 0");
+    out.push("(таблица пуста: LLDP-соседи появляются через ~30 с после подъёма линков,");
+    out.push(" или устройство на том конце не говорит LLDP — проверьте 'show cdp neighbors')");
+    return out;
+  }
+  for (const r of rows) {
+    const cap = /router|firewall|cloud/.test(r.desc) ? "R" : /switch|proxmox|ap/.test(r.desc) ? "B R" : "H";
+    out.push(`${r.sysName.padEnd(16)} ${r.local.padEnd(20)} ${String(r.ttl).padEnd(10)} ${cap.padEnd(14)} ${r.portId}`);
+  }
+  out.push(`Total entries displayed: ${rows.length}`);
   return out;
 }
 

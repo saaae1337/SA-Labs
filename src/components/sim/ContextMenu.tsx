@@ -8,6 +8,17 @@ import { useSim } from "@/lib/store";
 import { OS_CATALOG, SITE_KINDS, siteKindLabel } from "@/lib/sim/core";
 import { IconTerminal, IconDelete, IconCable, IconCog, IconBolt, IconWifi } from "./icons";
 
+/* глиф ping: расходящиеся дуги — как значок радара */
+function IconPing() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+      <circle cx="7" cy="9" r="1.6" fill="currentColor" />
+      <path d="M3.6 6.6a4.8 4.8 0 0 1 6.8 0" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M1.4 4.4a7.9 7.9 0 0 1 11.2 0" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity="0.65" />
+    </svg>
+  );
+}
+
 export default function ContextMenu() {
   const menu = useSim((s) => s.contextMenu);
   const close = useSim((s) => s.closeContextMenu);
@@ -32,6 +43,14 @@ export default function ContextMenu() {
   const siteUpdate = useSim((s) => s.siteUpdate);
   const siteDelete = useSim((s) => s.siteDelete);
   const assignNodeSite = useSim((s) => s.assignNodeSite);
+  const startPingFrom = useSim((s) => s.startPingFrom);
+  const setCanvasMode = useSim((s) => s.setCanvasMode);
+  const selectNode = useSim((s) => s.selectNode);
+  const injectFaults = useSim((s) => s.injectFaults);
+  const runMissions = useSim((s) => s.runMissions);
+  const takeSnapshot = useSim((s) => s.takeSnapshot);
+  const setRightTab = useSim((s) => s.setRightTab);
+  const setPalette = useSim((s) => s.setPalette);
 
   const [renameMode, setRenameMode] = useState(false);
   const [osMode, setOsMode] = useState(false);
@@ -84,6 +103,22 @@ export default function ContextMenu() {
           {item("Терминал", () => openTerminal(node.id), { icon: <IconTerminal /> })}
           {item("Панель управления (двойной клик)", () => openDeviceWindow(node.id), { icon: <IconCog /> })}
           {item("Веб-интерфейс (браузер)", () => openWebUi(node.id))}
+          <div className="ctx-sep" />
+          <div className="ctx-label">Диагностика</div>
+          {item("Ping отсюда… (клик по цели)", () => startPingFrom(node.id), { icon: <IconPing /> })}
+          {item("Traceroute отсюда (режим «Маршруты»)", () => {
+            selectNode(node.id);
+            setCanvasMode("routes");
+            useSim.getState().toast(`Traceroute из ${node.hostname}: введите IP назначения в панели слева`, "info");
+          })}
+          {(() => {
+            const ip = node.ports.find((p) => p.ip)?.ip;
+            return ip ? item(`Копировать IP (${ip})`, () => {
+              try { navigator.clipboard.writeText(ip); } catch { /* clipboard недоступен */ }
+              useSim.getState().toast(`IP ${ip} скопирован`, "success");
+            }) : null;
+          })()}
+          <div className="ctx-sep" />
           {item("Кабель отсюда…", () => { if (!useSim.getState().linkMode) startLink(); }, { icon: <IconCable /> })}
           {isWifiClient && node.wifiAp && (
             <div className="ctx-label">Wi-Fi: {node.wifiAp}</div>
@@ -176,7 +211,6 @@ export default function ContextMenu() {
           {item("Удалить кабель", () => removeSelected(), { icon: <IconDelete />, danger: true })}
         </>
       )}
-
       {menu.kind === "site" && site && (
         <>
           <div className="ctx-head">{site.name}</div>
@@ -262,6 +296,12 @@ export default function ContextMenu() {
               ))}
             </>
           ) : item("Добавить площадку ▸", () => setSubSiteAdd(true))}
+          <div className="ctx-sep" />
+          <div className="ctx-label">Инструменты</div>
+          {item("Сломать сеть (случайная неисправность)", () => injectFaults(1), { icon: <IconBolt /> })}
+          {item("Проверить миссии", () => { setRightTab("missions"); runMissions(); })}
+          {item("Снимок состояния (журнал)", () => { takeSnapshot(); setRightTab("journal"); })}
+          {item("Командная палитра (Ctrl+K)", () => setPalette(true))}
           <div className="ctx-sep" />
           {item("Экспорт лаборатории (JSON)", () => exportLabJson())}
         </>

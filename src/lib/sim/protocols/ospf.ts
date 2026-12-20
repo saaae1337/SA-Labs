@@ -420,11 +420,20 @@ export class OspfProcess {
   private runSpf(): void {
     if (!this.active) { this.routes = []; return; }
     this.autoRouterId();
-    // Дейкстра по p2p-рёбрам LSDB
+    // Дейкстра по p2p-рёбрам LSDB с ECMP: для каждой вершины храним ВСЕ
+    // равнократчайшие первые хопы — при равной суммарной стоимости трафик
+    // может идти несколькими путями (RFC 2328 §16.1, equal-cost paths)
     const dist = new Map<string, number>();
-    const firstHop = new Map<string, { iface: string; nbIp: string }>();
+    const firstHops = new Map<string, Map<string, { iface: string; nbIp: string }>>();
     dist.set(this.routerId, 0);
     const q: string[] = [this.routerId];
+    const hopsVia = (u: string, linkTo: string): { iface: string; nbIp: string }[] => {
+      if (u === this.routerId) {
+        const nb = this.neighbors.get(linkTo);
+        return nb ? [{ iface: nb.iface, nbIp: nb.ip }] : [];
+      }
+      return [...(firstHops.get(u)?.values() || [])];
+    };
     while (q.length) {
       q.sort((a, b) => dist.get(a)! - dist.get(b)! || a.localeCompare(b));
       const u = q.shift()!;
@@ -433,20 +442,22 @@ export class OspfProcess {
       for (const link of lsa.links) {
         if (link.type !== "p2p" || !link.toRouter) continue;
         const nd = dist.get(u)! + link.cost;
-        if (!dist.has(link.toRouter) || nd < dist.get(link.toRouter)!) {
+        const cur = dist.get(link.toRouter);
+        const via = hopsVia(u, link.toRouter);
+        if (!via.length) continue;
+        if (cur == null || nd < cur) {
           dist.set(link.toRouter, nd);
-          if (u === this.routerId) {
-            const nb = this.neighbors.get(link.toRouter);
-            if (nb) firstHop.set(link.toRouter, { iface: nb.iface, nbIp: nb.ip });
-          } else {
-            const fh = firstHop.get(u);
-            if (fh) firstHop.set(link.toRouter, fh);
-          }
+          firstHops.set(link.toRouter, new Map(via.map((h) => [h.iface, h])));
           q.push(link.toRouter);
+        } else if (nd === cur) {
+          // второе равнократчайшее плечо — добавляем (ECMP)
+          const cur0 = firstHops.get(link.toRouter) || new Map();
+          for (const h of via) cur0.set(h.iface, h);
+          firstHops.set(link.toRouter, cur0);
         }
       }
     }
-    // маршруты к stub-сетям
+    // маршруты к stub-сетям: по одному на каждый равнозначный первый хоп
     const out: OspfRoute[] = [];
     const connectedNets = new Set<string>();
     for (const it of this.host.l3Interfaces()) {
@@ -455,16 +466,18 @@ export class OspfProcess {
     for (const [rid, lsa] of [...this.lsdb.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
       const d = dist.get(rid);
       if (d == null) continue;
+      const hops = rid === this.routerId ? null : firstHops.get(rid);
+      if (hops == null) continue;
       for (const link of lsa.links) {
         if (link.type !== "stub" || !link.net) continue;
         if (connectedNets.has(link.net)) continue;        // свои сети уже C
-        const fh = rid === this.routerId ? null : firstHop.get(rid);
-        if (!fh) continue;
-        if (out.some((r) => r.net === link.net && r.prefix === link.prefix)) continue;
-        out.push({
-          net: link.net, prefix: link.prefix ?? 24, iface: fh.iface, nextHop: fh.nbIp,
-          area: lsa.area, cost: d + link.cost,
-        });
+        for (const fh of hops.values()) {
+          if (out.some((r) => r.net === link.net && r.prefix === link.prefix && r.nextHop === fh.nbIp)) continue;
+          out.push({
+            net: link.net, prefix: link.prefix ?? 24, iface: fh.iface, nextHop: fh.nbIp,
+            area: lsa.area, cost: d + link.cost,
+          });
+        }
       }
     }
     // длинные префиксы вперёд, порядок детерминирован

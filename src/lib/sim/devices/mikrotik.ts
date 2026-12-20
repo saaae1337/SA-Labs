@@ -54,6 +54,8 @@ export class Mikrotik extends Router {
 
   handleFrame(frame: Frame, inPortName: string): void {
     if (!this.isLanPort(inPortName)) { super.handleFrame(frame, inPortName); return; }
+    // LLDP: потребляем, не ретранслируем (802.1D не пересылает 01:80.C2:00:00:0E)
+    if (frame.ethType === "lldp" && frame.lldp) { this.lldpRecv(frame.lldp, inPortName); return; }
     if (frame.srcMac) this.lanMac.set(frame.srcMac, inPortName);
     const inMac = this.ports.get(inPortName)?.mac;
     const toMe = !!inMac && frame.dstMac === inMac;

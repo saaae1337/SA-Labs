@@ -206,6 +206,61 @@ function CommandPalette() {
   );
 }
 
+/* плавающая карточка результата быстрого ping (ПКМ → «Ping отсюда» → ЛКМ по цели) */
+function PingResultCard() {
+  const pingResult = useSim((s) => s.pingResult);
+  const clearPingResult = useSim((s) => s.clearPingResult);
+  const runPingNodes = useSim((s) => s.runPingNodes);
+  if (!pingResult) return null;
+  const done = !pingResult.running;
+  const sent = pingResult.sent ?? 0;
+  const recv = pingResult.received ?? 0;
+  const rtt = pingResult.lastRttMs;
+  const ok = done && sent > 0 && recv === sent;
+  // живая полоса прогресса: 4 эхо-запроса, закрашиваем по мере ответов/таймаутов
+  const total = 4;
+  const steps = Array.from({ length: total }, (_, i) => i < Math.max(sent, done ? sent : 0) ? (i < recv ? "ok" : "fail") : "wait");
+  return (
+    <div className={`ping-card ${done ? (ok ? "ok" : "err") : "run"}`}>
+      <div className="ping-card-head">
+        <span className="ping-card-title">Ping-инструмент</span>
+        <span className="tb-spacer" />
+        {done && (
+          <button className="btn tiny ghost" onClick={() => runPingNodes(pingResult.fromId, pingResult.toId)} title="Повторить ping">⟳ Повторить</button>
+        )}
+        <button className="ping-card-close" onClick={clearPingResult} title="Закрыть">×</button>
+      </div>
+      <div className="ping-card-body">
+        <span className="ping-card-host from">{pingResult.fromName}</span>
+        <span className="ping-card-arrow">{done ? (ok ? "→" : "⇏") : "→"}</span>
+        <span className="ping-card-host to">{pingResult.toName}</span>
+        <span className="ping-card-ip mono">{pingResult.dst}</span>
+      </div>
+      {!done && (
+        <div className="ping-card-live" title="echo-запросы по сети — пакеты видны на канвасе">
+          {steps.map((s, i) => (
+            <span key={i} className={`ping-step ${s}`} />
+          ))}
+          <span className="ping-live-text mono">
+            {sent} отправлено · {recv} ответов{rtt != null ? ` · ${rtt} мс` : ""}
+          </span>
+        </div>
+      )}
+      <div className="ping-card-verdict">
+        {!done ? (
+          <><span className="ping-spin" /> ICMP echo идёт по сети — пакеты анимируются на канвасе…</>
+        ) : ok ? (
+          <>✓ {recv}/{sent} ответов{rtt != null ? ` · RTT ${rtt} мс` : ""} — узел доступен</>
+        ) : sent === 0 ? (
+          <>✕ ни один запрос не отправлен (нет адреса/маршрута, или устройство не умеет ping)</>
+        ) : (
+          <>✕ {recv}/{sent} ответов — узел не отвечает (проверьте путь и NAT)</>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function Simulator() {
   const boot = useSim((s) => s.boot);
   const booted = useSim((s) => s.booted);
@@ -244,9 +299,15 @@ export default function Simulator() {
       if (e.key === "Escape") {
         const st = useSim.getState();
         if (st.linkMode) st.startLink();
+        if (st.pingMode) st.cancelPingMode();
         if (st.paletteOpen) st.setPalette(false);
         if (st.contextMenu) st.closeContextMenu();
         if (st.portPick) st.closePortPick();
+      }
+      // P — ping из выбранного устройства (потом ЛКМ по цели)
+      if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const st = useSim.getState();
+        if (st.selectedNodeId) { e.preventDefault(); st.startPingFrom(st.selectedNodeId); }
       }
       // пробел — пауза; но не мешаем кнопкам в фокусе (иначе двойное срабатывание)
       if (e.key === " " && !e.ctrlKey && (e.target as HTMLElement)?.tagName !== "BUTTON") {
@@ -284,6 +345,7 @@ export default function Simulator() {
       <TerminalWindows />
       <CommandPalette />
       <ContextMenu />
+      <PingResultCard />
       {deviceWindows.map((w) => <DeviceWindow key={w.nodeId} nodeId={w.nodeId} />)}
       <TraceReport />
       <WebWindow />

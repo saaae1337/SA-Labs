@@ -195,15 +195,32 @@ export class Router extends IosPingDevice {
 
   lookup(dstIp: string): RouteEntry | undefined {
     let best: RouteEntry | undefined;
+    let equals: RouteEntry[] = [];
     for (const r of this.routes) {
       const m = maskFromPrefix(r.prefix);
       if (((ip2n(dstIp) & m) >>> 0) !== ((ip2n(r.net) & m) >>> 0)) continue;
-      if (!best) { best = r; continue; }
-      if (r.prefix > best.prefix ||
-        (r.prefix === best.prefix && (r.ad < best.ad ||
-          (r.ad === best.ad && r.metric < best.metric)))) best = r;
+      if (!best) { best = r; equals = [r]; continue; }
+      if (r.prefix > best.prefix) { best = r; equals = [r]; continue; }
+      if (r.prefix < best.prefix) continue;
+      if (r.ad < best.ad) { best = r; equals = [r]; continue; }
+      if (r.ad > best.ad) continue;
+      if (r.metric < best.metric) { best = r; equals = [r]; continue; }
+      if (r.metric > best.metric) continue;
+      equals.push(r);
     }
-    return best;
+    if (equals.length <= 1) return best;
+    // ECMP (равная стоимость): выбираем next-hop с наименее занятым исходящим линком —
+    // пакеты уходят обходным равнозначным путём, пока основной переваривает очередь
+    let chosen = best;
+    let bestLoad = Infinity;
+    for (const r of equals) {
+      const iface = r.iface || this.ifaceForNextHop(r.nextHop || "")?.name;
+      const p = iface ? this.ports.get(iface) : undefined;
+      if (!p || !p.operUp) continue;
+      const load = this.ctx.linkLoad(this.id, p.name);
+      if (load < bestLoad) { bestLoad = load; chosen = r; }
+    }
+    return chosen;
   }
 
   ifaceForNextHop(nextHop: string): Port | undefined {
@@ -243,6 +260,8 @@ export class Router extends IosPingDevice {
         this.onDhcpLease(iface, lease);
         this.recomputeConnected();
         this.ctx.onTopologyChange();
+        // gratuitous ARP: объявить новый адрес соседям (как реальные стеки)
+        this.ctx.scheduleLocal(50, this.id, () => this.arpAnnounce(iface));
       },
       leaseLost: () => {
         const ic = this.cfg.interfaces.find((x) => x.dhcp);
@@ -318,6 +337,29 @@ export class Router extends IosPingDevice {
           arp: { op: "reply", senderIp: a.targetIp, senderMac: inPort.mac, targetIp: a.senderIp, targetMac: a.senderMac },
         };
         this.ctx.scheduleLocal(0.3, this.id, () => { if (inPort.operUp) this.ctx.sendFrame(this.id, inPort.name, rep); });
+      }
+    }
+  }
+
+  /** ARP на next-hop не разрезолвился: кадры погибли в очереди ARP —
+      сообщаем источникам ICMP host unreachable (поведение реального роутера) */
+  protected onArpFailed(ip: string, pending: { frames: Frame[]; port: string }[]): void {
+    const notified = new Set<string>();
+    for (const item of pending) {
+      for (const f of item.frames) {
+        if (!f.ip) continue;
+        const srcIp = f.ip.srcIp;
+        if (notified.has(srcIp)) continue;
+        notified.add(srcIp);
+        const seq = f.ip.icmp?.seq ?? 0;
+        const id = f.ip.icmp?.id ?? 0;
+        this.sendIcmp(item.port, srcIp, { type: "unreachable", code: "host", id, seq, size: f.ip.icmp?.size ?? 0 });
+        this.ctx.capture({
+          srcNode: this.id, srcPort: item.port, dstNode: srcIp, dstPort: "?",
+          outcome: "processed", proto: "ICMP Unreachable",
+          summary: `${this.cfg.hostname}: ARP для ${ip} не разрезолвился за 3 запроса → источнику ${srcIp} отправлен ICMP host unreachable`,
+          length: 70, frame: f,
+        });
       }
     }
   }
@@ -506,6 +548,8 @@ export class Router extends IosPingDevice {
     const p = this.ports.get(inPortName)!;
     p.counters.rx += 1;
     if (frame.ethType === "arp") { this.handleArp(frame, p); return; }
+    // LLDP: сосед только по прямому линку, не ретранслируется
+    if (frame.ethType === "lldp" && frame.lldp) { this.lldpRecv(frame.lldp, inPortName); return; }
     if (frame.ethType !== "ipv4" || !frame.ip) return;
     let ip = frame.ip;
 

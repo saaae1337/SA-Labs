@@ -119,6 +119,10 @@ export class SwitchL2 extends IosPingDevice {
     const p = this.ports.get(inPortName)!;
     p.counters.rx += 1;
 
+    // LLDP (802.1AB): кадры с 01:80.C2:00:00:0E мост не ретранслирует —
+    // их потребляет каждый получатель (сосед только по прямому линку)
+    if (frame.ethType === "lldp" && frame.lldp) { this.lldpRecv(frame.lldp, inPortName); return; }
+
     if (frame.dstMac === macStp || frame.ethType === "stp") return; // BPDU обрабатывает движок
 
     if (p.stpState !== "forwarding") {

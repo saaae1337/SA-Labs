@@ -1,5 +1,5 @@
 /* SA Labs — базовая модель устройства + общий IOS ping */
-import { Frame, NodeCfg, NodeType, PortView, GuestCfg } from "../core";
+import { Frame, NodeCfg, NodeType, PortView, GuestCfg, LldpPayload, LLDP, macLldp } from "../core";
 import { Connector, PortHw, specOf, specWithHw, type HwOverride } from "../hardware";
 
 export interface Port {
@@ -71,6 +71,8 @@ export interface DeviceCtx {
   deviceIperfServer(nodeId: string): boolean;
   /** пропускная способность реального пути между узлами (узкое место, Мбит/с; 0 — пути нет) */
   pathBandwidth(fromNode: string, toNode: string): number;
+  /** остаток очереди на линке порта, мс виртуального времени (Infinity — линка нет) — для ECMP */
+  linkLoad(nodeId: string, port: string): number;
   /** физические параметры линка: кабель, согласованная скорость, длина, пир */
   linkInfoOf(nodeId: string, port: string): { cableName: string; cableId?: string; speedMbps: number; length: number; peer?: string; peerPort?: string } | null;
   /** создать/удалить/запустить гостя Proxmox */
@@ -102,6 +104,8 @@ export abstract class SimDevice {
   ctx!: DeviceCtx;
   arp = new Map<string, { mac: string; port: string; expires: number }>();
   pendingArp = new Map<string, { frames: Frame[]; port: string }[]>();
+  /** соседи по LLDP (IEEE 802.1AB): порт → запись о соседе */
+  lldpNb = new Map<string, { chassisId: string; portId: string; sysName: string; sysDesc: string; at: number; expires: number }>();
   lastPingStats?: { sent: number; received: number };
   powered = true;                 // питание
   guestOf?: { parentId: string; vmid: number; kind: "vm" | "ct" };  // узел — гость Proxmox
@@ -228,6 +232,20 @@ export abstract class SimDevice {
     }, `arp-age:${this.id}:${ip}`);
   }
 
+  /** gratuitous ARP (без запроса): объявить свой IP после получения адреса
+      (DHCP-аренда, поднятие интерфейса) — как это делают реальные стеки */
+  arpAnnounce(portName: string): void {
+    const p = this.ports.get(portName);
+    if (!p || !p.operUp) return;
+    const ip = this.ipOfPort(p);
+    if (!ip) return;
+    const req: Frame = {
+      srcMac: p.mac, dstMac: "FFFF.FFFF.FFFF", ethType: "arp", bytes: 42,
+      arp: { op: "request", senderIp: ip, senderMac: p.mac, targetIp: ip },
+    };
+    this.ctx.sendFrame(this.id, portName, req);
+  }
+
   arpSend(portName: string, nextHopIp: string, frame: Frame, srcIp?: string): void {
     const p = this.ports.get(portName);
     if (!p) return;
@@ -242,18 +260,34 @@ export abstract class SimDevice {
     list.push({ frames: [frame], port: portName });
     this.pendingArp.set(nextHopIp, list);
     if (isNew) {
-      const req: Frame = {
-        srcMac: p.mac, dstMac: "FFFF.FFFF.FFFF", ethType: "arp", bytes: 42,
-        arp: {
-          op: "request",
-          senderIp: srcIp || this.ipOfPort(p) || "0.0.0.0",
-          senderMac: p.mac,
-          targetIp: nextHopIp,
-        },
-      };
-      this.ctx.sendFrame(this.id, portName, req);
-      this.ctx.scheduleLocal(1000, this.id, () => this.arpTimeout(nextHopIp), `arp-to:${this.id}:${nextHopIp}`);
+      // RFC 826 на практике: до 3 запросов с интервалом 1 с, таймаут 3 с
+      this.arpRequest(portName, nextHopIp, srcIp);
+      this.ctx.scheduleLocal(1000, this.id, () => this.arpRetry(portName, nextHopIp, 2), `arp-retry:${this.id}:${nextHopIp}:2`);
+      this.ctx.scheduleLocal(2000, this.id, () => this.arpRetry(portName, nextHopIp, 3), `arp-retry:${this.id}:${nextHopIp}:3`);
+      this.ctx.scheduleLocal(3000, this.id, () => this.arpTimeout(nextHopIp), `arp-to:${this.id}:${nextHopIp}`);
     }
+  }
+
+  private arpRequest(portName: string, nextHopIp: string, srcIp?: string): void {
+    const p = this.ports.get(portName);
+    if (!p || !p.operUp) return;
+    const req: Frame = {
+      srcMac: p.mac, dstMac: "FFFF.FFFF.FFFF", ethType: "arp", bytes: 42,
+      arp: {
+        op: "request",
+        senderIp: srcIp || this.ipOfPort(p) || "0.0.0.0",
+        senderMac: p.mac,
+        targetIp: nextHopIp,
+      },
+    };
+    this.ctx.sendFrame(this.id, portName, req);
+  }
+
+  private arpRetry(portName: string, nextHopIp: string, attempt: number): void {
+    // повторный запрос — только если ответ так и не пришёл, а очередь ждёт
+    if (!this.pendingArp.has(nextHopIp)) return;
+    this.arpRequest(portName, nextHopIp);
+    void attempt;
   }
 
   protected handleArp(frame: Frame, inPort: Port): void {
@@ -286,6 +320,9 @@ export abstract class SimDevice {
     const list = this.pendingArp.get(ip);
     if (!list) return;
     this.pendingArp.delete(ip);
+    this.ctx.removeLocal(`arp-retry:${this.id}:${ip}:2`);
+    this.ctx.removeLocal(`arp-retry:${this.id}:${ip}:3`);
+    this.ctx.removeLocal(`arp-to:${this.id}:${ip}`);
     const mac = this.arpLookup(ip) || this.arp.get(ip)?.mac;
     if (!mac) return;
     for (const item of list) {
@@ -300,10 +337,51 @@ export abstract class SimDevice {
     const list = this.pendingArp.get(ip);
     if (!list) return;
     this.pendingArp.delete(ip);
-    this.onArpFailed(ip, list.reduce((s, l) => s + l.frames.length, 0));
+    this.onArpFailed(ip, list);
   }
 
-  protected onArpFailed(_ip: string, _n: number): void {}
+  /** ARP не разрезолвился за 3 запроса: кадры из очереди погибли.
+      Подклассы сообщают источникам/приложениям (роутер шлёт ICMP unreachable). */
+  protected onArpFailed(_ip: string, _pending: { frames: Frame[]; port: string }[]): void {}
+
+  /* ---------------- LLDP (802.1AB) ---------------- */
+
+  /** собрать и отправить LLDP-кадр с указанного порта (вызывается движком по таймеру) */
+  lldpSend(portName: string): void {
+    const p = this.ports.get(portName);
+    if (!p || !p.operUp || !p.linkId) return;
+    const frame: Frame = {
+      srcMac: p.mac, dstMac: macLldp, ethType: "lldp", bytes: 260,
+      lldp: {
+        chassisId: p.mac,
+        portId: p.name,
+        sysName: this.cfg.hostname,
+        sysDesc: this.lldpSysDesc(),
+        ttl: LLDP.ttl,
+      },
+    };
+    this.ctx.sendFrame(this.id, portName, frame);
+  }
+
+  protected lldpSysDesc(): string {
+    return `${this.type} · SA Labs`;
+  }
+
+  /** приём LLDP-кадра: обновить таблицу соседей */
+  lldpRecv(payload: LldpPayload, inPortName: string): void {
+    this.lldpNb.set(inPortName, {
+      chassisId: payload.chassisId,
+      portId: payload.portId,
+      sysName: payload.sysName,
+      sysDesc: payload.sysDesc,
+      at: this.ctx.now(),
+      expires: this.ctx.now() + payload.ttl,
+    });
+    this.ctx.scheduleLocal(payload.ttl, this.id, () => {
+      const nb = this.lldpNb.get(inPortName);
+      if (nb && nb.expires <= this.ctx.now()) this.lldpNb.delete(inPortName);
+    }, `lldp-age:${this.id}:${inPortName}`);
+  }
 
   ipOfPort(_p: Port): string | undefined { return undefined; }
   prefixOfPort(_p: Port): number | undefined { return undefined; }

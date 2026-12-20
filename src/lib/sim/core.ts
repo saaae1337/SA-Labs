@@ -316,8 +316,21 @@ export interface LabDoc {
 
 /* ---------- Пакеты ---------- */
 
-export type EthType = "arp" | "ipv4" | "stp";
+export type EthType = "arp" | "ipv4" | "stp" | "lldp";
 export type IpProto = "icmp" | "udp" | "tcp" | "ospf";
+
+/* ---------- LLDP (IEEE 802.1AB) — обнаружение соседей ---------- */
+
+export const macLldp = "0180.C200.000E";   // multicast-адрес LLDP-кадров (802.1AB)
+export const LLDP = { txInterval: 30_000, ttl: 120_000, holdMultiplier: 4 };
+
+export interface LldpPayload {
+  chassisId: string;      // MAC управления или hostname
+  portId: string;         // имя порта отправителя
+  sysName: string;        // hostname отправителя
+  sysDesc: string;        // платформа/тип устройства
+  ttl: number;            // мс, сколько хранить запись соседа
+}
 
 /* ---------- OSPFv2 (RFC 2328, упрощённая P2P-модель) ---------- */
 
@@ -447,6 +460,7 @@ export interface Frame {
   bytes: number;
   arp?: ArpPacket;
   ip?: Ipv4Packet;
+  lldp?: LldpPayload;
 }
 
 /* ---------- Порты приложений ---------- */
@@ -741,6 +755,16 @@ export interface AnimPkt {
   t0: number;              // виртуальное время старта
   dur: number;             // длительность пролёта в виртуальных мс
   kind: string;            // для иконки/цвета
+}
+
+/* событие «кадр прибыл в устройство и обрабатывается» — пульс на канвасе */
+export interface NodeFx {
+  id: number;
+  node: string;
+  t0: number;              // виртуальное время начала обработки
+  dur: number;             // длительность пульса, виртуальные мс
+  kind: string;            // цвет по типу пакета (как у AnimPkt.kind)
+  label?: string;          // подпись действия: «маршрутизация: TTL 64→63», «ARP: who-has?»
 }
 
 /* ---------- Константы симуляции ---------- */

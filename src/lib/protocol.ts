@@ -50,6 +50,7 @@ export type UiToWorker =
   | { t: "export"; reqId: number }
   | { t: "faults"; count: number; reqId: number }
   | { t: "path"; from: string; dst: string; reqId: number }
+  | { t: "pingTool"; from: string; dst: string; count: number; reqId: number }
   | { t: "exportConfigs"; reqId: number };
 
 export interface NodeTables {
@@ -75,6 +76,7 @@ export interface NodeTables {
   routes: { net: string; prefix: number; type: string; nextHop?: string; iface?: string; ad: number; metric: number }[];
   vlans: { id: number; name: string }[];
   cliHistory: string[];
+  lldp?: { port: string; sysName: string; portId: string; sysDesc: string; ageSec: number; ttlSec: number }[];
   services?: { unit: string; running: boolean; desc: string }[];
   dhcpLeases?: { ip: string; mac: string; hostname?: string; expiresMin: number }[];
   natTranslations?: { proto: string; inside: string; outside: string; dst: string; expiresSec: number; static?: boolean }[];
@@ -117,6 +119,8 @@ export type WorkerToUi =
   | { t: "clear"; nodeId: string }
   | { t: "clock"; clock: number; paused: boolean; speed: number }
   | { t: "anim"; anims: { id: number; linkId: string; dir: 1 | -1; proto: string; t0: number; dur: number; kind: string }[] }
+  | { t: "nodefx"; fx: { id: number; node: string; t0: number; dur: number; kind: string; label?: string }[] }
+  | { t: "pingProgress"; reqId: number; from: string; dst: string; sent: number; received: number; done: boolean; lastRttMs?: number }
   | { t: "capture"; records: CaptureRecord[] }
   | { t: "logs"; records: LogRecord[] }
   | { t: "completeResult"; reqId: number; completed?: string; lines?: string[] }

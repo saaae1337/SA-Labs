@@ -1814,40 +1814,46 @@ export const LAB_PROVIDER_MAP: LabDoc = {
 };
 
 /* Лаборатория: полномасштабная сеть целого города.
-   Два провайдера → дата-центр (2×Proxmox, ИБП+PDU, NAS) → узел агрегации →
-   городская магистраль (2 роутера) → два офиса (VLAN/L3, Wi-Fi, Windows Server,
-   принтеры, NAS, камеры) и три жилых дома с квартирами (NAT, MikroTik, камеры,
-   Raspberry Pi, Wi-Fi). ~60 устройств. Режим «К» — карта площадок города. */
-export const LAB_CITY: LabDoc = {
-  version: "1.6",
+   Два провайдера → дата-центр (2×Proxmox, ИБП+PDU, NAS, админ-ноутбук, камера зала) →
+   узел агрегации (с камерой периметра) → городская магистраль (2 роутера) →
+   два офиса (VLAN/L3, Wi-Fi, Windows Server, принтеры, NAS, камеры) и три жилых дома
+   с квартирами (NAT, MikroTik, камеры, Raspberry Pi, Wi-Fi, телефоны). ~74 устройства.
+   Раскладка: аккуратные слоты сетки внутри площадок, длины кабелей считаются из геометрии
+   (tidyCityLab ниже). Режим «К» — карта площадок города. */
+const LAB_CITY_RAW: LabDoc = {
+  version: "1.7",
   meta: {
     id: "lab-city",
     title: "Сеть целого города: провайдеры, ДЦ, офисы, дома",
     author: "SA Labs",
     description:
-      "Живой город на одном холсте: два провайдера (НЕОН-BB и ОРБИТА-НЕТ), дата-центр с двумя гипервизорами Proxmox, ИБП с PDU и NAS, узел агрегации, магистральные роутеры, бизнес-центр с VLAN и Windows Server, офис поменьше с MikroTik-стилем DHCP и три жилых дома с квартирными роутерами (Cisco и MikroTik), Wi-Fi, камерами и Raspberry Pi. Практически всё работает сразу: квартиры в интернете, офис в интернете, ДЦ ждёт запуска ВМ. Режим «К» показывает площадки города.",
+      "Живой город на одном холсте: два провайдера (НЕОН-BB и ОРБИТА-НЕТ), дата-центр с двумя гипервизорами Proxmox, ИБП с PDU и NAS, админ-ноутбук и камера зала, узел агрегации с камерой периметра, магистральные роутеры, бизнес-центр с VLAN и Windows Server, офис поменьше с MikroTik-стилем DHCP и три жилых дома с шестью квартирами (Cisco и MikroTik, Wi-Fi, камеры, Raspberry Pi, Android-телефоны). Практически всё работает сразу: квартиры в интернете, офис в интернете, ДЦ ждёт запуска ВМ. Режим «К» показывает площадки города.",
     difficulty: "advanced",
     tags: ["city", "isp", "dc", "proxmox", "offices", "houses", "fttb", "wifi", "nat", "vlan", "ups", "geo-map"],
     examMinutes: 45,
   },
   simulation: { seed: 20250, timeScale: 1 },
+  /* Карта города: три вертикальные колонки (оператор / магистраль / доступ),
+     площадки не пересекаются, устройства встают в слоты сетки 122×124
+     (см. tidyCityLab ниже и siteGeom в TopologyCanvas). */
   sites: [
-    { id: "site-isp1", name: "Провайдер НЕОН-BB", kind: "isp", x: 200, y: 40, address: "точка присутствия транзита" },
-    { id: "site-isp2", name: "Провайдер ОРБИТА-НЕТ", kind: "isp", x: 700, y: 40, address: "резервный транзит" },
-    { id: "site-dc", name: "Дата-центр ВЕРХНЕГОРСК-ДЦ", kind: "dc", x: 1200, y: 120, parent: "site-isp1", address: "зал Б, стойки 12–14" },
-    { id: "site-pop", name: "Узел агрегации «Север»", kind: "pop", x: 200, y: 500, parent: "site-dc", address: "Чернышевского, 8 — цоколь" },
-    { id: "site-city", name: "Городская магистраль", kind: "city", x: 700, y: 500, parent: "site-pop", address: "кольцо Верхнегорска" },
-    { id: "site-office1", name: "БЦ «Гидрострой»", kind: "office", x: 200, y: 920, parent: "site-city", address: " floors 3–5, VLAN-сегменты" },
-    { id: "site-office2", name: "Офис «Медиа-Сервис»", kind: "office", x: 700, y: 920, parent: "site-city", address: "Мира, 3 — 2-й этаж" },
-    { id: "site-house1", name: "ул. Гагарина, 12", kind: "house", x: 1150, y: 920, parent: "site-city", address: "ШКАС в подвале, 2 квартиры" },
-    { id: "site-house2", name: "пр. Мира, 3", kind: "house", x: 1460, y: 920, parent: "site-city", address: "ШКАС, 2 квартиры" },
-    { id: "site-house3", name: "ул. Ленина, 8", kind: "house", x: 1150, y: 1330, parent: "site-city", address: "ШКАС, 2 квартиры" },
-    { id: "site-flat12a", name: "кв. 24 — Смирновы", kind: "flat", x: 1080, y: 1200, parent: "site-house1", address: "3-й этаж" },
-    { id: "site-flat12b", name: "кв. 51 — Кузнецовы", kind: "flat", x: 1400, y: 1200, parent: "site-house1", address: "5-й этаж" },
-    { id: "site-flat21", name: "кв. 7 — Орловы", kind: "flat", x: 1360, y: 1180, parent: "site-house2", address: "2-й этаж" },
-    { id: "site-flat22", name: "кв. 13 — Волковы", kind: "flat", x: 1560, y: 1180, parent: "site-house2", address: "4-й этаж" },
-    { id: "site-flat31", name: "кв. 2 — Зайцевы", kind: "flat", x: 1080, y: 1560, parent: "site-house3", address: "1-й этаж" },
-    { id: "site-flat32", name: "кв. 9 — Никитины", kind: "flat", x: 1400, y: 1560, parent: "site-house3", address: "3-й этаж" },
+    { id: "site-isp1", name: "Провайдер НЕОН-BB", kind: "isp", x: 60, y: 20, address: "точка присутствия транзита" },
+    { id: "site-isp2", name: "Провайдер ОРБИТА-НЕТ", kind: "isp", x: 560, y: 20, address: "резервный транзит" },
+    { id: "site-pop", name: "Узел агрегации «Север»", kind: "pop", x: 60, y: 266, parent: "site-dc", address: "Чернышевского, 8 — цоколь" },
+    { id: "site-city", name: "Городская магистраль", kind: "city", x: 560, y: 266, parent: "site-pop", address: "кольцо Верхнегорска" },
+    { id: "site-dc", name: "Дата-центр ВЕРХНЕГОРСК-ДЦ", kind: "dc", x: 1060, y: 20, parent: "site-isp1", address: "зал Б, стойки 12–14" },
+    { id: "site-office1", name: "БЦ «Гидрострой»", kind: "office", x: 60, y: 512, parent: "site-city", address: "этажи 3–5, VLAN-сегменты" },
+    { id: "site-office2", name: "Офис «Медиа-Сервис»", kind: "office", x: 560, y: 512, parent: "site-city", address: "Мира, 3 — 2-й этаж" },
+    { id: "site-house1", name: "ул. Гагарина, 12", kind: "house", x: 1060, y: 796, parent: "site-city", address: "ШКАС в подвале, 3 квартиры" },
+    { id: "site-house2", name: "пр. Мира, 3", kind: "house", x: 1512, y: 796, parent: "site-city", address: "ШКАС, 2 квартиры" },
+    { id: "site-house3", name: "ул. Ленина, 8", kind: "house", x: 1964, y: 796, parent: "site-city", address: "ШКАС, 2 квартиры" },
+    { id: "site-flat12a", name: "кв. 24 — Смирновы", kind: "flat", x: 1060, y: 1042, parent: "site-house1", address: "3-й этаж" },
+    { id: "site-flat12b", name: "кв. 51 — Кузнецовы", kind: "flat", x: 1060, y: 1446, parent: "site-house1", address: "5-й этаж" },
+    { id: "site-flat12c", name: "кв. 88 — Новиковы", kind: "flat", x: 1512, y: 1042, parent: "site-house1", address: "8-й этаж" },
+    { id: "site-flat21", name: "кв. 7 — Орловы", kind: "flat", x: 1512, y: 1446, parent: "site-house2", address: "2-й этаж" },
+    { id: "site-flat22", name: "кв. 13 — Волковы", kind: "flat", x: 1964, y: 1042, parent: "site-house2", address: "4-й этаж" },
+    { id: "site-flat31", name: "кв. 2 — Зайцевы", kind: "flat", x: 1964, y: 1446, parent: "site-house3", address: "1-й этаж" },
+    { id: "site-flat32", name: "кв. 9 — Никитины", kind: "flat", x: 1964, y: 1850, parent: "site-house3", address: "3-й этаж" },
   ],
   nodes: [
     /* ===== ПРОВАЙДЕРЫ ===== */
@@ -1973,6 +1979,9 @@ export const LAB_CITY: LabDoc = {
           { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "PVE-1" },
           { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "PVE-2" },
           { name: "Gi0/4", mode: "access", vlan: 1, up: true, description: "NAS" },
+          { name: "Gi0/5", mode: "access", vlan: 1, up: true, description: "UPS-1 (mgmt)" },
+          { name: "Gi0/6", mode: "access", vlan: 1, up: true, description: "LT-DC (админ)" },
+          { name: "Gi0/7", mode: "access", vlan: 1, up: true, description: "CAM-DC (зал Б)" },
         ],
       },
     },
@@ -2067,6 +2076,25 @@ export const LAB_CITY: LabDoc = {
       position: { x: 1560, y: 540 },
       config: { site: "site-dc", hostname: "pdu-2", interfaces: [] },
     },
+    {
+      id: "lt-dc", type: "laptop", os: "linux", label: "LT-DC (админ ДЦ)",
+      position: { x: 1200, y: 540 },
+      config: {
+        site: "site-dc",
+        hostname: "lt-dc",
+        interfaces: [{ name: "eth0", ip: "10.10.0.40", prefix: 24, gateway: "10.10.0.1", mac: "AA.BB.CC.07.00.40", up: true }],
+        dnsServers: ["10.10.0.22"],
+      },
+    },
+    {
+      id: "cam-dc", type: "camera", os: "linux", label: "CAM-DC (зал Б)",
+      position: { x: 1420, y: 640 },
+      config: {
+        site: "site-dc",
+        hostname: "cam-dc",
+        interfaces: [{ name: "eth0", ip: "10.10.0.50", prefix: 24, gateway: "10.10.0.1", mac: "AA.BB.CC.07.00.50", up: true }],
+      },
+    },
 
     /* ===== УЗЕЛ АГРЕГАЦИИ И МАГИСТРАЛЬ ===== */
     {
@@ -2083,6 +2111,7 @@ export const LAB_CITY: LabDoc = {
         interfaces: [
           { name: "Gi0/1", mode: "access", vlan: 30, up: true, description: "city-north" },
           { name: "Gi0/2", mode: "access", vlan: 30, up: true, description: "city-south" },
+          { name: "Gi0/3", mode: "access", vlan: 30, up: true, description: "камера периметра" },
           { name: "Gi0/9", mode: "access", vlan: 20, up: true, description: "от DC-GW1" },
           { name: "Gi0/10", mode: "access", vlan: 21, up: true, description: "от DC-GW2 (резерв)" },
           { name: "Vl20", ip: "10.20.0.2", prefix: 30, up: true },
@@ -2099,6 +2128,7 @@ export const LAB_CITY: LabDoc = {
           { dest: "10.50.2.0", mask: "255.255.255.252", nextHop: "10.30.0.11" },
           { dest: "192.168.11.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
           { dest: "192.168.12.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
+          { dest: "192.168.13.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
           { dest: "192.168.21.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
           { dest: "192.168.22.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
           { dest: "192.168.31.0", mask: "255.255.255.0", nextHop: "10.30.0.11" },
@@ -2108,6 +2138,15 @@ export const LAB_CITY: LabDoc = {
           { dest: "172.16.30.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
           { dest: "172.16.40.0", mask: "255.255.255.0", nextHop: "10.30.0.11" },
         ],
+      },
+    },
+    {
+      id: "cam-pop", type: "camera", os: "linux", label: "CAM-POP (периметр)",
+      position: { x: 200, y: 580 },
+      config: {
+        site: "site-pop",
+        hostname: "cam-pop",
+        interfaces: [{ name: "eth0", ip: "10.30.0.60", prefix: 24, gateway: "10.30.0.1", mac: "AA.BB.CC.06.00.60", up: true }],
       },
     },
     {
@@ -2129,6 +2168,7 @@ export const LAB_CITY: LabDoc = {
           { dest: "172.16.30.0", mask: "255.255.255.0", nextHop: "10.50.1.6" },
           { dest: "192.168.11.0", mask: "255.255.255.0", nextHop: "10.40.1.10" },
           { dest: "192.168.12.0", mask: "255.255.255.0", nextHop: "10.40.1.11" },
+          { dest: "192.168.13.0", mask: "255.255.255.0", nextHop: "10.40.1.12" },
           { dest: "192.168.21.0", mask: "255.255.255.0", nextHop: "10.40.2.10" },
           { dest: "192.168.22.0", mask: "255.255.255.0", nextHop: "10.40.2.11" },
         ],
@@ -2197,6 +2237,7 @@ export const LAB_CITY: LabDoc = {
           { name: "Gi0/5", mode: "access", vlan: 10, up: true, description: "PC-3" },
           { name: "Gi0/6", mode: "access", vlan: 30, up: true, description: "принтер" },
           { name: "Gi0/7", mode: "access", vlan: 30, up: true, description: "NAS" },
+          { name: "Gi0/8", mode: "access", vlan: 10, up: true, description: "PC-4 (юристы)" },
           { name: "Vl99", ip: "10.50.10.2", prefix: 30, up: true },
           { name: "Vl10", ip: "172.16.10.1", prefix: 24, up: true },
           { name: "Vl30", ip: "172.16.30.1", prefix: 24, up: true },
@@ -2248,6 +2289,17 @@ export const LAB_CITY: LabDoc = {
         site: "site-office1",
         hostname: "pc-o1-3",
         interfaces: [{ name: "eth0", ip: "172.16.10.13", prefix: 24, gateway: "172.16.10.1", up: true }],
+        dnsServers: ["172.16.10.5"],
+      },
+    },
+    {
+      id: "pc-o1-4", type: "pc", os: "windows", label: "PC-O1-4 (юристы)",
+      position: { x: 430, y: 1100 },
+      config: {
+        site: "site-office1",
+        hostname: "pc-o1-4",
+        interfaces: [{ name: "eth0", ip: "172.16.10.14", prefix: 24, gateway: "172.16.10.1", up: true }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
         dnsServers: ["172.16.10.5"],
       },
     },
@@ -2339,6 +2391,7 @@ export const LAB_CITY: LabDoc = {
           { name: "Gi0/4", mode: "access", vlan: 1, up: true, description: "принтер" },
           { name: "Gi0/5", mode: "access", vlan: 1, up: true, description: "камера" },
           { name: "Gi0/6", mode: "access", vlan: 1, up: true, description: "AP" },
+          { name: "Gi0/7", mode: "access", vlan: 1, up: true, description: "NAS проектов" },
         ],
       },
     },
@@ -2380,6 +2433,16 @@ export const LAB_CITY: LabDoc = {
       },
     },
     {
+      id: "nas-o2", type: "nas", os: "linux", label: "NAS-O2 (проекты)",
+      position: { x: 960, y: 990 },
+      config: {
+        site: "site-office2",
+        hostname: "nas-o2",
+        interfaces: [{ name: "eth0", ip: "172.16.40.40", prefix: 24, gateway: "172.16.40.1", up: true }],
+        dnsServers: ["10.10.0.22"],
+      },
+    },
+    {
       id: "ap-o2", type: "ap", os: "cisco-ios-15", label: "AP-O2 (Wi-Fi)",
       position: { x: 920, y: 1100 },
       config: {
@@ -2400,6 +2463,16 @@ export const LAB_CITY: LabDoc = {
         os: { kind: "windows", state: "ready", distro: "Windows 11" },
       },
     },
+    {
+      id: "lt-o2-2", type: "laptop", os: "linux", label: "LT-O2-2 (Ubuntu, Wi-Fi)",
+      position: { x: 1020, y: 1200 },
+      config: {
+        site: "site-office2",
+        hostname: "lt-o2-2",
+        interfaces: [{ name: "eth0", up: false }],
+        dnsServers: ["10.10.0.22"],
+      },
+    },
 
     /* ===== ДОМ 1: ул. ГАГАРИНА, 12 ===== */
     {
@@ -2413,6 +2486,7 @@ export const LAB_CITY: LabDoc = {
           { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "аплинк города" },
           { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "кв. 24" },
           { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "кв. 51" },
+          { name: "Gi0/4", mode: "access", vlan: 1, up: true, description: "кв. 88" },
         ],
       },
     },
@@ -2513,6 +2587,63 @@ export const LAB_CITY: LabDoc = {
         site: "site-flat12b",
         hostname: "cam-12b",
         interfaces: [{ name: "eth0", ip: "192.168.88.20", prefix: 24, gateway: "192.168.88.1", up: true }],
+      },
+    },
+    /* кв. 88 — Новиковы (третья квартира дома 1) */
+    {
+      id: "r-12c", type: "router", os: "cisco-ios-15", label: "R-12C (кв. 88)",
+      position: { x: 1540, y: 1250 },
+      config: {
+        site: "site-flat12c",
+        hostname: "r-12c",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.40.1.12", prefix: 24, up: true, nat: "outside" },
+          { name: "Gi0/1", ip: "192.168.13.1", prefix: 24, up: true, nat: "inside" },
+        ],
+        routes: [{ dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.40.1.1" }],
+        acls: {
+          "1": [{ action: "permit", proto: "ip", src: "192.168.13.0", srcWc: "0.0.0.255", dst: "0.0.0.0", dstWc: "255.255.255.255" }],
+        },
+        natOverload: { acl: 1, outsideIf: "Gi0/0", insideIf: "Gi0/1" },
+        dhcpPools: [{
+          id: "flat12c", network: "192.168.13.0", mask: "255.255.255.0",
+          defaultRouter: "192.168.13.1", dnsServer: "10.10.0.22",
+          start: "192.168.13.10", end: "192.168.13.40", leaseMin: 120,
+        }],
+      },
+    },
+    {
+      id: "sw-12c", type: "switch-l2", os: "cisco-ios-15", label: "SW-12C",
+      position: { x: 1640, y: 1250 },
+      config: {
+        site: "site-flat12c",
+        hostname: "sw-12c",
+        vlans: [{ id: 1, name: "lan" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "R-12C" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "PC" },
+          { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "телефон" },
+        ],
+      },
+    },
+    {
+      id: "pc-12c", type: "pc", os: "windows", label: "PC-12C (Win 11)",
+      position: { x: 1540, y: 1350 },
+      config: {
+        site: "site-flat12c",
+        hostname: "pc-12c",
+        interfaces: [{ name: "eth0", dhcp: true, up: true }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
+      },
+    },
+    {
+      id: "ph-12c", type: "phone", os: "android", label: "PH-12C (Android)",
+      position: { x: 1640, y: 1350 },
+      config: {
+        site: "site-flat12c",
+        hostname: "ph-12c",
+        interfaces: [{ name: "usb0", dhcp: true, up: true }],
+        os: { kind: "android", state: "ready", distro: "Android 15" },
       },
     },
 
@@ -2621,12 +2752,47 @@ export const LAB_CITY: LabDoc = {
       },
     },
     {
+      id: "sw-22", type: "switch-l2", os: "cisco-ios-15", label: "SW-22",
+      position: { x: 1760, y: 990 },
+      config: {
+        site: "site-flat22",
+        hostname: "sw-22",
+        vlans: [{ id: 1, name: "lan" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "R-22" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "PC" },
+          { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "AP" },
+        ],
+      },
+    },
+    {
       id: "pc-22", type: "pc", os: "windows", label: "PC-22 (Win 11)",
       position: { x: 1660, y: 1100 },
       config: {
         site: "site-flat22",
         hostname: "pc-22",
         interfaces: [{ name: "eth0", dhcp: true, up: true }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
+      },
+    },
+    {
+      id: "ap-22", type: "ap", os: "cisco-ios-15", label: "AP-22 (Wi-Fi)",
+      position: { x: 1760, y: 1100 },
+      config: {
+        site: "site-flat22",
+        hostname: "ap-22",
+        vlans: [{ id: 1, name: "default" }],
+        interfaces: [],
+        wlan: { ssid: "Volkov-Net", wpa2: "volkov2024", channel: 11, clients: [] },
+      },
+    },
+    {
+      id: "lt-22", type: "laptop", os: "windows", label: "LT-22 (Win 11, Wi-Fi)",
+      position: { x: 1760, y: 1200 },
+      config: {
+        site: "site-flat22",
+        hostname: "lt-22",
+        interfaces: [{ name: "eth0", up: false }],
         os: { kind: "windows", state: "ready", distro: "Windows 11" },
       },
     },
@@ -2709,6 +2875,15 @@ export const LAB_CITY: LabDoc = {
       },
     },
     {
+      id: "cam-31", type: "camera", os: "linux", label: "CAM-31 (двор)",
+      position: { x: 1300, y: 1740 },
+      config: {
+        site: "site-flat31",
+        hostname: "cam-31",
+        interfaces: [{ name: "eth0", ip: "192.168.31.30", prefix: 24, gateway: "192.168.31.1", up: true }],
+      },
+    },
+    {
       id: "r-32", type: "router", os: "cisco-ios-15", label: "R-32 (кв. 9)",
       position: { x: 1400, y: 1620 },
       config: {
@@ -2731,6 +2906,20 @@ export const LAB_CITY: LabDoc = {
       },
     },
     {
+      id: "sw-32", type: "switch-l2", os: "cisco-ios-15", label: "SW-32",
+      position: { x: 1400, y: 1620 },
+      config: {
+        site: "site-flat32",
+        hostname: "sw-32",
+        vlans: [{ id: 1, name: "lan" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "R-32" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "PC" },
+          { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "камера" },
+        ],
+      },
+    },
+    {
       id: "pc-32", type: "pc", os: "windows", label: "PC-32 (Win 11)",
       position: { x: 1400, y: 1720 },
       config: {
@@ -2738,6 +2927,15 @@ export const LAB_CITY: LabDoc = {
         hostname: "pc-32",
         interfaces: [{ name: "eth0", dhcp: true, up: true }],
         os: { kind: "windows", state: "ready", distro: "Windows 11" },
+      },
+    },
+    {
+      id: "cam-32", type: "camera", os: "linux", label: "CAM-32 (подъезд)",
+      position: { x: 1500, y: 1720 },
+      config: {
+        site: "site-flat32",
+        hostname: "cam-32",
+        interfaces: [{ name: "eth0", ip: "192.168.32.20", prefix: 24, gateway: "192.168.32.1", up: true }],
       },
     },
   ],
@@ -2765,12 +2963,15 @@ export const LAB_CITY: LabDoc = {
     { id: "lpw7", from: "pdu-2:out3", to: "dc-fw:PS1", type: "copper", cable: "power", length: 2 },
     { id: "lpw8", from: "pdu-2:out4", to: "dc-sw-edge:PS1", type: "copper", cable: "power", length: 2 },
     { id: "lpw9", from: "pdu-2:out5", to: "dc-sw-srv:PS1", type: "copper", cable: "power", length: 2 },
+    { id: "lc52", from: "dc-sw-srv:Gi0/6", to: "lt-dc:eth0", type: "copper", cable: "utp-cat6a", length: 3 },
+    { id: "lc53", from: "dc-sw-srv:Gi0/7", to: "cam-dc:eth0", type: "copper", cable: "utp-cat6a", length: 4 },
     /* бордеры → узел агрегации (два пути) */
     { id: "lc10", from: "dc-gw1:Gi0/2", to: "pop-sw:Gi0/9", type: "fiber", cable: "smf-lc", length: 47 },
     { id: "lc11", from: "dc-gw2:Gi0/2", to: "pop-sw:Gi0/10", type: "fiber", cable: "smf-lc", length: 49 },
     /* узел → магистраль города */
     { id: "lc12", from: "pop-sw:Gi0/1", to: "city-north:Gi0/0", type: "fiber", cable: "smf-lc", length: 52 },
     { id: "lc13", from: "pop-sw:Gi0/2", to: "city-south:Gi0/0", type: "fiber", cable: "smf-lc", length: 56 },
+    { id: "lc54", from: "pop-sw:Gi0/3", to: "cam-pop:eth0", type: "copper", cable: "utp-cat6", length: 12 },
     /* магистраль → офис 1 (БЦ «Гидрострой») */
     { id: "lc14", from: "city-north:Gi0/3", to: "o1-r:Gi0/0", type: "fiber", cable: "smf-lc", length: 34 },
     { id: "lc15", from: "o1-r:Gi0/1", to: "o1-sw:Gi0/1", type: "copper", cable: "utp-cat6a", length: 6 },
@@ -2779,6 +2980,7 @@ export const LAB_CITY: LabDoc = {
     { id: "lc18", from: "o1-sw:Gi0/3", to: "pc-o1-1:eth0", type: "copper", cable: "utp-cat5e", length: 8 },
     { id: "lc19", from: "o1-sw:Gi0/4", to: "pc-o1-2:eth0", type: "copper", cable: "utp-cat5e", length: 9 },
     { id: "lc20", from: "o1-sw:Gi0/5", to: "pc-o1-3:eth0", type: "copper", cable: "utp-cat5e", length: 10 },
+    { id: "lc55", from: "o1-sw:Gi0/8", to: "pc-o1-4:eth0", type: "copper", cable: "utp-cat5e", length: 10 },
     { id: "lc21", from: "o1-sw:Gi0/6", to: "prn-o1:eth0", type: "copper", cable: "utp-cat5e", length: 7 },
     { id: "lc22", from: "o1-sw:Gi0/7", to: "nas-o1:eth0", type: "copper", cable: "utp-cat5e", length: 7 },
     /* магистраль → офис 2 («Медиа-Сервис») */
@@ -2789,15 +2991,20 @@ export const LAB_CITY: LabDoc = {
     { id: "lc27", from: "o2-sw:Gi0/4", to: "prn-o2:eth0", type: "copper", cable: "utp-cat5e", length: 6 },
     { id: "lc28", from: "o2-sw:Gi0/5", to: "cam-o2:eth0", type: "copper", cable: "utp-cat5e", length: 11 },
     { id: "lc29", from: "o2-sw:Gi0/6", to: "ap-o2:Gi0/1", type: "copper", cable: "utp-cat5e", length: 8 },
+    { id: "lc56", from: "o2-sw:Gi0/7", to: "nas-o2:eth0", type: "copper", cable: "utp-cat5e", length: 7 },
     /* магистраль → дом 1 */
     { id: "lc30", from: "city-north:Gi0/1", to: "h1-sw:Gi0/1", type: "fiber", cable: "smf-lc", length: 44 },
     { id: "lc31", from: "h1-sw:Gi0/2", to: "r-12a:Gi0/0", type: "copper", cable: "utp-cat6", length: 33 },
     { id: "lc32", from: "h1-sw:Gi0/3", to: "r-12b:ether1", type: "copper", cable: "utp-cat6", length: 38 },
+    { id: "lc57", from: "h1-sw:Gi0/4", to: "r-12c:Gi0/0", type: "copper", cable: "utp-cat6", length: 36 },
     { id: "lc33", from: "r-12a:Gi0/1", to: "sw-12a:Gi0/1", type: "copper", cable: "utp-cat5e", length: 4 },
     { id: "lc34", from: "sw-12a:Gi0/2", to: "pc-12a:eth0", type: "copper", cable: "utp-cat5e", length: 9 },
     { id: "lc35", from: "sw-12a:Gi0/3", to: "ap-12a:Gi0/1", type: "copper", cable: "utp-cat5e", length: 6 },
     { id: "lc36", from: "r-12b:ether2", to: "pc-12b:eth0", type: "copper", cable: "utp-cat5e", length: 7 },
     { id: "lc37", from: "r-12b:ether3", to: "cam-12b:eth0", type: "copper", cable: "utp-cat5e", length: 12 },
+    { id: "lc58", from: "r-12c:Gi0/1", to: "sw-12c:Gi0/1", type: "copper", cable: "utp-cat5e", length: 4 },
+    { id: "lc59", from: "sw-12c:Gi0/2", to: "pc-12c:eth0", type: "copper", cable: "utp-cat5e", length: 6 },
+    { id: "lc65", from: "sw-12c:Gi0/3", to: "ph-12c:usb0", type: "copper", cable: "usb-eth-c", length: 2 },
     /* магистраль → дом 2 */
     { id: "lc38", from: "city-north:Gi0/2", to: "h2-sw:Gi0/1", type: "fiber", cable: "smf-lc", length: 39 },
     { id: "lc39", from: "h2-sw:Gi0/2", to: "r-21:Gi0/0", type: "copper", cable: "utp-cat6", length: 29 },
@@ -2805,7 +3012,9 @@ export const LAB_CITY: LabDoc = {
     { id: "lc41", from: "r-21:Gi0/1", to: "sw-21:Gi0/1", type: "copper", cable: "utp-cat5e", length: 4 },
     { id: "lc42", from: "sw-21:Gi0/2", to: "ph-21:usb0", type: "copper", cable: "usb-eth-c", length: 1 },
     { id: "lc43", from: "sw-21:Gi0/3", to: "ap-21:Gi0/1", type: "copper", cable: "utp-cat5e", length: 5 },
-    { id: "lc50", from: "r-22:Gi0/1", to: "pc-22:eth0", type: "copper", cable: "utp-cat5e", length: 8 },
+    { id: "lc50", from: "r-22:Gi0/1", to: "sw-22:Gi0/1", type: "copper", cable: "utp-cat5e", length: 4 },
+    { id: "lc66", from: "sw-22:Gi0/2", to: "pc-22:eth0", type: "copper", cable: "utp-cat5e", length: 6 },
+    { id: "lc60", from: "sw-22:Gi0/3", to: "ap-22:Gi0/1", type: "copper", cable: "utp-cat5e", length: 5 },
     /* магистраль → дом 3 */
     { id: "lc44", from: "city-south:Gi0/1", to: "h3-sw:Gi0/1", type: "fiber", cable: "smf-lc", length: 61 },
     { id: "lc45", from: "h3-sw:Gi0/2", to: "r-31:Gi0/0", type: "copper", cable: "utp-cat6", length: 27 },
@@ -2813,7 +3022,10 @@ export const LAB_CITY: LabDoc = {
     { id: "lc47", from: "r-31:Gi0/1", to: "sw-31:Gi0/1", type: "copper", cable: "utp-cat5e", length: 4 },
     { id: "lc48", from: "sw-31:Gi0/2", to: "pc-31:eth0", type: "copper", cable: "utp-cat5e", length: 8 },
     { id: "lc49", from: "sw-31:Gi0/3", to: "pi-31:eth0", type: "copper", cable: "utp-cat5e", length: 5 },
-    { id: "lc51", from: "r-32:Gi0/1", to: "pc-32:eth0", type: "copper", cable: "utp-cat5e", length: 7 },
+    { id: "lc61", from: "sw-31:Gi0/4", to: "cam-31:eth0", type: "copper", cable: "utp-cat5e", length: 9 },
+    { id: "lc62", from: "r-32:Gi0/1", to: "sw-32:Gi0/1", type: "copper", cable: "utp-cat5e", length: 4 },
+    { id: "lc63", from: "sw-32:Gi0/2", to: "pc-32:eth0", type: "copper", cable: "utp-cat5e", length: 7 },
+    { id: "lc64", from: "sw-32:Gi0/3", to: "cam-32:eth0", type: "copper", cable: "utp-cat5e", length: 8 },
   ],
   missions: [
     {
@@ -2901,6 +3113,7 @@ export const LAB_CITY: LabDoc = {
       checks: [
         { type: "http-ok", from: "pc-31", host: "192.168.31.20", desc: "Страница «Умный дом» на Raspberry Pi открывается" },
         { type: "ping", from: "pc-12b", to: "192.168.88.20", desc: "Камера двора доступна с pc-12b внутри сети квартиры" },
+        { type: "ping", from: "pc-31", to: "192.168.31.30", desc: "Камера двора CAM-31 (192.168.31.30) доступна с pc-31" },
         { type: "nat-translation", node: "r-31", insideIp: "192.168.31.20", desc: "NAT r-31 транслирует трафик квартирной сети" },
       ],
       hints: [
@@ -2913,5 +3126,76 @@ export const LAB_CITY: LabDoc = {
     },
   ],
 };
+
+/* ---------- аккуратная раскладка городской лабы ----------
+   Устройства встают в слоты сетки 122×124 внутри своей площадки — ровно те же
+   константы, что в siteGeom() канваса, поэтому зоны не «наползают» на устройства.
+   Длины кабелей пересчитываются из реальной геометрии (12 px = 1 м, запас 18%),
+   чтобы ни один провод не оказался «натянут» после расстановки. */
+const GRID_COL_W = 122, GRID_ROW_H = 124, GRID_PAD_X = 36, GRID_PAD_Y = 56;
+
+/* порядок устройств внутри каждой площадки: строки по 3 колонки */
+const CITY_SITE_ORDER: Record<string, string[]> = {
+  "site-isp1": ["isp-neon"],
+  "site-isp2": ["isp-orbita"],
+  "site-pop": ["pop-sw", "cam-pop"],
+  "site-city": ["city-north", "city-south"],
+  "site-dc": [
+    "dc-gw1", "dc-gw2", "dc-sw-edge",
+    "dc-fw", "dc-sw-srv", "lt-dc",
+    "pve-1", "pve-2", "nas-dc",
+    "ups-1", "pdu-1", "pdu-2",
+    "cam-dc",
+  ],
+  "site-office1": [
+    "o1-r", "o1-sw", "o1-srv",
+    "ap-o1", "pc-o1-1", "pc-o1-2",
+    "pc-o1-3", "pc-o1-4", "prn-o1",
+    "nas-o1", "lt-o1-1", "lt-o1-2",
+  ],
+  "site-office2": [
+    "o2-r", "o2-sw", "ap-o2",
+    "pc-o2-1", "pc-o2-2", "prn-o2",
+    "nas-o2", "cam-o2", "lt-o2-1",
+    "lt-o2-2",
+  ],
+  "site-house1": ["h1-sw"],
+  "site-house2": ["h2-sw"],
+  "site-house3": ["h3-sw"],
+  "site-flat12a": ["r-12a", "sw-12a", "pc-12a", "ap-12a", "lt-12a"],
+  "site-flat12b": ["r-12b", "pc-12b", "cam-12b"],
+  "site-flat12c": ["r-12c", "sw-12c", "pc-12c", "ph-12c"],
+  "site-flat21": ["r-21", "sw-21", "ph-21", "ap-21", "lt-21"],
+  "site-flat22": ["r-22", "sw-22", "pc-22", "ap-22", "lt-22"],
+  "site-flat31": ["r-31", "sw-31", "pc-31", "pi-31", "cam-31"],
+  "site-flat32": ["r-32", "sw-32", "pc-32", "cam-32"],
+};
+
+function tidyCityLab(lab: LabDoc): LabDoc {
+  const byId = new Map(lab.nodes.map((n) => [n.id, n]));
+  for (const [siteId, ids] of Object.entries(CITY_SITE_ORDER)) {
+    const site = lab.sites?.find((s) => s.id === siteId);
+    if (!site) continue;
+    ids.forEach((id, i) => {
+      const n = byId.get(id);
+      if (!n) return;
+      n.position = {
+        x: site.x + GRID_PAD_X + (i % 3) * GRID_COL_W,
+        y: site.y + GRID_PAD_Y + Math.floor(i / 3) * GRID_ROW_H,
+      };
+    });
+  }
+  /* длины кабелей — из фактической геометрии слотов: без «⚠ натянут» */
+  for (const l of lab.links) {
+    const a = byId.get(l.from.split(":")[0])?.position;
+    const b = byId.get(l.to.split(":")[0])?.position;
+    if (!a || !b) continue;
+    const distM = Math.hypot(b.x - a.x, b.y - a.y) / 12;
+    l.length = Math.max(1, Math.ceil(distM * 1.18) + 1);
+  }
+  return lab;
+}
+
+export const LAB_CITY: LabDoc = tidyCityLab(LAB_CITY_RAW);
 
 export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE, LAB_WIFI_OFFICE, LAB_CAM_PI, LAB_PROVIDER_MAP, LAB_CITY];

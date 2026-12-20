@@ -2,8 +2,8 @@
    Виртуальное время, очередь событий (min-heap), Ethernet/ARP/IPv4/ICMP,
    VLAN 802.1Q, STP, детерминированность через seed. */
 import {
-  AnimPkt, CaptureRecord, EventHeap, Frame, LabDoc, LabLink, LogRecord,
-  macBroadcast, macStp, MissionCheck, NodeCfg, Rng, TopoLinkView, TopoNodeView, deepClone, inSubnet,
+  AnimPkt, CaptureRecord, EventHeap, Frame, LabDoc, LabLink, LogRecord, NodeFx,
+  macBroadcast, macStp, macLldp, MissionCheck, NodeCfg, Rng, TopoLinkView, TopoNodeView, deepClone, inSubnet,
   GuestCfg, guestNodeId, tapPortName, defaultOsOf,
 } from "./core";
 import { DeviceCtx, Port, SimDevice, mkPort } from "./devices/base";
@@ -37,6 +37,7 @@ interface LocalEvent { fn: () => void; key?: string; node: string }
 export interface EngineOut {
   out: { nodeId: string; text: string; nl: boolean }[];
   anims: AnimPkt[];
+  nodeFx: NodeFx[];
   captures: CaptureRecord[];
   logs: LogRecord[];
   topoDirty: boolean;
@@ -45,6 +46,9 @@ export interface EngineOut {
 }
 
 let capSeq = 1;
+
+/** устройства, говорящие LLDP (сервисные и сетевые; конечные ПК/телефоны — без lldpd) */
+const LLDP_CAPABLE = new Set(["switch-l2", "switch-l3", "router", "mikrotik", "firewall", "proxmox", "cloud", "ap", "server", "nas", "pi"]);
 
 export class Engine {
   clock = 0;
@@ -61,6 +65,8 @@ export class Engine {
   logs: LogRecord[] = [];
   anims: AnimPkt[] = [];
   animSeq = 1;
+  nodeFx: NodeFx[] = [];
+  nodeFxSeq = 1;
   checkMode = false;
   topoDirty = true;
   maxCapture = 600;
@@ -81,6 +87,7 @@ export class Engine {
     this.capture = [];
     this.logs = [];
     this.anims = [];
+    this.nodeFx = [];
     this.links.clear();
     capSeq = 1;
     for (const n of doc.nodes) {
@@ -218,6 +225,16 @@ export class Engine {
       },
       pathBandwidth: (fromNode, toNode) => this.pathBandwidth(fromNode, toNode),
       linkInfoOf: (nodeId, port) => this.linkInfoOf(nodeId, port),
+      /** остаток очереди линка (мс виртуального времени) — для ECMP-выбора наименее занятого пути */
+      linkLoad: (nodeId, port) => {
+        const dev = this.nodes.get(nodeId);
+        const p = dev?.port(port);
+        if (!dev?.powered || !p?.linkId) return Infinity;
+        const link = this.links.get(p.linkId);
+        if (!link || !link.up) return Infinity;
+        const busy = this.linkBusy.get(link.id) ?? 0;
+        return Math.max(0, busy - this.clock);
+      },
       guestCreate: (parentId, g) => this.addGuest(parentId, g),
       guestRemove: (parentId, vmid) => this.removeGuest(parentId, vmid),
       guestState: (parentId, vmid, state) => this.setGuestState(parentId, vmid, state),
@@ -371,8 +388,9 @@ export class Engine {
       try { (ev as any).fn(); } catch (e) { this.log("error", `Ошибка симуляции: ${(e as Error).message}`); }
     }
     this.clock = Math.max(this.clock, target);
-    // периодические задачи STP + питание (гейтинг PDU)
+    // периодические задачи STP + LLDP + питание (гейтинг PDU)
     this.stpHelloTick();
+    this.lldpTick();
     this.applyPowerGating();
   }
 
@@ -387,6 +405,7 @@ export class Engine {
       this.clock = ev.t;
       try { (ev as any).fn(); } catch (e) { this.log("error", `Ошибка симуляции: ${(e as Error).message}`); }
       this.stpHelloTick();
+      this.lldpTick();
     }
     this.applyPowerGating();
     return false;
@@ -432,9 +451,10 @@ export class Engine {
       return;
     }
 
-    // захват + анимация
+    // захват + анимация (LLDP — тихий служебный протокол: без captures/анимаций, только счётчики)
+    const controlPlane = frame.ethType === "lldp";
     const proto = protoOf(frame);
-    if (!this.checkMode) {
+    if (!this.checkMode && !controlPlane) {
       this.addCapture({
         srcNode: nodeId, srcPort: portName, dstNode: peer.node, dstPort: peer.port,
         outcome: "sent", proto,
@@ -464,11 +484,35 @@ export class Engine {
     const queueWait = startAt - this.clock;
     const proc = this.nodeProcDelay(peerDev.type);
     const delay = Math.max(0.05, prop + serial + queueWait + proc);
+    // FX обработки на получателе: пульс + подпись ровно в момент начала обработки кадра
+    if (!this.checkMode) {
+      const kind = animKind(frame) || (frame.ethType === "stp" ? "stp" : frame.ethType === "lldp" ? "lldp" : "tcp");
+      this.nodeFx.push({
+        id: this.nodeFxSeq++, node: peer.node,
+        t0: this.clock + delay, dur: 520, kind,
+        label: nodeFxLabel(frame, peerDev),
+      });
+    }
     this.schedule(delay, peer.node, () => {
       if (!peerPort.adminUp || !peerPort.operUp) return;
       if (!link.up) return;
       peerDev.handleFrame(frame, peer.port);
     });
+  }
+
+  /* LLDP (802.1AB): периодическая рассылка соседям — таблица соседей для show lldp neighbors */
+  private lldpHelloAt = 0;
+
+  private lldpTick(): void {
+    if (this.clock < this.lldpHelloAt) return;
+    this.lldpHelloAt = this.clock + 30_000;   // TX-интервал 30 c, как в реальных lldpd/IOS
+    for (const dev of this.nodes.values()) {
+      if (!LLDP_CAPABLE.has(dev.type) || !dev.powered) continue;
+      for (const p of dev.portList()) {
+        if (!p.operUp || !p.linkId || p.portKind !== "eth") continue;
+        dev.lldpSend(p.name);
+      }
+    }
   }
 
   /* занятость линков (модель FIFO-очереди на среде) */
@@ -497,6 +541,55 @@ export class Engine {
   private dropAnim(linkId: string | undefined, dir: 1 | -1): void {
     if (this.checkMode || !linkId) return;
     this.anims.push({ id: this.animSeq++, linkId, dir, proto: "icmp", t0: this.clock, dur: 340, kind: "drop" });
+  }
+
+  /* ---------------- ping-инструмент UI (ПКМ → «Ping отсюда» → ЛКМ по цели) ----------------
+     Реальный асинхронный ping на устройстве: кадры ходят по сети с анимациями,
+     вывод печатается в терминал устройства, прогресс уходит в UI (pingProgress). */
+
+  pingTool: { reqId: number; nodeId: string; dst: string; count: number } | null = null;
+  pingToolLast: { reqId: number; from: string; dst: string; sent: number; received: number; done: boolean; lastRttMs?: number } | null = null;
+
+  startPingTool(reqId: number, fromId: string, dst: string, count = 4): boolean {
+    const dev = this.nodes.get(fromId);
+    if (!dev) return false;
+    const out = (s: string) => {
+      if (this.checkMode) return;
+      const raw = /^[.!U]$/.test(s);
+      this.outBuf.push({ nodeId: fromId, text: s, nl: !raw });
+    };
+    let ok = false;
+    if (dev instanceof Host) ok = dev.pingStart(dst, count, out, 1000);
+    else if (dev instanceof Router || dev instanceof SwitchL3) ok = dev.pingStart(dst, count, out, 1000);
+    if (ok && !(dev instanceof Host && (dev as Host).activePing === null)) {
+      this.pingTool = { reqId, nodeId: fromId, dst, count };
+      this.pingToolLast = null;
+    }
+    return ok;
+  }
+
+  /** текущий прогресс ping-инструмента; done=true — когда пинг завершился */
+  pingToolProgress(): { reqId: number; from: string; dst: string; sent: number; received: number; done: boolean; lastRttMs?: number } | null {
+    if (!this.pingTool) return null;
+    const { reqId, nodeId, dst, count } = this.pingTool;
+    const dev = this.nodes.get(nodeId) as unknown as {
+      activePing?: {
+        seq: number; count?: number; received?: number; results?: boolean[]; times: number[]; finished: boolean;
+      } | null;
+      lastPingStats?: { sent: number; received: number };
+    } | undefined;
+    const ap = dev?.activePing;
+    if (ap && !ap.finished) {
+      const sent = ap.results ? ap.results.length : ap.seq;
+      const received = ap.received ?? (ap.results ? ap.results.filter(Boolean).length : 0);
+      const lastRttMs = ap.times.length ? Math.round(ap.times[ap.times.length - 1]) : undefined;
+      return { reqId, from: nodeId, dst, sent, received, done: false, lastRttMs };
+    }
+    // завершён: activePing уже сброшен, итог в lastPingStats
+    const ls = dev?.lastPingStats;
+    const res = { reqId, from: nodeId, dst, sent: ls?.sent ?? count, received: ls?.received ?? 0, done: true };
+    this.pingTool = null;
+    return res;
   }
 
   /* ---------------- STP (центральный пересчёт) ---------------- */
@@ -2053,6 +2146,7 @@ function upsertIfaceCfgOf(dev: SimDevice, name: string, patch: any): void {
 function protoOf(f: Frame): string {
   if (f.ethType === "arp") return "ARP";
   if (f.ethType === "stp") return "STP";
+  if (f.ethType === "lldp") return "LLDP";
   const ip = f.ip!;
   if (ip.proto === "udp") {
     if (ip.udp?.dhcp) {
@@ -2074,6 +2168,7 @@ function protoOf(f: Frame): string {
 function animKind(f: Frame): string | null {
   if (f.ethType === "arp") return "arp";
   if (f.ethType === "stp") return null;
+  if (f.ethType === "lldp") return "lldp";
   const ip = f.ip!;
   if (ip.proto === "udp") {
     if (ip.udp?.dhcp) return "dhcp";
@@ -2088,6 +2183,57 @@ function animKind(f: Frame): string | null {
   return null;
 }
 
+/** подпись FX-пульса: что устройство делает с кадром (кратко, по-сетевому) */
+function nodeFxLabel(f: Frame, peer: SimDevice): string {
+  if (f.ethType === "arp") {
+    const a = f.arp!;
+    return a.op === "request"
+      ? `ARP: who-has ${a.targetIp}?`
+      : `ARP: ${a.senderIp} at ${a.senderMac}`;
+  }
+  if (f.ethType === "stp") return "STP: обработка BPDU";
+  if (f.ethType === "lldp") return "LLDP: обновление соседа";
+  const ip = f.ip!;
+  const isL2 = peer.type === "switch-l2" || peer.type === "ap";
+  const isL3sw = peer.type === "switch-l3" || peer.type === "proxmox";
+  const isRouter = peer.type === "router" || peer.type === "firewall" || peer.type === "mikrotik" || peer.type === "cloud";
+  const t = ip.icmp?.type;
+  if (isL2) {
+    const vlan = f.vlan ?? 1;
+    return ip.proto === "udp" && ip.udp?.dhcp
+      ? `DHCP ${ip.udp.dhcp.op}: flooding в VLAN ${vlan}`
+      : `коммутация L2: изучение MAC, VLAN ${vlan}`;
+  }
+  if (isRouter) {
+    const ttl = ip.ttl;
+    return t === "echo" ? `ICMP echo → генерация reply (TTL ${ttl})`
+      : t === "echo-reply" ? `доставка echo-reply приложению`
+      : t === "unreachable" ? `ICMP unreachable: маршрут/хост недоступен`
+      : t === "time-exceeded" ? `ICMP time-exceeded: TTL исчерпан`
+      : `маршрутизация: TTL ${ttl} → ${ttl - 1}, поиск маршрута`;
+  }
+  if (isL3sw) {
+    return ip.proto === "ospf" ? `OSPF: обновление LSDB`
+      : t === "echo" ? `ICMP echo → reply (SVI)`
+      : `коммутация L2/L3: VLAN ${f.vlan ?? 1}`;
+  }
+  // хосты
+  if (ip.proto === "udp" && ip.udp?.dhcp) return `DHCP-клиент: ${ip.udp.dhcp.op}`;
+  if (ip.proto === "udp" && ip.udp?.dns) return ip.udp.dns.op === "query" ? `DNS-запрос серверу` : `DNS-клиент: ответ получен`;
+  if (ip.proto === "tcp") {
+    const fl = ip.tcp?.flags || [];
+    if (fl.includes("syn")) return `TCP: SYN → handshake`;
+    if (fl.includes("rst")) return `TCP: RST — соединение отклонено`;
+    if (ip.tcp?.http) return ip.tcp.http.kind === "request" ? `HTTP: обработка GET` : `HTTP: ответ клиенту`;
+    return `TCP: доставка порту ${ip.tcp?.dstPort}`;
+  }
+  if (t === "echo") return `ICMP echo → генерация echo-reply`;
+  if (t === "echo-reply") return `ping: RTT закрыт`;
+  if (t === "unreachable") return `ping: назначение недостижимо`;
+  if (t === "time-exceeded") return `traceroute: отклик промежуточного узла`;
+  return "стек TCP/IP: обработка кадра";
+}
+
 function summaryOf(f: Frame): string {
   if (f.ethType === "arp") {
     const a = f.arp!;
@@ -2096,6 +2242,7 @@ function summaryOf(f: Frame): string {
       : `${a.senderIp} is at ${a.senderMac}`;
   }
   if (f.ethType === "stp") return `STP BPDU`;
+  if (f.ethType === "lldp") return `LLDP advertisement: ${f.lldp?.sysName || "?"} (${f.lldp?.portId || "?"})`;
   const ip = f.ip!;
   const vlan = f.vlan ? `, VLAN ${f.vlan}` : "";
   if (ip.proto === "udp") {

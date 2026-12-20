@@ -2,7 +2,7 @@
 "use client";
 import { create } from "zustand";
 import {
-  AnimPkt, CaptureRecord, LabDoc, LogRecord, SiteCfg, SiteKind, SITE_KINDS, TopoLinkView, TopoNodeView, deepClone, NodeType, GuestCfg,
+  AnimPkt, CaptureRecord, LabDoc, LogRecord, NodeFx, SiteCfg, SiteKind, SITE_KINDS, TopoLinkView, TopoNodeView, deepClone, NodeType, GuestCfg,
 } from "./sim/core";
 import type { NodeTables, UiToWorker, WorkerToUi, GuestPatch } from "./protocol";
 import { terminalBus } from "./terminal-bus";
@@ -25,6 +25,23 @@ export interface ExamState {
 export type CanvasMode = "logic" | "phys" | "geo" | "xray" | "routes" | "traffic";
 
 export interface PathHop { node: string; hostname: string; type: string; iface?: string; via?: string; detail?: string[] }
+
+/* режим «ping отсюда»: источник выбран, ждём ЛКМ по цели на канвасе */
+export interface PingModeState { fromId: string }
+
+/* результат быстрого ping-инструмента (ПКМ → «Ping отсюда» → ЛКМ по цели) */
+export interface PingToolResult {
+  fromId: string;
+  fromName: string;
+  toId: string;
+  toName: string;
+  dst: string;              // IP цели
+  running: boolean;
+  sent?: number;
+  received?: number;
+  lastRttMs?: number;       // RTT последнего ответа (живой прогресс)
+  finishedAt?: number;      // performance.now() завершения — для подсветки пути после конца
+}
 
 export interface JournalEntry {
   n: number;
@@ -98,6 +115,7 @@ interface SimState {
   captures: CaptureRecord[];
   logs: LogRecord[];
   anims: AnimPkt[];
+  nodeFx: NodeFx[];
 
   rightTab: "inspector" | "missions" | "journal" | "diag";
   tablesTab: number; // какой под-раздел таблиц
@@ -112,6 +130,9 @@ interface SimState {
   pathResult: { hops: PathHop[]; complete: boolean; reason?: string } | null;
   pathRunning: boolean;
   traceReportOpen: boolean;         // плавающее окно «Отчёт трассировки»
+
+  pingMode: PingModeState | null;   // «ping отсюда» — выбор цели кликом
+  pingResult: PingToolResult | null;
 
   journal: JournalEntry[];
   snapshots: Snapshot[];
@@ -245,6 +266,12 @@ interface SimState {
   buildPath(dst: string, fromOverride?: string): void;
   clearPath(): void;
   setTraceReport(open: boolean): void;
+
+  /* ping-инструмент: пкм по источнику → «Ping отсюда» → лкм по цели */
+  startPingFrom(nodeId: string): void;
+  cancelPingMode(): void;
+  runPingNodes(fromId: string, toNodeId: string): void;
+  clearPingResult(): void;
 
   journalPush(node: string, line: string): void;
   takeSnapshot(label?: string): void;
@@ -383,10 +410,25 @@ export const useSim = create<SimState>((set, get) => {
         set({ anims: [...alive, ...m.anims].slice(-160) });
         break;
       }
-      case "capture": {
-        if (m.records.length === 0) { set({ captures: [] }); break; }
-        const merged = [...get().captures, ...m.records];
-        set({ captures: merged.slice(-400) });
+      case "nodefx": {
+        const now = get().estClock();
+        const aliveFx = get().nodeFx.filter((f) => f.t0 + f.dur > now - 1000);
+        set({ nodeFx: [...aliveFx, ...m.fx].slice(-240) });
+        break;
+      }
+      case "pingProgress": {
+        // живой прогресс реального ping-инструмента (кадры анимируются на канвасе)
+        const cur = get().pingResult;
+        if (!cur || !cur.running || cur.fromId !== m.from || cur.dst !== m.dst) break;
+        if (m.done) {
+          set({ pingResult: { ...cur, running: false, sent: m.sent, received: m.received, lastRttMs: m.lastRttMs, finishedAt: performance.now() } });
+          const srcName = cur.fromName, dstLabel = `${cur.toName} (${m.dst})`;
+          if (m.sent > 0 && m.received === m.sent) get().toast(`ping ${m.dst} с ${srcName}: ${m.received}/${m.sent} — узел ${dstLabel} доступен`, "success");
+          else if (m.sent === 0) get().toast(`ping ${m.dst}: ${srcName} не смог отправить ни одного запроса (нет адреса/маршрута или устройство не умеет ping)`, "error");
+          else get().toast(`ping ${m.dst} с ${srcName}: ${m.received}/${m.sent} — ${dstLabel} не отвечает`, "error");
+        } else {
+          set({ pingResult: { ...cur, sent: m.sent, received: m.received, lastRttMs: m.lastRttMs } });
+        }
         break;
       }
       case "logs": {
@@ -454,6 +496,12 @@ export const useSim = create<SimState>((set, get) => {
         set({ pathResult: { hops: m.hops, complete: m.complete, reason: m.reason }, pathRunning: false, traceReportOpen: true });
         break;
       }
+      case "capture": {
+        if (m.records.length === 0) { set({ captures: [] }); break; }
+        const merged = [...get().captures, ...m.records];
+        set({ captures: merged.slice(-400) });
+        break;
+      }
       case "configsResult": {
         set({ });
         download("sa-labs-configs.txt", m.text, "text/plain");
@@ -485,6 +533,7 @@ export const useSim = create<SimState>((set, get) => {
     captures: [],
     logs: [],
     anims: [],
+    nodeFx: [],
 
     rightTab: "inspector",
     tablesTab: 0,
@@ -499,6 +548,9 @@ export const useSim = create<SimState>((set, get) => {
     pathResult: null,
     pathRunning: false,
     traceReportOpen: false,
+
+    pingMode: null,
+    pingResult: null,
 
     journal: [],
     snapshots: [],
@@ -562,10 +614,11 @@ export const useSim = create<SimState>((set, get) => {
     loadLabDoc(doc, sourceId) {
       set({
         lab: deepClone(doc), labSourceId: sourceId ?? null, labDirty: false,
-        nodes: [], links: [], sites: deepClone(doc.sites || []), captures: [], logs: [], anims: [], missionResults: null,
+        nodes: [], links: [], sites: deepClone(doc.sites || []), captures: [], logs: [], anims: [], nodeFx: [], missionResults: null,
         selectedNodeId: null, selectedLinkId: null, terminals: [], linkMode: false, linkFrom: null,
         clock: 0, paused: false, tables: null,
         journal: [], pathResult: null, pathFrom: null, pathDst: "", traceReportOpen: false,
+        pingMode: null, pingResult: null,
         contextMenu: null, deviceWindows: [], portPick: null, linkFromPort: null,
         /* у лабы с миссиями сразу открываем «Миссии» — сценарий виден без блужданий по вкладкам */
         rightTab: doc.missions?.length ? "missions" : "inspector",
@@ -610,7 +663,7 @@ export const useSim = create<SimState>((set, get) => {
           if (rec) set({ lab: deepClone(rec.doc) });
         });
       }
-      set({ captures: [], logs: [], anims: [], missionResults: null, selectedNodeId: null, terminals: [] });
+      set({ captures: [], logs: [], anims: [], nodeFx: [], missionResults: null, selectedNodeId: null, terminals: [] });
       get().toast("Состояние лаборатории сброшено к исходному", "info");
     },
 
@@ -1185,6 +1238,44 @@ export const useSim = create<SimState>((set, get) => {
     setTraceReport(open) {
       set({ traceReportOpen: open });
       if (open) get().focusWin("trace");
+    },
+
+    /* ---------- ping-инструмент ---------- */
+
+    startPingFrom(nodeId) {
+      const st = get();
+      const n = st.nodes.find((x) => x.id === nodeId);
+      if (!n) return;
+      if (st.linkMode) st.startLink(); // выйти из режима кабеля
+      set({ pingMode: { fromId: nodeId }, pingResult: null });
+      get().toast(`Ping из ${n.hostname}: кликните (ЛКМ) устройство-цель`, "info");
+    },
+
+    cancelPingMode() {
+      set({ pingMode: null });
+    },
+
+    runPingNodes(fromId, toNodeId) {
+      const st = get();
+      const from = st.nodes.find((x) => x.id === fromId);
+      const to = st.nodes.find((x) => x.id === toNodeId);
+      if (!from || !to || from.id === to.id) return;
+      // цель: первый интерфейс с адресом; у L2-коммутатора без mgmt IP ping невозможен
+      const ipPort = to.ports.find((p) => p.ip);
+      if (!ipPort?.ip) {
+        get().toast(`${to.hostname}: нет IP-адреса — ping невозможен (у L2-коммутатора пингуют mgmt-адрес)`, "warning");
+        set({ pingMode: null });
+        return;
+      }
+      set({
+        pingMode: null,
+        pingResult: { fromId: from.id, fromName: from.hostname, toId: to.id, toName: to.hostname, dst: ipPort.ip, running: true },
+      });
+      sim?.post({ t: "pingTool", from: from.id, dst: ipPort.ip, count: 4, reqId: nextReq() });
+    },
+
+    clearPingResult() {
+      set({ pingResult: null });
     },
 
     journalPush(node, line) {

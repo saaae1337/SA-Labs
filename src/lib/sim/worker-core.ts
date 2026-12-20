@@ -30,6 +30,21 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       post({ t: "anim", anims: engine.anims.slice(0, 80) });
       engine.anims = [];
     }
+    if (engine.nodeFx.length) {
+      post({ t: "nodefx", fx: engine.nodeFx.slice(0, 120) });
+      engine.nodeFx = [];
+    }
+    // прогресс реального ping-инструмента (ПКМ → «Ping отсюда»)
+    {
+      const pr = engine.pingTool ? engine.pingToolProgress() : engine.pingToolLast;
+      if (pr) {
+        const last = engine.pingToolLast;
+        if (!last || last.sent !== pr.sent || last.received !== pr.received || last.done !== pr.done) {
+          post({ t: "pingProgress", reqId: pr.reqId, from: pr.from, dst: pr.dst, sent: pr.sent, received: pr.received, done: pr.done, lastRttMs: pr.lastRttMs });
+        }
+        engine.pingToolLast = pr.done ? null : pr;
+      }
+    }
     post({ t: "clock", clock: engine.clock, paused: engine.paused, speed: engine.speed });
     if (engine.topoDirty) {
       engine.topoDirty = false;
@@ -117,6 +132,22 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       vlans: (dev.type === "switch-l2" || dev.type === "switch-l3") ? (dev.cfg.vlans || []) : [],
       cliHistory: dev.cli.history.slice(-50),
     };
+
+    // LLDP-соседи (все устройства, говорящие 802.1AB)
+    if ((dev as unknown as { lldpNb?: Map<string, { sysName: string; portId: string; sysDesc: string; at: number; expires: number }> }).lldpNb?.size) {
+      const now = engine.clock;
+      tables.lldp = [...(dev as unknown as { lldpNb: Map<string, { sysName: string; portId: string; sysDesc: string; at: number; expires: number }> }).lldpNb.entries()]
+        .filter(([, nb]) => nb.expires > now)
+        .map(([port, nb]) => ({
+          port,
+          sysName: nb.sysName,
+          portId: nb.portId,
+          sysDesc: nb.sysDesc,
+          ageSec: Math.max(0, Math.round((now - nb.at) / 1000)),
+          ttlSec: Math.max(0, Math.round((nb.expires - now) / 1000)),
+        }))
+        .sort((a, b) => a.port.localeCompare(b.port, undefined, { numeric: true }));
+    }
 
     // службы сервера и NAS
     if (dev.type === "server" || dev.type === "nas" || dev.type === "pi") {
@@ -479,6 +510,19 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       case "path": {
         const r = engine.findPath(msg.from, msg.dst);
         post({ t: "pathResult", reqId: msg.reqId, hops: r.hops, complete: r.complete, reason: r.reason });
+        break;
+      }
+      case "pingTool": {
+        // реальный асинхронный ping: кадры ходят по сети с анимациями,
+        // вывод печатается в терминал источника, прогресс — в pingProgress
+        const started = engine.startPingTool(msg.reqId, msg.from, msg.dst, msg.count || 4);
+        if (!started || !engine.pingTool) {
+          const dev = engine.nodes.get(msg.from);
+          if (!started && dev && !["pc", "laptop", "phone", "server", "pi", "nas", "router", "switch-l3", "mikrotik", "firewall", "cloud", "proxmox"].includes(dev.type)) {
+            engine.pushOut(msg.from, `% Устройство ${dev.cfg.hostname} (${dev.type}) не умеет отправлять ping — доступно только L3-устройствам и хостам с ОС`);
+          }
+          post({ t: "pingProgress", reqId: msg.reqId, from: msg.from, dst: msg.dst, sent: 0, received: 0, done: true });
+        }
         break;
       }
       case "exportConfigs": {

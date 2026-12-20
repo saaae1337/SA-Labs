@@ -265,6 +265,9 @@ export class SwitchL3 extends SwitchL2 {
     const p = this.ports.get(inPortName)!;
     p.counters.rx += 1;
 
+    // LLDP (802.1AB): потребляем сами, не ретранслируем
+    if (frame.ethType === "lldp" && frame.lldp) { this.lldpRecv(frame.lldp, inPortName); return; }
+
     // OSPF: multicast, обрабатывается SVI входящего VLAN
     if (frame.ethType === "ipv4" && frame.ip?.proto === "ospf" && frame.ip.ospf) {
       const vlanIn = p.mode === "trunk" ? (frame.vlan || 1) : (p.vlan ?? 1);

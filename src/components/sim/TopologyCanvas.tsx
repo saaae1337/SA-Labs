@@ -119,6 +119,8 @@ const PKT_COLORS: Record<string, string> = {
   "icmp-reply": "#148A50",
   "icmp-err": "#E2453C",
   drop: "#E2453C",
+  stp: "#565D6D",
+  lldp: "#7A8499",
 };
 
 /* форма и буква пакета: чтобы из зала было видно, ЧТО идёт по сети,
@@ -172,6 +174,11 @@ export default function TopologyCanvas() {
   const siteMove = useSim((s) => s.siteMove);
   const siteAutoLayout = useSim((s) => s.siteAutoLayout);
   const siteAdd = useSim((s) => s.siteAdd);
+  const pingMode = useSim((s) => s.pingMode);
+  const runPingNodes = useSim((s) => s.runPingNodes);
+  const cancelPingMode = useSim((s) => s.cancelPingMode);
+  const nodeFx = useSim((s) => s.nodeFx);
+  const pingResult = useSim((s) => s.pingResult);
 
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
   const [view, setView] = useState<View>({ x: 40, y: 30, k: 1 });
@@ -194,11 +201,14 @@ export default function TopologyCanvas() {
     return p;
   }, [visibleNodes, positions]);
 
-  /* геометрия площадки: размер зоны по числу участников */
+  /* геометрия площадки: размер зоны по числу участников.
+     Сетка 3 колонки × N рядов, слоты 122×124 — ровно те же константы,
+     что и в tidyCityLab() (раскладка городской лабы), чтобы устройства
+     вставали в слоты, а зоны не давили друг на друга. */
   const siteGeom = useCallback((site: SiteCfg): { x: number; y: number; w: number; h: number } => {
     const members = visibleNodes.filter((n) => n.site === site.id);
-    const cols = Math.min(3, Math.max(1, Math.ceil(members.length / 3) || 1));
-    const rows = Math.max(1, Math.ceil(members.length / 3) || 1);
+    const cols = Math.min(3, Math.max(1, members.length));
+    const rows = Math.max(1, Math.ceil(members.length / cols));
     const w = Math.max(252, 36 + cols * 122);
     const h = Math.max(176, 86 + rows * 124);
     const sd = siteDragRef.current;
@@ -235,7 +245,7 @@ export default function TopologyCanvas() {
       last = t;
       const st = useSim.getState();
       const busy =
-        (st.settings.anims && st.anims.length > 0) ||
+        (st.settings.anims && (st.anims.length > 0 || st.nodeFx.length > 0)) ||
         st.canvasMode === "routes" ||
         !!dragRef.current || !!siteDragRef.current || !!panRef.current;
       if (busy) setTick((x) => x + 1);
@@ -297,6 +307,10 @@ export default function TopologyCanvas() {
     setView({ k, x: -minX * k + (rect.width - (maxX - minX) * k) / 2, y: -minY * k + (rect.height - (maxY - minY) * k) / 2 });
   };
 
+  /* свежее замыкание fit для эффектов (иначе эффекты видят старый список узлов) */
+  const fitRef = useRef<() => void>(() => {});
+  useEffect(() => { fitRef.current = fit; });
+
   /* автозум: один раз, когда топология впервые появилась (или сменилась лаба).
      Не сбрасывает вью пользователя при каждом добавлении узла. */
   const didFitRef = useRef("");
@@ -305,11 +319,24 @@ export default function TopologyCanvas() {
     const key = visibleNodes.length ? "has-nodes" : "";
     if (didFitRef.current === key) return;
     didFitRef.current = key;
-    const t1 = setTimeout(fit, 60);
-    const t2 = setTimeout(fit, 400);
+    const t1 = setTimeout(() => fitRef.current(), 60);
+    const t2 = setTimeout(() => fitRef.current(), 400);
     return () => { clearTimeout(t1); clearTimeout(t2); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleNodes.length > 0]);
+
+  /* смена лаборатории — вписать её целиком (карта города не влезает в прошлый масштаб) */
+  const labMetaId = useSim((s) => s.lab?.meta.id);
+  const lastLabFitRef = useRef(labMetaId);
+  useEffect(() => {
+    if (!labMetaId || lastLabFitRef.current === labMetaId) return;
+    lastLabFitRef.current = labMetaId;
+    const t1 = setTimeout(() => fitRef.current(), 250);
+    const t2 = setTimeout(() => fitRef.current(), 1100);
+    const t3 = setTimeout(() => fitRef.current(), 2400);
+    return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [labMetaId]);
 
   // при входе в режим карты — вписать площадки целиком
   useEffect(() => {
@@ -417,6 +444,18 @@ export default function TopologyCanvas() {
     return map;
   })();
 
+  /* активный ping-инструмент: подсветка линков, по которым сейчас идут кадры
+     (echo/reply/ARP) — путь виден даже без режима «Маршруты» */
+  const pingActive = !!pingResult && (pingResult.running || (pingResult.finishedAt ?? 0) > performance.now() - 5000);
+  const pingGlowLinks = (() => {
+    const set = new Set<string>();
+    if (!pingActive) return set;
+    for (const a of anims) {
+      if (nowV - a.t0 < 1800 && ["icmp-echo", "icmp-reply", "arp", "icmp-err"].includes(a.kind)) set.add(a.linkId);
+    }
+    return set;
+  })();
+
   const pathLinkIds = (() => {
     const set = new Set<string>();
     if (canvasMode === "routes" && pathResult?.complete) {
@@ -499,6 +538,15 @@ export default function TopologyCanvas() {
 
   const deviceClick = (e: React.MouseEvent, n: TopoNodeView) => {
     e.stopPropagation();
+    // режим «ping отсюда»: ЛКМ по цели запускает ping от выбранного источника
+    if (pingMode) {
+      if (n.id === pingMode.fromId) {
+        useSim.getState().toast("Это устройство-источник — выберите цель", "info");
+        return;
+      }
+      runPingNodes(pingMode.fromId, n.id);
+      return;
+    }
     if (linkMode) {
       // открытие выбора порта в экранных координатах
       const rect = svgRef.current?.getBoundingClientRect();
@@ -541,6 +589,8 @@ export default function TopologyCanvas() {
   const deviceContext = (e: React.MouseEvent, n: TopoNodeView) => {
     e.preventDefault();
     e.stopPropagation();
+    // в режиме ping ПКМ отменяет выбор источника, меню не открываем
+    if (pingMode) { cancelPingMode(); return; }
     openContextMenu(e.clientX, e.clientY, "node", n.id);
   };
 
@@ -553,6 +603,7 @@ export default function TopologyCanvas() {
 
   const canvasContext = (e: React.MouseEvent) => {
     e.preventDefault();
+    if (pingMode) { cancelPingMode(); return; }
     if ((e.target as Element).tagName !== "svg" && !(e.target as Element).classList?.contains("grid-rect")) return;
     openContextMenu(e.clientX, e.clientY, "canvas");
   };
@@ -732,13 +783,14 @@ export default function TopologyCanvas() {
             if (!ep) return null;
             const sel = selectedLinkId === l.id;
             const onPath = pathLinkIds.has(l.id);
+            const pingGlow = pingGlowLinks.has(l.id);
             const traffic = trafficByLink.get(l.id) || 0;
             const trafficW = Math.min(6, 2 + traffic * 0.8);
             const trafficColor = traffic === 0 ? "#9AA0AC" : traffic < 3 ? "#2E7DD1" : traffic < 6 ? "#DD7A1C" : "#E2453C";
             const base = cableStyleOf(l);
-            const stroke = onPath ? "#0B7D67" : sel ? "#0B7D67" : canvasMode === "traffic" ? trafficColor : base.stroke;
-            const width = onPath ? 3.5 : canvasMode === "traffic" ? trafficW : sel ? 3 : base.width;
-            const dash = onPath ? undefined : !l.up ? "5 4" : base.dash;
+            const stroke = pingGlow ? "#DD7A1C" : onPath ? "#0B7D67" : sel ? "#0B7D67" : canvasMode === "traffic" ? trafficColor : base.stroke;
+            const width = pingGlow ? 3.8 : onPath ? 3.5 : canvasMode === "traffic" ? trafficW : sel ? 3 : base.width;
+            const dash = pingGlow || onPath ? undefined : !l.up ? "5 4" : base.dash;
             const isConsole = l.cable === "console";
             const isAir = !!(l as any).air;
             const spec = cableById(l.cable || "utp-cat5e");
@@ -763,7 +815,7 @@ export default function TopologyCanvas() {
                     <path
                       d={`M${geo.a.x},${geo.a.y} Q${geo.c.x},${geo.c.y} ${geo.b.x},${geo.b.y}`}
                       fill="none"
-                      stroke={geo.taut && !sel && !onPath && canvasMode !== "traffic" ? "#E2453C" : stroke}
+                      stroke={geo.taut && !sel && !onPath && !pingGlow && canvasMode !== "traffic" ? "#E2453C" : stroke}
                       strokeWidth={width}
                       strokeDasharray={dash}
                       strokeLinecap="round"
@@ -990,6 +1042,32 @@ export default function TopologyCanvas() {
             );
           })()}
 
+          {/* FX обработки на устройствах: кадр прибыл → пульс-кольцо в цвете протокола
+              + подпись действия («маршрутизация: TTL 64→63», «ARP: who-has?» и т.д.) */}
+          {(settings.anims ? nodeFx : []).map((fx) => {
+            const n = visibleNodes.find((x) => x.id === fx.node);
+            if (!n) return null;
+            const p = renderPos(n);
+            const cx = p.x + NODE_W / 2, cy = p.y + NODE_H / 2 - 6;
+            const t = (nowV - fx.t0) / Math.max(1, fx.dur);
+            if (t < 0 || t > 1.15) return null;
+            const color = PKT_COLORS[fx.kind] || "#DD7A1C";
+            const ringR = 12 + 22 * Math.min(1, t);
+            const ringOp = t > 0.9 ? Math.max(0, 1 - (t - 0.9) / 0.25) : 0.75 * (1 - t * 0.6);
+            const labelOp = t < 0.75 ? Math.min(1, t * 8) : Math.max(0, 1 - (t - 0.75) / 0.3);
+            return (
+              <g key={fx.id} style={{ pointerEvents: "none" }}>
+                <circle cx={cx} cy={cy} r={ringR} fill="none" stroke={color} strokeWidth={1.6} opacity={ringOp} />
+                <circle cx={cx} cy={cy} r={Math.max(3, 26 * (1 - t))} fill={color} opacity={0.14 * (1 - t)} />
+                {fx.label && labelOp > 0.02 && (
+                  <text x={cx} y={cy - 30} textAnchor="middle" className="fx-action-label" opacity={labelOp}>
+                    {fx.label.length > 44 ? fx.label.slice(0, 43) + "…" : fx.label}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
           {/* устройства */}
           {visibleNodes.map((n) => {
             const p = renderPos(n);
@@ -1002,16 +1080,19 @@ export default function TopologyCanvas() {
             const hopIdx = canvasMode === "routes" && pathResult?.complete
               ? pathResult.hops.findIndex((h) => h.node === n.id)
               : -1;
+            const pingBadge = pingActive
+              ? pingResult!.fromId === n.id ? "SRC" : pingResult!.toId === n.id ? "DST" : null
+              : null;
             return (
               <g
                 key={n.id}
                 transform={`translate(${p.x},${p.y})`}
-                className={`node ${sel ? "selected" : ""} ${linkCandidate ? "link-from" : ""} ${!n.powered ? "unpowered" : ""} ${noSite ? "no-site" : ""}`}
+                className={`node ${sel ? "selected" : ""} ${linkCandidate ? "link-from" : ""} ${pingMode?.fromId === n.id ? "ping-from" : ""} ${!n.powered ? "unpowered" : ""} ${noSite ? "no-site" : ""}`}
                 onPointerDown={(e) => onPointerDownDevice(e, n)}
                 onClick={(e) => deviceClick(e, n)}
                 onDoubleClick={(e) => deviceDoubleClick(e, n)}
                 onContextMenu={(e) => deviceContext(e, n)}
-                style={{ cursor: linkMode ? "crosshair" : "pointer" }}
+                style={{ cursor: linkMode || pingMode ? "crosshair" : "pointer" }}
               >
                 <rect width={NODE_W} height={NODE_H} className="node-plate" />
                 {[
@@ -1060,6 +1141,12 @@ export default function TopologyCanvas() {
                   <g style={{ pointerEvents: "none" }}>
                     <circle cx={NODE_W - 9} cy={NODE_H - 9} r={8} className="trace-badge" />
                     <text x={NODE_W - 9} y={NODE_H - 5.5} textAnchor="middle" className="trace-badge-num">{hopIdx + 1}</text>
+                  </g>
+                )}
+                {pingBadge && (
+                  <g style={{ pointerEvents: "none" }}>
+                    <rect x={NODE_W - 34} y={9} width={26} height={13} rx={2.6} fill={pingBadge === "SRC" ? "#DD7A1C" : "#148A50"} />
+                    <text x={NODE_W - 21} y={18.6} textAnchor="middle" fontSize={8.2} fontWeight={800} fill="#FFFFFF" fontFamily="var(--mono, monospace)">{pingBadge}</text>
                   </g>
                 )}
                 {/* LED-полоска физических портов: зелёный — link up, янтарный — кабель без линка, серый — свободен */}
@@ -1150,6 +1237,19 @@ export default function TopologyCanvas() {
         <button className="hud-btn" onClick={() => setView((v) => ({ ...v, k: Math.min(2.6, v.k * 1.15) }))}>+</button>
         <button className="hud-btn" onClick={() => setView((v) => ({ ...v, k: Math.max(0.3, v.k / 1.15) }))}>−</button>
       </div>
+
+      {/* баннер режима ping: источник выбран, ждём ЛКМ по цели */}
+      {pingMode && (() => {
+        const src = nodes.find((n) => n.id === pingMode.fromId);
+        return (
+          <div className="canvas-banner ping">
+            <span className="pb-ico">◎</span>
+            <b>Ping из {src?.hostname || "…"}</b>
+            <span className="cb-hint">кликните (ЛКМ) устройство-цель · ПКМ или Esc — отмена</span>
+            <button className="btn tiny ghost" onClick={cancelPingMode}>Отмена</button>
+          </div>
+        );
+      })()}
 
       {/* баннер режима кабеля + выбор кабеля */}
       {linkMode && (
@@ -1320,9 +1420,11 @@ export default function TopologyCanvas() {
         </div>
       )}
 
-      <div className="canvas-hint">
-        колесо — масштаб · перетаскивание фона — панорама · правый клик — меню · двойной клик — панель устройства · F — вписать · 1–6 — режимы (физика — вид «стойки и здания»)
-      </div>
+      {!linkMode && !pingMode && (
+        <div className="canvas-hint">
+          колесо — масштаб · перетаскивание фона — панорама · правый клик — меню · двойной клик — панель устройства · F — вписать · P — ping из выбранного · 1–6 — режимы (физика — вид «стойки и здания»)
+        </div>
+      )}
     </div>
   );
 }

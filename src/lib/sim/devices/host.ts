@@ -278,6 +278,8 @@ export class Host extends SimDevice {
     upsertIface(this.cfg, iface, { ip: lease.ip, prefix: lease.prefix, gateway: lease.gateway, dhcp: true });
     this.ctx.log("success", `${this.cfg.hostname}: получен адрес ${lease.ip}/${lease.prefix} по DHCP (сервер ${lease.serverId})`, this.id);
     this.ctx.onTopologyChange();
+    // gratuitous ARP: объявить новый адрес (как dhclient с send arp)
+    this.ctx.scheduleLocal(50, this.id, () => this.arpAnnounce(iface));
   }
 
   private leaseLost(): void {
@@ -985,6 +987,8 @@ export class Host extends SimDevice {
     if (!p) return;
     p.counters.rx += 1;
     if (frame.ethType === "arp") { this.handleArp(frame, p); return; }
+    // LLDP: хост с lldpd тоже собирает соседей (свич/роутер видны в таблице)
+    if (frame.ethType === "lldp" && frame.lldp) { this.lldpRecv(frame.lldp, inPortName); return; }
     if (frame.ethType !== "ipv4" || !frame.ip) return;
     const pkt = frame.ip;
     const myIp = (p as any).ip;
