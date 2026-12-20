@@ -871,6 +871,15 @@ select.input { cursor: pointer; }
   box-shadow: var(--sh-win); border-radius: var(--r-l); overflow: hidden;
   min-width: 380px; min-height: 260px;
 }
+/* режим прокладки кабеля: окна устройств становятся клик-прозрачными и притухают,
+   чтобы клик по «устройству под окном» дошёл до канваса */
+.sim-root.cable-mode .dw,
+.sim-root.cable-mode .term-win {
+  pointer-events: none;
+  opacity: 0.35;
+  filter: saturate(0.55);
+  transition: opacity 0.18s ease, filter 0.18s ease;
+}
 .dw-head {
   display: flex; align-items: center; gap: 8px; padding: 7px 9px 7px 12px; height: 37px;
   background: var(--panel-2);

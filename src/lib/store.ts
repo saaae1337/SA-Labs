@@ -567,6 +567,8 @@ export const useSim = create<SimState>((set, get) => {
         clock: 0, paused: false, tables: null,
         journal: [], pathResult: null, pathFrom: null, pathDst: "", traceReportOpen: false,
         contextMenu: null, deviceWindows: [], portPick: null, linkFromPort: null,
+        /* у лабы с миссиями сразу открываем «Миссии» — сценарий виден без блужданий по вкладкам */
+        rightTab: doc.missions?.length ? "missions" : "inspector",
       });
       sim?.post({ t: "init", lab: doc });
       armBootWatchdog(onMsg, doc);

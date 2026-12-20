@@ -3,7 +3,7 @@
    masquerade NAT, DHCP-клиент, /export, WebFig (:80).
    Плоскость данных (ARP, IPv4, ICMP, форвардинг, NAT, DHCP) унаследована
    от Router — команды по-настоящему влияют на сеть. */
-import { NodeCfg, networkOf } from "../core";
+import { Frame, NodeCfg, networkOf } from "../core";
 import { Router } from "./router";
 import { Port } from "./base";
 import { DhcpLease } from "./dhcp";
@@ -43,14 +43,64 @@ function addrEntries(d: Router): { n: number; addr: string; iface: string; net: 
 }
 
 export class Mikrotik extends Router {
+  /* ---------------- аппаратный бридж LAN-портов (как у настоящего hEX) ----------------
+     ether2–ether5 объединены свитч-чипом: кадры между ними ходят на L2 без
+     маршрутизации. ether1 — изолированный WAN. */
+  private lanMac = new Map<string, string>();   // mac → порт моста
+
+  private isLanPort(name: string): boolean {
+    return /^ether[2-5]$/.test(name);
+  }
+
+  handleFrame(frame: Frame, inPortName: string): void {
+    if (!this.isLanPort(inPortName)) { super.handleFrame(frame, inPortName); return; }
+    if (frame.srcMac) this.lanMac.set(frame.srcMac, inPortName);
+    const inMac = this.ports.get(inPortName)?.mac;
+    const toMe = !!inMac && frame.dstMac === inMac;
+    const bcast = frame.dstMac === "FFFF.FFFF.FFFF";
+    if (frame.ethType === "arp" || bcast || (!toMe && !this.lanMac.has(frame.dstMac))) {
+      /* ARP/broadcast/неизвестный unicast — рассылка по портам моста */
+      for (const p of this.portList()) {
+        if (!this.isLanPort(p.name) || p.name === inPortName || !p.operUp) continue;
+        this.ctx.sendFrame(this.id, p.name, frame);
+      }
+    } else if (!toMe) {
+      /* известный unicast не для роутера — чистый L2-транзит через мост */
+      const out = this.lanMac.get(frame.dstMac)!;
+      if (out !== inPortName && this.ports.get(out)?.operUp) this.ctx.sendFrame(this.id, out, frame);
+      return;
+    }
+    super.handleFrame(frame, inPortName);
+  }
+
   /* ---------------- конфигурация ---------------- */
 
   applyLabConfig(cfg: NodeCfg): void {
+    /* заводская конфигурация RouterOS hEX: если в лабе не задан НИ ОДНОГО адреса —
+       ether1 получает DHCP-клиента провайдера, LAN-мост — 192.168.88.1/24 (как из коробки) */
+    const hasIp = cfg.interfaces.some((x) => (x as any).ip);
+    if (!hasIp) {
+      if (!cfg.interfaces.some((x) => x.name === "ether1")) cfg.interfaces.push({ name: "ether1", up: true, dhcp: true });
+      if (!cfg.interfaces.some((x) => x.name === "ether2")) cfg.interfaces.push({ name: "ether2", ip: "192.168.88.1", prefix: 24, up: true });
+    }
     super.applyLabConfig(cfg);
     this.cli.mode = "ros";
+    /* у настоящего hEX LAN-порты свитч-чипа включены из коробки — включаем все,
+       не упомянутые явно в конфиге лабы (ether1 остаётся как задано) */
+    for (const name of ["ether2", "ether3", "ether4", "ether5"]) {
+      if (cfg.interfaces.some((x) => x.name === name)) continue;
+      const p = this.ports.get(name);
+      if (p && !p.adminUp) {
+        p.adminUp = true;
+        cfg.interfaces = cfg.interfaces || [];
+        cfg.interfaces.push({ name, up: true });
+      }
+    }
     // masquerade из сохранённой лаборатории
     const ros = (cfg as any).rosMasq;
     if (ros?.outInterface) this.applyMasquerade(ros.outInterface);
+    /* RouterOS hEX из коробки: masquerade на WAN (ether1), если в лабе не задан свой NAT */
+    if (!ros?.outInterface && !(cfg as any).natOverload) this.applyMasquerade("ether1");
     this.recomputeConnected();
   }
 

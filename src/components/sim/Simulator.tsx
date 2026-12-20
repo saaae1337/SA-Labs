@@ -214,6 +214,8 @@ export default function Simulator() {
   const rightCollapsed = useSim((s) => s.rightCollapsed);
   const deviceWindows = useSim((s) => s.deviceWindows);
   const canvasModePhys = useSim((s) => s.canvasMode === "phys");
+  /* окна не должны ловить клики, предназначенные канвасу, пока прокладывается кабель */
+  const linkMode = useSim((s) => s.linkMode);
 
   useEffect(() => {
     boot();
@@ -268,7 +270,7 @@ export default function Simulator() {
   }, []);
 
   return (
-    <div className="sim-root">
+    <div className={`sim-root${linkMode ? " cable-mode" : ""}`}>
       <Toolbar />
       <div className="sim-main">
         <Sidebar />

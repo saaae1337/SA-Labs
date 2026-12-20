@@ -31,6 +31,14 @@ export class AccessPoint extends SwitchL2 {
     p.mode = "access";
     p.vlan = 1;
     p.stpPortfast = true;
+    /* MAC виртуального порта: производный от физического (иначе chaddr/кадры без источника) */
+    const base = [...this.ports.values()].find((x) => !x.name.startsWith("Vi") && x.mac)?.mac;
+    if (base) {
+      const last = parseInt(base.slice(-2), 16);
+      const idx = parseInt(name.slice(2), 10) || 0;
+      const next = ((last + idx + 1) & 0xff).toString(16).padStart(2, "0").toUpperCase();
+      p.mac = base.slice(0, -2) + next;
+    }
     return p;
   }
 

@@ -106,6 +106,7 @@ export interface GuestCfg {
   vlan: number;                // тег VLAN бриджа (1 — без тега)
   state: "stopped" | "running";
   services?: string[];         // запускаемые службы гостя (nginx и т.п.)
+  records?: Record<string, string>;  // DNS-записи зоны named (A-записи «имя → IP»)
   ipCfg?: { ip?: string; prefix?: number; gateway?: string; dns?: string[] };  // сеть гостя
   snapshots?: { name: string; at: number }[];  // снимки ВМ (qm snapshot)
 }

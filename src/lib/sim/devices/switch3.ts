@@ -296,10 +296,15 @@ export class SwitchL3 extends SwitchL2 {
       return;
     }
 
-    // IP, адресованный SVI: локальная доставка или маршрутизация
+    // IP, адресованный SVI: локальная доставка или маршрутизация.
+    // на Proxmox SVI называется «vmbr0» (не «Vl<N>») — если по VLAN не нашлось,
+    // ищем SVI по MAC-адресу назначения (надёжнее имён)
     if (frame.ethType === "ipv4" && frame.ip && this.cfg.ipRouting) {
       const vlanIn = p.mode === "trunk" ? (frame.vlan || 1) : (p.vlan ?? 1);
-      const svi = this.sviForVlan(vlanIn);
+      let svi = this.sviForVlan(vlanIn);
+      if (!(svi && (svi as any).ip && frame.dstMac === svi.mac)) {
+        svi = [...this.ports.values()].find((x) => this.isSvi(x) && x.mac === frame.dstMac && x.adminUp);
+      }
       if (svi && (svi as any).ip && frame.dstMac === svi.mac) {
         this.l3Process(frame, inPortName, svi);
         return;
@@ -389,11 +394,15 @@ export class SwitchL3 extends SwitchL2 {
     const ip = frame.ip!;
     const sviIp = (sviIn as any).ip;
 
-    if (ip.dstIp === sviIp) {
+    /* отправитель мог резолвить L2 через входящий SVI (транзитный next-hop), а IP
+       адресован ДРУГОМУ SVI этого же коммутатора — локальная доставка по любому
+       совпадению IP, ответ уходит с адреса того SVI, которому предназначался кадр */
+    const localSvi = ip.dstIp === sviIp ? sviIn : this.sviByIp(ip.dstIp);
+    if (localSvi && localSvi.adminUp) {
       if (ip.icmp?.type === "echo") {
         this.ctx.scheduleLocal(0.6, this.id, () => {
-          if (sviIn.adminUp && sviIn.operUp) {
-            this.sendIcmpFromSvi(sviIn, ip.srcIp, { type: "echo-reply", id: ip.icmp!.id, seq: ip.icmp!.seq, size: ip.icmp!.size });
+          if (localSvi.adminUp && localSvi.operUp) {
+            this.sendIcmpFromSvi(localSvi, ip.srcIp, { type: "echo-reply", id: ip.icmp!.id, seq: ip.icmp!.seq, size: ip.icmp!.size });
           }
         });
       } else if (ip.icmp?.type === "echo-reply") {
@@ -429,7 +438,24 @@ export class SwitchL3 extends SwitchL2 {
       return;
     }
 
-    const sviOut = this.ports.get(route.iface!);
+    const nextHop = route.type === "C" || route.type === "L" ? ip.dstIp : route.nextHop!;
+    /* статические маршруты приходят из лабы без iface — выводим SVI из подсети next-hop
+       (как это делает Router), и запоминаем на маршруте для последующих кадров */
+    let sviOut = route.iface ? this.ports.get(route.iface) : undefined;
+    if (!sviOut && route.nextHop) {
+      const nh = ip2n(route.nextHop);
+      for (const p of this.ports.values()) {
+        if (!this.isSvi(p)) continue;
+        const pip = (p as any).ip, pref = (p as any).prefix;
+        if (!pip || !pref) continue;
+        const m = pref <= 0 ? 0 : (0xffffffff << (32 - pref)) >>> 0;
+        if (((nh & m) >>> 0) === ((ip2n(networkOf(pip, pref)) & m) >>> 0)) {
+          route.iface = p.name;
+          sviOut = p;
+          break;
+        }
+      }
+    }
     if (!sviOut || !sviOut.adminUp || !sviOut.operUp || !(sviOut as any).ip) {
       this.ctx.capture({
         srcNode: (frame as any)._srcNode || "?", srcPort: "?",
@@ -442,7 +468,6 @@ export class SwitchL3 extends SwitchL2 {
       return;
     }
 
-    const nextHop = route.type === "C" || route.type === "L" ? ip.dstIp : route.nextHop!;
     const fwd: Frame = {
       srcMac: sviOut.mac, dstMac: "FFFF.FFFF.FFFF", ethType: "ipv4",
       bytes: frame.bytes,
@@ -452,18 +477,23 @@ export class SwitchL3 extends SwitchL2 {
     this.l3Send(sviOut, nextHop, fwd);
   }
 
-  private sendIcmpFromSvi(svi: Port, dstIp: string, icmp: IcmpPacket, ttl = 255): void {
-    if (!svi.adminUp || !(svi as any).ip) return;
+  private sendIcmpFromSvi(sviSrc: Port, dstIp: string, icmp: IcmpPacket, ttl = 255): void {
+    if (!sviSrc.adminUp || !(sviSrc as any).ip) return;
     const r = this.lookup(dstIp);
-    const nextHop = r && (r.type === "C" || r.type === "L") ? dstIp : r?.nextHop;
+    if (!r?.iface) return;
+    /* исходящий интерфейс определяет маршрут, а не логический источник ответа:
+       ответ с IP Vl100 на соседа Vl1 должен уйти в VLAN входа, а не в VLAN100 */
+    const sviOut = this.ports.get(r.iface);
+    if (!sviOut || !sviOut.adminUp || !sviOut.operUp || !(sviOut as any).ip) return;
+    const nextHop = r.type === "C" || r.type === "L" ? dstIp : r.nextHop;
     if (!nextHop) return;
     const frame: Frame = {
-      srcMac: svi.mac, dstMac: "FFFF.FFFF.FFFF", ethType: "ipv4",
+      srcMac: sviOut.mac, dstMac: "FFFF.FFFF.FFFF", ethType: "ipv4",
       bytes: 14 + 20 + (icmp.size || 56),
-      ip: { srcIp: (svi as any).ip, dstIp, ttl, proto: "icmp", icmp },
+      ip: { srcIp: (sviSrc as any).ip, dstIp, ttl, proto: "icmp", icmp },
     };
-    (frame as any)._dstVlan = this.vlanOfSvi(svi);
-    this.l3Send(svi, nextHop, frame);
+    (frame as any)._dstVlan = this.vlanOfSvi(sviOut);
+    this.l3Send(sviOut, nextHop, frame);
   }
 
   /* ---------------- IOS ping ---------------- */

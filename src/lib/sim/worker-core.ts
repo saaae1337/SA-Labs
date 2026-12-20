@@ -345,7 +345,10 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
         const dev = engine.nodes.get(msg.nodeId);
         if (!dev) break;
         try {
-          const lines = dev.cliExec(msg.line);
+          /* поддержка цепочек «cmd1 && cmd2» (как в подсказках миссий): части
+             выполняются последовательно в одной CLI-сессии */
+          const parts = msg.line.split("&&").map((s) => s.trim()).filter(Boolean);
+          const lines = parts.length > 1 ? parts.flatMap((p) => dev.cliExec(p)) : dev.cliExec(msg.line);
           for (const l of lines) {
             if (l === "%%CLEAR%%") post({ t: "clear", nodeId: msg.nodeId });
             else post({ t: "out", nodeId: msg.nodeId, text: l, nl: true });

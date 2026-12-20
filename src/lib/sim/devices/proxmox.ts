@@ -48,16 +48,20 @@ export class Proxmox extends SwitchL3 {
     for (const hw of this.spec.ports) {
       if (!this.ports.has(hw.name)) this.ports.set(hw.name, mkPort(hw));
     }
-    // физические порты — члены VLAN-aware бриджа: trunk со всеми VLAN
+    // физические порты — члены VLAN-aware бриджа: trunk со всеми VLAN, всегда forwarding
+    // (бра VLAN-aware не участвует в STP — «disabled» ниже исключил бы порт из vlanPorts)
     for (const p of this.portList()) {
       if (p.name.startsWith("eno")) {
         p.mode = "trunk";
         p.trunkAllowed = "all";
         p.adminUp = true;
         p.stpRole = "designated";
-        p.stpState = "disabled";
+        p.stpState = "forwarding";
       }
     }
+    /* mgmt-стек гипервзора работает всегда: vmbr0 — полноценный L3-интерфейс
+       (ARP, ICMP, web-UI), а не Cisco-SVI, требующий ручного «ip routing» */
+    this.cfg.ipRouting = true;
     cfg.vlans = cfg.vlans || [{ id: 1, name: "default" }];
     if (!cfg.vlans.some((v) => v.id === 1)) cfg.vlans.unshift({ id: 1, name: "default" });
     // vlan-теги гостей добавляются в таблицу VLAN

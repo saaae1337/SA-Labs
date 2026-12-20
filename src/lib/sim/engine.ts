@@ -147,9 +147,15 @@ export class Engine {
   }
 
   genMac(): string {
-    // детерминированный генератор MAC вида AA.BB.CC.XX.YY.ZZ
-    const r = () => Math.floor(this.rng.next() * 256).toString(16).padStart(2, "0");
-    return `${r()}${r()}.${r()}${r()}.${r()}${r()}`.toUpperCase();
+    // детерминированный генератор MAC вида AA.BB.CC.XX.YY.ZZ.
+    // младший бит первого октета — I/G: обязан быть 0 (unicast), иначе коммутаторы
+    // считают такие кадры multicast и флудят их, а роутеры принимают чужие кадры.
+    const byte = (i: number) => {
+      let b = Math.floor(this.rng.next() * 256);
+      if (i === 0) b &= 0xfe;         // unicast
+      return b.toString(16).padStart(2, "0");
+    };
+    return `${byte(0)}${byte(1)}.${byte(2)}${byte(3)}.${byte(4)}${byte(5)}`.toUpperCase();
   }
 
   buildLink(l: LabLink): SimLink | null {
@@ -1293,6 +1299,11 @@ export class Engine {
     if (!icfgs.some((i) => i.name === "wlan0")) icfgs.unshift({ name: "wlan0", up: true, dhcp: true });
     const wlan = client.port("wlan0");
     if (wlan) {
+      if (!wlan.mac) {
+        /* wlan0 становится interfaces[0] → chaddr DHCP и кадры идут с этого MAC;
+           пустой MAC ломал ключ аренды DHCP (все клиенты падали в одну запись) */
+        wlan.mac = this.genMac();
+      }
       wlan.adminUp = true;
       client.recalcOper();
       this.log("success", `${client.cfg.hostname}: Wi-Fi связан с «${ap.wlan.ssid}» (${ap.cfg.hostname})`, clientId);
@@ -2216,7 +2227,7 @@ function buildGuestServices(g: GuestCfg): any {
     s[u] = {
       running: g.services?.includes(u) ?? (u === "sshd"),
       ...(u === "nginx" ? { index: `<!doctype html>\n<html>\n  <head><title>${g.name}</title></head>\n  <body><h1>${g.name}</h1><p>Гость ${g.kind.toUpperCase()} ${g.vmid} на Proxmox VE (SA Labs)</p></body>\n</html>` } : {}),
-      ...(u === "named" ? { records: {} } : {}),
+      ...(u === "named" ? { records: g.records ? { ...g.records } : {} } : {}),
       ...(u === "dhcpd" ? { interface: "eth0", start: "", end: "", prefix: 24, gateway: "" } : {}),
     };
   }

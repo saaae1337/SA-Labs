@@ -1526,7 +1526,7 @@ export const LAB_CAM_PI: LabDoc = {
    Физическая иерархия: провайдер → дата-центр → узел агрегации → город → дом → квартиры.
    Режим «К» (карта сети) показывает площадки, режим «Ф» — провис кабелей. */
 export const LAB_PROVIDER_MAP: LabDoc = {
-  version: "1.5",
+  version: "1.6",
   meta: {
     id: "lab-provider-map",
     title: "Сеть провайдера: транзит → ЦОД → узлы → дома",
@@ -1631,6 +1631,7 @@ export const LAB_PROVIDER_MAP: LabDoc = {
             cores: 1, ramMiB: 512, diskGiB: 8,
             bridge: "vmbr0", vlan: 1, state: "stopped",
             services: ["sshd", "named"],
+            records: { "web.corp.local": "10.20.0.21", "dns.corp.local": "10.20.0.22" },
             ipCfg: { ip: "10.20.0.22", prefix: 24, gateway: "10.20.0.1" },
           },
         ],
@@ -1812,4 +1813,1105 @@ export const LAB_PROVIDER_MAP: LabDoc = {
   ],
 };
 
-export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE, LAB_WIFI_OFFICE, LAB_CAM_PI, LAB_PROVIDER_MAP];
+/* Лаборатория: полномасштабная сеть целого города.
+   Два провайдера → дата-центр (2×Proxmox, ИБП+PDU, NAS) → узел агрегации →
+   городская магистраль (2 роутера) → два офиса (VLAN/L3, Wi-Fi, Windows Server,
+   принтеры, NAS, камеры) и три жилых дома с квартирами (NAT, MikroTik, камеры,
+   Raspberry Pi, Wi-Fi). ~60 устройств. Режим «К» — карта площадок города. */
+export const LAB_CITY: LabDoc = {
+  version: "1.6",
+  meta: {
+    id: "lab-city",
+    title: "Сеть целого города: провайдеры, ДЦ, офисы, дома",
+    author: "SA Labs",
+    description:
+      "Живой город на одном холсте: два провайдера (НЕОН-BB и ОРБИТА-НЕТ), дата-центр с двумя гипервизорами Proxmox, ИБП с PDU и NAS, узел агрегации, магистральные роутеры, бизнес-центр с VLAN и Windows Server, офис поменьше с MikroTik-стилем DHCP и три жилых дома с квартирными роутерами (Cisco и MikroTik), Wi-Fi, камерами и Raspberry Pi. Практически всё работает сразу: квартиры в интернете, офис в интернете, ДЦ ждёт запуска ВМ. Режим «К» показывает площадки города.",
+    difficulty: "advanced",
+    tags: ["city", "isp", "dc", "proxmox", "offices", "houses", "fttb", "wifi", "nat", "vlan", "ups", "geo-map"],
+    examMinutes: 45,
+  },
+  simulation: { seed: 20250, timeScale: 1 },
+  sites: [
+    { id: "site-isp1", name: "Провайдер НЕОН-BB", kind: "isp", x: 200, y: 40, address: "точка присутствия транзита" },
+    { id: "site-isp2", name: "Провайдер ОРБИТА-НЕТ", kind: "isp", x: 700, y: 40, address: "резервный транзит" },
+    { id: "site-dc", name: "Дата-центр ВЕРХНЕГОРСК-ДЦ", kind: "dc", x: 1200, y: 120, parent: "site-isp1", address: "зал Б, стойки 12–14" },
+    { id: "site-pop", name: "Узел агрегации «Север»", kind: "pop", x: 200, y: 500, parent: "site-dc", address: "Чернышевского, 8 — цоколь" },
+    { id: "site-city", name: "Городская магистраль", kind: "city", x: 700, y: 500, parent: "site-pop", address: "кольцо Верхнегорска" },
+    { id: "site-office1", name: "БЦ «Гидрострой»", kind: "office", x: 200, y: 920, parent: "site-city", address: " floors 3–5, VLAN-сегменты" },
+    { id: "site-office2", name: "Офис «Медиа-Сервис»", kind: "office", x: 700, y: 920, parent: "site-city", address: "Мира, 3 — 2-й этаж" },
+    { id: "site-house1", name: "ул. Гагарина, 12", kind: "house", x: 1150, y: 920, parent: "site-city", address: "ШКАС в подвале, 2 квартиры" },
+    { id: "site-house2", name: "пр. Мира, 3", kind: "house", x: 1460, y: 920, parent: "site-city", address: "ШКАС, 2 квартиры" },
+    { id: "site-house3", name: "ул. Ленина, 8", kind: "house", x: 1150, y: 1330, parent: "site-city", address: "ШКАС, 2 квартиры" },
+    { id: "site-flat12a", name: "кв. 24 — Смирновы", kind: "flat", x: 1080, y: 1200, parent: "site-house1", address: "3-й этаж" },
+    { id: "site-flat12b", name: "кв. 51 — Кузнецовы", kind: "flat", x: 1400, y: 1200, parent: "site-house1", address: "5-й этаж" },
+    { id: "site-flat21", name: "кв. 7 — Орловы", kind: "flat", x: 1360, y: 1180, parent: "site-house2", address: "2-й этаж" },
+    { id: "site-flat22", name: "кв. 13 — Волковы", kind: "flat", x: 1560, y: 1180, parent: "site-house2", address: "4-й этаж" },
+    { id: "site-flat31", name: "кв. 2 — Зайцевы", kind: "flat", x: 1080, y: 1560, parent: "site-house3", address: "1-й этаж" },
+    { id: "site-flat32", name: "кв. 9 — Никитины", kind: "flat", x: 1400, y: 1560, parent: "site-house3", address: "3-й этаж" },
+  ],
+  nodes: [
+    /* ===== ПРОВАЙДЕРЫ ===== */
+    {
+      id: "isp-neon", type: "cloud", os: "cisco-ios-15", label: "НЕОН-BB (транзит)",
+      position: { x: 200, y: 130 },
+      config: {
+        site: "site-isp1",
+        hostname: "neon-bb",
+        interfaces: [{ name: "Gi0/0", ip: "100.64.0.1", prefix: 30, up: true }, { name: "Gi0/1", up: false }, { name: "Gi0/2", up: false }, { name: "Gi0/3", up: false }],
+        /* транзитный оператор маршрутизирует клиентские сети города обратно в ДЦ */
+        routes: [
+          { dest: "10.0.0.0", mask: "255.0.0.0", nextHop: "100.64.0.2" },
+          { dest: "172.16.0.0", mask: "255.240.0.0", nextHop: "100.64.0.2" },
+          { dest: "192.168.0.0", mask: "255.255.0.0", nextHop: "100.64.0.2" },
+        ],
+      },
+    },
+    {
+      id: "isp-orbita", type: "cloud", os: "cisco-ios-15", label: "ОРБИТА-НЕТ (резерв)",
+      position: { x: 700, y: 130 },
+      config: {
+        site: "site-isp2",
+        hostname: "orbita-net",
+        interfaces: [{ name: "Gi0/0", ip: "100.64.1.1", prefix: 30, up: true }, { name: "Gi0/1", up: false }, { name: "Gi0/2", up: false }, { name: "Gi0/3", up: false }],
+        routes: [
+          { dest: "10.0.0.0", mask: "255.0.0.0", nextHop: "100.64.1.2" },
+          { dest: "172.16.0.0", mask: "255.240.0.0", nextHop: "100.64.1.2" },
+          { dest: "192.168.0.0", mask: "255.255.0.0", nextHop: "100.64.1.2" },
+        ],
+      },
+    },
+
+    /* ===== ДАТА-ЦЕНТР ===== */
+    {
+      id: "dc-gw1", type: "router", os: "cisco-ios-15", label: "DC-GW1 (бордер НЕОН)",
+      position: { x: 1060, y: 210 },
+      config: {
+        site: "site-dc",
+        hostname: "dc-gw1",
+        interfaces: [
+          { name: "Gi0/0", ip: "100.64.0.2", prefix: 30, up: true, description: "НЕОН-BB" },
+          { name: "Gi0/1", ip: "10.0.0.2", prefix: 29, up: true, description: "edge LAN" },
+          { name: "Gi0/2", ip: "10.20.0.1", prefix: 30, up: true, description: "к узлу «Север»" },
+        ],
+        routes: [
+          { dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "100.64.0.1" },
+          { dest: "10.10.0.0", mask: "255.255.255.0", nextHop: "10.0.0.1" },
+          { dest: "10.50.0.0", mask: "255.255.0.0", nextHop: "10.20.0.2" },
+          { dest: "10.40.0.0", mask: "255.255.0.0", nextHop: "10.20.0.2" },
+          { dest: "10.30.0.0", mask: "255.255.0.0", nextHop: "10.20.0.2" },
+          { dest: "192.168.0.0", mask: "255.255.0.0", nextHop: "10.20.0.2" },
+          { dest: "172.16.0.0", mask: "255.255.0.0", nextHop: "10.20.0.2" },
+        ],
+      },
+    },
+    {
+      id: "dc-gw2", type: "router", os: "cisco-ios-15", label: "DC-GW2 (бордер ОРБИТА)",
+      position: { x: 1280, y: 210 },
+      config: {
+        site: "site-dc",
+        hostname: "dc-gw2",
+        interfaces: [
+          { name: "Gi0/0", ip: "100.64.1.2", prefix: 30, up: true, description: "ОРБИТА-НЕТ" },
+          { name: "Gi0/1", ip: "10.0.0.3", prefix: 29, up: true, description: "edge LAN" },
+          { name: "Gi0/2", ip: "10.20.0.5", prefix: 30, up: true, description: "к узлу «Север» (резерв)" },
+        ],
+        routes: [
+          { dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "100.64.1.1" },
+          { dest: "10.10.0.0", mask: "255.255.255.0", nextHop: "10.0.0.1" },
+          { dest: "10.50.0.0", mask: "255.255.0.0", nextHop: "10.20.0.6" },
+          { dest: "10.40.0.0", mask: "255.255.0.0", nextHop: "10.20.0.6" },
+          { dest: "10.30.0.0", mask: "255.255.0.0", nextHop: "10.20.0.6" },
+          { dest: "192.168.0.0", mask: "255.255.0.0", nextHop: "10.20.0.6" },
+          { dest: "172.16.0.0", mask: "255.255.0.0", nextHop: "10.20.0.6" },
+        ],
+      },
+    },
+    {
+      id: "dc-sw-edge", type: "switch-l2", os: "cisco-ios-15", label: "DC-SW-EDGE",
+      position: { x: 1060, y: 320 },
+      config: {
+        site: "site-dc",
+        hostname: "dc-sw-edge",
+        vlans: [{ id: 1, name: "edge" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "DC-GW1" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "DC-GW2" },
+          { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "DC-FW WAN" },
+        ],
+      },
+    },
+    {
+      id: "dc-fw", type: "firewall", os: "cisco-ios-15", label: "DC-FW",
+      position: { x: 1280, y: 320 },
+      config: {
+        site: "site-dc",
+        hostname: "dc-fw",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.0.0.1", prefix: 29, up: true, description: "WAN: от бордеров" },
+          { name: "Gi0/1", ip: "10.10.0.1", prefix: 24, up: true, description: "LAN: серверный сегмент" },
+          { name: "Gi0/2", up: false, description: "DMZ: резерв" },
+        ],
+        routes: [
+          { dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.0.0.2" },
+          { dest: "10.40.0.0", mask: "255.255.0.0", nextHop: "10.0.0.2" },
+          { dest: "10.30.0.0", mask: "255.255.0.0", nextHop: "10.0.0.2" },
+          { dest: "10.50.0.0", mask: "255.255.0.0", nextHop: "10.0.0.2" },
+          { dest: "192.168.0.0", mask: "255.255.0.0", nextHop: "10.0.0.2" },
+          { dest: "172.16.0.0", mask: "255.255.0.0", nextHop: "10.0.0.2" },
+        ],
+      },
+    },
+    {
+      id: "dc-sw-srv", type: "switch-l2", os: "cisco-ios-15", label: "DC-SW-SRV",
+      position: { x: 1060, y: 430 },
+      config: {
+        site: "site-dc",
+        hostname: "dc-sw-srv",
+        vlans: [{ id: 1, name: "srv" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "DC-FW LAN" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "PVE-1" },
+          { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "PVE-2" },
+          { name: "Gi0/4", mode: "access", vlan: 1, up: true, description: "NAS" },
+        ],
+      },
+    },
+    {
+      id: "pve-1", type: "proxmox", os: "proxmox", label: "PVE-1 (гипервизор)",
+      position: { x: 1280, y: 430 },
+      config: {
+        site: "site-dc",
+        hostname: "pve-1",
+        interfaces: [{ name: "eno1", up: true }],
+        os: { kind: "proxmox", state: "ready", distro: "Proxmox VE 8.2", user: "root" },
+        mgmt: { ip: "10.10.0.11", prefix: 24, gateway: "10.10.0.1", dns: ["10.10.0.22"] },
+        guests: [
+          {
+            vmid: 100, kind: "vm", name: "web-city",
+            osKind: "linux", distro: "Debian 12",
+            cores: 2, ramMiB: 2048, diskGiB: 16,
+            bridge: "vmbr0", vlan: 1, state: "stopped",
+            services: ["sshd", "nginx"],
+            ipCfg: { ip: "10.10.0.21", prefix: 24, gateway: "10.10.0.1" },
+          },
+          {
+            vmid: 101, kind: "ct", name: "dns-city",
+            osKind: "linux", distro: "Debian 12",
+            cores: 1, ramMiB: 512, diskGiB: 8,
+            bridge: "vmbr0", vlan: 1, state: "stopped",
+            services: ["sshd", "named"],
+            records: {
+              "gorod.verhnegorsk.ru": "10.10.0.21",
+              "dns.verhnegorsk.ru": "10.10.0.22",
+              "nvr.verhnegorsk.ru": "10.10.0.23",
+            },
+            ipCfg: { ip: "10.10.0.22", prefix: 24, gateway: "10.10.0.1" },
+          },
+        ],
+      },
+    },
+    {
+      id: "pve-2", type: "proxmox", os: "proxmox", label: "PVE-2 (гипервизор)",
+      position: { x: 1430, y: 430 },
+      config: {
+        site: "site-dc",
+        hostname: "pve-2",
+        interfaces: [{ name: "eno1", up: true }],
+        os: { kind: "proxmox", state: "ready", distro: "Proxmox VE 8.2", user: "root" },
+        mgmt: { ip: "10.10.0.12", prefix: 24, gateway: "10.10.0.1", dns: ["10.10.0.22"] },
+        guests: [
+          {
+            vmid: 200, kind: "vm", name: "nvr-video",
+            osKind: "linux", distro: "Ubuntu 24.04",
+            cores: 4, ramMiB: 4096, diskGiB: 64,
+            bridge: "vmbr0", vlan: 1, state: "stopped",
+            services: ["sshd", "nginx"],
+            ipCfg: { ip: "10.10.0.23", prefix: 24, gateway: "10.10.0.1" },
+          },
+          {
+            vmid: 201, kind: "ct", name: "backup",
+            osKind: "linux", distro: "Debian 12",
+            cores: 1, ramMiB: 512, diskGiB: 32,
+            bridge: "vmbr0", vlan: 1, state: "stopped",
+            services: ["sshd"],
+            ipCfg: { ip: "10.10.0.24", prefix: 24, gateway: "10.10.0.1" },
+          },
+        ],
+      },
+    },
+    {
+      id: "nas-dc", type: "nas", os: "linux", label: "NAS-DC (бэкапы)",
+      position: { x: 1060, y: 540 },
+      config: {
+        site: "site-dc",
+        hostname: "nas-dc",
+        interfaces: [{ name: "eth0", ip: "10.10.0.20", prefix: 24, gateway: "10.10.0.1", up: true }],
+      },
+    },
+    {
+      id: "ups-1", type: "ups", os: "linux", label: "UPS-1 (Smart-UPS)",
+      position: { x: 1430, y: 540 },
+      config: {
+        site: "site-dc",
+        hostname: "ups-1",
+        interfaces: [{ name: "eth0", ip: "10.10.0.30", prefix: 24, gateway: "10.10.0.1", up: true }],
+      },
+    },
+    {
+      id: "pdu-1", type: "pdu", os: "linux", label: "PDU-1 (стойка A)",
+      position: { x: 1560, y: 430 },
+      config: { site: "site-dc", hostname: "pdu-1", interfaces: [] },
+    },
+    {
+      id: "pdu-2", type: "pdu", os: "linux", label: "PDU-2 (стойка B)",
+      position: { x: 1560, y: 540 },
+      config: { site: "site-dc", hostname: "pdu-2", interfaces: [] },
+    },
+
+    /* ===== УЗЕЛ АГРЕГАЦИИ И МАГИСТРАЛЬ ===== */
+    {
+      id: "pop-sw", type: "switch-l3", os: "cisco-ios-15", label: "POP-SW (агрегация)",
+      position: { x: 200, y: 580 },
+      config: {
+        site: "site-pop",
+        hostname: "pop-sw",
+        vlans: [
+          { id: 20, name: "dc-uplink-1" },
+          { id: 21, name: "dc-uplink-2" },
+          { id: 30, name: "city-agg" },
+        ],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 30, up: true, description: "city-north" },
+          { name: "Gi0/2", mode: "access", vlan: 30, up: true, description: "city-south" },
+          { name: "Gi0/9", mode: "access", vlan: 20, up: true, description: "от DC-GW1" },
+          { name: "Gi0/10", mode: "access", vlan: 21, up: true, description: "от DC-GW2 (резерв)" },
+          { name: "Vl20", ip: "10.20.0.2", prefix: 30, up: true },
+          { name: "Vl21", ip: "10.20.0.6", prefix: 30, up: true },
+          { name: "Vl30", ip: "10.30.0.1", prefix: 24, up: true },
+        ],
+        ipRouting: true,
+        routes: [
+          { dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.20.0.1" },
+          { dest: "10.40.1.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
+          { dest: "10.40.2.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
+          { dest: "10.40.3.0", mask: "255.255.255.0", nextHop: "10.30.0.11" },
+          { dest: "10.50.1.0", mask: "255.255.255.252", nextHop: "10.30.0.10" },
+          { dest: "10.50.2.0", mask: "255.255.255.252", nextHop: "10.30.0.11" },
+          { dest: "192.168.11.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
+          { dest: "192.168.12.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
+          { dest: "192.168.21.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
+          { dest: "192.168.22.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
+          { dest: "192.168.31.0", mask: "255.255.255.0", nextHop: "10.30.0.11" },
+          { dest: "192.168.32.0", mask: "255.255.255.0", nextHop: "10.30.0.11" },
+          { dest: "172.16.10.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
+          { dest: "172.16.20.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
+          { dest: "172.16.30.0", mask: "255.255.255.0", nextHop: "10.30.0.10" },
+          { dest: "172.16.40.0", mask: "255.255.255.0", nextHop: "10.30.0.11" },
+        ],
+      },
+    },
+    {
+      id: "city-north", type: "router", os: "cisco-ios-15", label: "CITY-NORTH",
+      position: { x: 600, y: 580 },
+      config: {
+        site: "site-city",
+        hostname: "city-north",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.30.0.10", prefix: 24, up: true, description: "агрегация от POP" },
+          { name: "Gi0/1", ip: "10.40.1.1", prefix: 24, up: true, description: "ул. Гагарина, 12" },
+          { name: "Gi0/2", ip: "10.40.2.1", prefix: 24, up: true, description: "пр. Мира, 3" },
+          { name: "Gi0/3", ip: "10.50.1.5", prefix: 30, up: true, description: "БЦ «Гидрострой»" },
+        ],
+        routes: [
+          { dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.30.0.1" },
+          { dest: "172.16.10.0", mask: "255.255.255.0", nextHop: "10.50.1.6" },
+          { dest: "172.16.20.0", mask: "255.255.255.0", nextHop: "10.50.1.6" },
+          { dest: "172.16.30.0", mask: "255.255.255.0", nextHop: "10.50.1.6" },
+          { dest: "192.168.11.0", mask: "255.255.255.0", nextHop: "10.40.1.10" },
+          { dest: "192.168.12.0", mask: "255.255.255.0", nextHop: "10.40.1.11" },
+          { dest: "192.168.21.0", mask: "255.255.255.0", nextHop: "10.40.2.10" },
+          { dest: "192.168.22.0", mask: "255.255.255.0", nextHop: "10.40.2.11" },
+        ],
+      },
+    },
+    {
+      id: "city-south", type: "router", os: "cisco-ios-15", label: "CITY-SOUTH",
+      position: { x: 820, y: 580 },
+      config: {
+        site: "site-city",
+        hostname: "city-south",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.30.0.11", prefix: 24, up: true, description: "агрегация от POP" },
+          { name: "Gi0/1", ip: "10.40.3.1", prefix: 24, up: true, description: "ул. Ленина, 8" },
+          { name: "Gi0/2", ip: "10.50.2.5", prefix: 30, up: true, description: "офис «Медиа-Сервис»" },
+        ],
+        routes: [
+          { dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.30.0.1" },
+          { dest: "192.168.31.0", mask: "255.255.255.0", nextHop: "10.40.3.10" },
+          { dest: "192.168.32.0", mask: "255.255.255.0", nextHop: "10.40.3.11" },
+          { dest: "172.16.40.0", mask: "255.255.255.0", nextHop: "10.50.2.6" },
+        ],
+      },
+    },
+
+    /* ===== ОФИС 1: БЦ «ГИДРОСТРОЙ» ===== */
+    {
+      id: "o1-r", type: "router", os: "cisco-ios-15", label: "O1-R (шлюз БЦ)",
+      position: { x: 130, y: 990 },
+      config: {
+        site: "site-office1",
+        hostname: "o1-r",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.50.1.6", prefix: 30, up: true, description: "WAN: город" },
+          { name: "Gi0/1", ip: "10.50.10.1", prefix: 30, up: true, description: "к L3-коммутатору" },
+          { name: "Gi0/2", ip: "172.16.20.1", prefix: 24, up: true, description: "Wi-Fi VLAN + DHCP" },
+        ],
+        routes: [
+          { dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.50.1.5" },
+          { dest: "172.16.10.0", mask: "255.255.255.0", nextHop: "10.50.10.2" },
+          { dest: "172.16.30.0", mask: "255.255.255.0", nextHop: "10.50.10.2" },
+        ],
+        dhcpPools: [{
+          id: "o1-wifi", network: "172.16.20.0", mask: "255.255.255.0",
+          defaultRouter: "172.16.20.1", dnsServer: "172.16.10.5",
+          start: "172.16.20.50", end: "172.16.20.80", leaseMin: 120,
+        }],
+      },
+    },
+    {
+      id: "o1-sw", type: "switch-l3", os: "cisco-ios-15", label: "O1-SW (L3-ядро)",
+      position: { x: 270, y: 990 },
+      config: {
+        site: "site-office1",
+        hostname: "o1-sw",
+        vlans: [
+          { id: 10, name: "admin" },
+          { id: 30, name: "print-nas" },
+          { id: 99, name: "wan" },
+        ],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 99, up: true, description: "O1-R" },
+          { name: "Gi0/2", mode: "access", vlan: 10, up: true, description: "SRV-O1 (Win Server)" },
+          { name: "Gi0/3", mode: "access", vlan: 10, up: true, description: "PC-1" },
+          { name: "Gi0/4", mode: "access", vlan: 10, up: true, description: "PC-2" },
+          { name: "Gi0/5", mode: "access", vlan: 10, up: true, description: "PC-3" },
+          { name: "Gi0/6", mode: "access", vlan: 30, up: true, description: "принтер" },
+          { name: "Gi0/7", mode: "access", vlan: 30, up: true, description: "NAS" },
+          { name: "Vl99", ip: "10.50.10.2", prefix: 30, up: true },
+          { name: "Vl10", ip: "172.16.10.1", prefix: 24, up: true },
+          { name: "Vl30", ip: "172.16.30.1", prefix: 24, up: true },
+        ],
+        ipRouting: true,
+        routes: [
+          { dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.50.10.1" },
+          { dest: "172.16.20.0", mask: "255.255.255.0", nextHop: "10.50.10.1" },
+        ],
+      },
+    },
+    {
+      id: "o1-srv", type: "server", os: "windows", label: "SRV-O1 (Win Server 2022)",
+      position: { x: 380, y: 920 },
+      config: {
+        site: "site-office1",
+        hostname: "srv-o1",
+        interfaces: [{ name: "eno1", ip: "172.16.10.5", prefix: 24, gateway: "172.16.10.1", up: true }],
+        os: { kind: "windows", state: "ready", distro: "Windows Server 2022" },
+        dnsServers: ["172.16.10.5"],
+      },
+    },
+    {
+      id: "pc-o1-1", type: "pc", os: "windows", label: "PC-O1-1 (бухгалтерия)",
+      position: { x: 130, y: 1100 },
+      config: {
+        site: "site-office1",
+        hostname: "pc-o1-1",
+        interfaces: [{ name: "eth0", ip: "172.16.10.11", prefix: 24, gateway: "172.16.10.1", up: true }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
+        dnsServers: ["172.16.10.5"],
+      },
+    },
+    {
+      id: "pc-o1-2", type: "pc", os: "windows", label: "PC-O1-2 (проектный)",
+      position: { x: 230, y: 1100 },
+      config: {
+        site: "site-office1",
+        hostname: "pc-o1-2",
+        interfaces: [{ name: "eth0", ip: "172.16.10.12", prefix: 24, gateway: "172.16.10.1", up: true }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
+        dnsServers: ["172.16.10.5"],
+      },
+    },
+    {
+      id: "pc-o1-3", type: "pc", os: "linux", label: "PC-O1-3 (разработка)",
+      position: { x: 330, y: 1100 },
+      config: {
+        site: "site-office1",
+        hostname: "pc-o1-3",
+        interfaces: [{ name: "eth0", ip: "172.16.10.13", prefix: 24, gateway: "172.16.10.1", up: true }],
+        dnsServers: ["172.16.10.5"],
+      },
+    },
+    {
+      id: "ap-o1", type: "ap", os: "cisco-ios-15", label: "AP-O1 (Wi-Fi БЦ)",
+      position: { x: 440, y: 990 },
+      config: {
+        site: "site-office1",
+        hostname: "ap-o1",
+        vlans: [{ id: 1, name: "default" }],
+        interfaces: [],
+        wlan: { ssid: "Gidrostroy-WiFi", wpa2: "office2024", channel: 6, clients: [] },
+      },
+    },
+    {
+      id: "lt-o1-1", type: "laptop", os: "windows", label: "LT-O1-1 (Win 11)",
+      position: { x: 440, y: 1100 },
+      config: {
+        site: "site-office1",
+        hostname: "lt-o1-1",
+        interfaces: [{ name: "eth0", up: false }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
+        dnsServers: ["172.16.10.5"],
+      },
+    },
+    {
+      id: "lt-o1-2", type: "laptop", os: "linux", label: "LT-O1-2 (Ubuntu)",
+      position: { x: 530, y: 1100 },
+      config: {
+        site: "site-office1",
+        hostname: "lt-o1-2",
+        interfaces: [{ name: "eth0", up: false }],
+        dnsServers: ["172.16.10.5"],
+      },
+    },
+    {
+      id: "prn-o1", type: "printer", os: "linux", label: "PRN-O1 (МФУ)",
+      position: { x: 130, y: 1200 },
+      config: {
+        site: "site-office1",
+        hostname: "prn-o1",
+        interfaces: [{ name: "eth0", ip: "172.16.30.20", prefix: 24, gateway: "172.16.30.1", up: true }],
+      },
+    },
+    {
+      id: "nas-o1", type: "nas", os: "linux", label: "NAS-O1 (общие диски)",
+      position: { x: 240, y: 1200 },
+      config: {
+        site: "site-office1",
+        hostname: "nas-o1",
+        interfaces: [{ name: "eth0", ip: "172.16.30.30", prefix: 24, gateway: "172.16.30.1", up: true }],
+      },
+    },
+
+    /* ===== ОФИС 2: «МЕДИА-СЕРВИС» ===== */
+    {
+      id: "o2-r", type: "router", os: "cisco-ios-15", label: "O2-R (шлюз + DHCP)",
+      position: { x: 640, y: 990 },
+      config: {
+        site: "site-office2",
+        hostname: "o2-r",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.50.2.6", prefix: 30, up: true, description: "WAN: город" },
+          { name: "Gi0/1", ip: "172.16.40.1", prefix: 24, up: true, description: "LAN офиса" },
+        ],
+        routes: [{ dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.50.2.5" }],
+        acls: {
+          "1": [{ action: "permit", proto: "ip", src: "172.16.40.0", srcWc: "0.0.0.255", dst: "0.0.0.0", dstWc: "255.255.255.255" }],
+        },
+        natOverload: { acl: 1, outsideIf: "Gi0/0", insideIf: "Gi0/1" },
+        dhcpPools: [{
+          id: "o2-lan", network: "172.16.40.0", mask: "255.255.255.0",
+          defaultRouter: "172.16.40.1", dnsServer: "10.10.0.22",
+          start: "172.16.40.10", end: "172.16.40.60", leaseMin: 120,
+        }],
+      },
+    },
+    {
+      id: "o2-sw", type: "switch-l2", os: "cisco-ios-15", label: "O2-SW",
+      position: { x: 780, y: 990 },
+      config: {
+        site: "site-office2",
+        hostname: "o2-sw",
+        vlans: [{ id: 1, name: "office" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "O2-R" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "PC-1" },
+          { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "PC-2" },
+          { name: "Gi0/4", mode: "access", vlan: 1, up: true, description: "принтер" },
+          { name: "Gi0/5", mode: "access", vlan: 1, up: true, description: "камера" },
+          { name: "Gi0/6", mode: "access", vlan: 1, up: true, description: "AP" },
+        ],
+      },
+    },
+    {
+      id: "pc-o2-1", type: "pc", os: "windows", label: "PC-O2-1 (монтаж)",
+      position: { x: 640, y: 1100 },
+      config: {
+        site: "site-office2",
+        hostname: "pc-o2-1",
+        interfaces: [{ name: "eth0", dhcp: true, up: true }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
+      },
+    },
+    {
+      id: "pc-o2-2", type: "pc", os: "linux", label: "PC-O2-2 (титры)",
+      position: { x: 740, y: 1100 },
+      config: {
+        site: "site-office2",
+        hostname: "pc-o2-2",
+        interfaces: [{ name: "eth0", dhcp: true, up: true }],
+      },
+    },
+    {
+      id: "prn-o2", type: "printer", os: "linux", label: "PRN-O2",
+      position: { x: 840, y: 1100 },
+      config: {
+        site: "site-office2",
+        hostname: "prn-o2",
+        interfaces: [{ name: "eth0", ip: "172.16.40.20", prefix: 24, gateway: "172.16.40.1", up: true }],
+      },
+    },
+    {
+      id: "cam-o2", type: "camera", os: "linux", label: "CAM-O2 (вход)",
+      position: { x: 920, y: 990 },
+      config: {
+        site: "site-office2",
+        hostname: "cam-o2",
+        interfaces: [{ name: "eth0", ip: "172.16.40.30", prefix: 24, gateway: "172.16.40.1", up: true }],
+      },
+    },
+    {
+      id: "ap-o2", type: "ap", os: "cisco-ios-15", label: "AP-O2 (Wi-Fi)",
+      position: { x: 920, y: 1100 },
+      config: {
+        site: "site-office2",
+        hostname: "ap-o2",
+        vlans: [{ id: 1, name: "default" }],
+        interfaces: [],
+        wlan: { ssid: "MediaNet", wpa2: "media2024", channel: 11, clients: [] },
+      },
+    },
+    {
+      id: "lt-o2-1", type: "laptop", os: "windows", label: "LT-O2-1 (Win 11)",
+      position: { x: 920, y: 1200 },
+      config: {
+        site: "site-office2",
+        hostname: "lt-o2-1",
+        interfaces: [{ name: "eth0", up: false }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
+      },
+    },
+
+    /* ===== ДОМ 1: ул. ГАГАРИНА, 12 ===== */
+    {
+      id: "h1-sw", type: "switch-l2", os: "cisco-ios-15", label: "H1-SW (ШКАС)",
+      position: { x: 1150, y: 990 },
+      config: {
+        site: "site-house1",
+        hostname: "h1-sw",
+        vlans: [{ id: 1, name: "subscribers" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "аплинк города" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "кв. 24" },
+          { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "кв. 51" },
+        ],
+      },
+    },
+    {
+      id: "r-12a", type: "router", os: "cisco-ios-15", label: "R-12A (кв. 24)",
+      position: { x: 1080, y: 1250 },
+      config: {
+        site: "site-flat12a",
+        hostname: "r-12a",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.40.1.10", prefix: 24, up: true, nat: "outside" },
+          { name: "Gi0/1", ip: "192.168.11.1", prefix: 24, up: true, nat: "inside" },
+        ],
+        routes: [{ dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.40.1.1" }],
+        acls: {
+          "1": [{ action: "permit", proto: "ip", src: "192.168.11.0", srcWc: "0.0.0.255", dst: "0.0.0.0", dstWc: "255.255.255.255" }],
+        },
+        natOverload: { acl: 1, outsideIf: "Gi0/0", insideIf: "Gi0/1" },
+        dhcpPools: [{
+          id: "flat11", network: "192.168.11.0", mask: "255.255.255.0",
+          defaultRouter: "192.168.11.1", dnsServer: "10.10.0.22",
+          start: "192.168.11.10", end: "192.168.11.50", leaseMin: 120,
+        }],
+      },
+    },
+    {
+      id: "sw-12a", type: "switch-l2", os: "cisco-ios-15", label: "SW-12A",
+      position: { x: 1200, y: 1250 },
+      config: {
+        site: "site-flat12a",
+        hostname: "sw-12a",
+        vlans: [{ id: 1, name: "lan" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "R-12A" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "PC" },
+          { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "AP" },
+        ],
+      },
+    },
+    {
+      id: "pc-12a", type: "pc", os: "windows", label: "PC-12A (Win 11)",
+      position: { x: 1080, y: 1350 },
+      config: {
+        site: "site-flat12a",
+        hostname: "pc-12a",
+        interfaces: [{ name: "eth0", dhcp: true, up: true }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
+      },
+    },
+    {
+      id: "ap-12a", type: "ap", os: "cisco-ios-15", label: "AP-12A",
+      position: { x: 1290, y: 1250 },
+      config: {
+        site: "site-flat12a",
+        hostname: "ap-12a",
+        vlans: [{ id: 1, name: "default" }],
+        interfaces: [],
+        wlan: { ssid: "Dom-12", wpa2: "dom12345", channel: 1, clients: [] },
+      },
+    },
+    {
+      id: "lt-12a", type: "laptop", os: "windows", label: "LT-12A (Win 11)",
+      position: { x: 1290, y: 1350 },
+      config: {
+        site: "site-flat12a",
+        hostname: "lt-12a",
+        interfaces: [{ name: "eth0", up: false }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
+      },
+    },
+    {
+      id: "r-12b", type: "mikrotik", os: "none", label: "R-12B (MikroTik, кв. 51)",
+      position: { x: 1400, y: 1250 },
+      config: {
+        site: "site-flat12b",
+        hostname: "r-12b",
+        interfaces: [
+          { name: "ether1", ip: "10.40.1.11", prefix: 24, up: true },
+          { name: "ether2", ip: "192.168.88.1", prefix: 24, up: true, description: "LAN-мост квартирной сети" },
+        ],
+        routes: [{ dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.40.1.1" }],
+      },
+    },
+    {
+      id: "pc-12b", type: "pc", os: "linux", label: "PC-12B (Debian)",
+      position: { x: 1400, y: 1350 },
+      config: {
+        site: "site-flat12b",
+        hostname: "pc-12b",
+        interfaces: [{ name: "eth0", ip: "192.168.88.10", prefix: 24, gateway: "192.168.88.1", up: true }],
+        dnsServers: ["10.10.0.22"],
+      },
+    },
+    {
+      id: "cam-12b", type: "camera", os: "linux", label: "CAM-12B (двор)",
+      position: { x: 1500, y: 1250 },
+      config: {
+        site: "site-flat12b",
+        hostname: "cam-12b",
+        interfaces: [{ name: "eth0", ip: "192.168.88.20", prefix: 24, gateway: "192.168.88.1", up: true }],
+      },
+    },
+
+    /* ===== ДОМ 2: пр. МИРА, 3 ===== */
+    {
+      id: "h2-sw", type: "switch-l2", os: "cisco-ios-15", label: "H2-SW (ШКАС)",
+      position: { x: 1460, y: 990 },
+      config: {
+        site: "site-house2",
+        hostname: "h2-sw",
+        vlans: [{ id: 1, name: "subscribers" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "аплинк города" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "кв. 7" },
+          { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "кв. 13" },
+        ],
+      },
+    },
+    {
+      id: "r-21", type: "router", os: "cisco-ios-15", label: "R-21 (кв. 7)",
+      position: { x: 1360, y: 1230 },
+      config: {
+        site: "site-flat21",
+        hostname: "r-21",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.40.2.10", prefix: 24, up: true, nat: "outside" },
+          { name: "Gi0/1", ip: "192.168.21.1", prefix: 24, up: true, nat: "inside" },
+        ],
+        routes: [{ dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.40.2.1" }],
+        acls: {
+          "1": [{ action: "permit", proto: "ip", src: "192.168.21.0", srcWc: "0.0.0.255", dst: "0.0.0.0", dstWc: "255.255.255.255" }],
+        },
+        natOverload: { acl: 1, outsideIf: "Gi0/0", insideIf: "Gi0/1" },
+        dhcpPools: [{
+          id: "flat21", network: "192.168.21.0", mask: "255.255.255.0",
+          defaultRouter: "192.168.21.1", dnsServer: "10.10.0.22",
+          start: "192.168.21.10", end: "192.168.21.60", leaseMin: 120,
+        }],
+      },
+    },
+    {
+      id: "sw-21", type: "switch-l2", os: "cisco-ios-15", label: "SW-21",
+      position: { x: 1470, y: 1230 },
+      config: {
+        site: "site-flat21",
+        hostname: "sw-21",
+        vlans: [{ id: 1, name: "lan" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "R-21" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "телефон" },
+          { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "AP" },
+        ],
+      },
+    },
+    {
+      id: "ph-21", type: "phone", os: "android", label: "PH-21 (Android)",
+      position: { x: 1360, y: 1330 },
+      config: {
+        site: "site-flat21",
+        hostname: "ph-21",
+        interfaces: [{ name: "usb0", dhcp: true, up: true }],
+        os: { kind: "android", state: "ready", distro: "Android 15" },
+      },
+    },
+    {
+      id: "ap-21", type: "ap", os: "cisco-ios-15", label: "AP-21",
+      position: { x: 1560, y: 1230 },
+      config: {
+        site: "site-flat21",
+        hostname: "ap-21",
+        vlans: [{ id: 1, name: "default" }],
+        interfaces: [],
+        wlan: { ssid: "Mira-3", wpa2: "mira12345", channel: 6, clients: [] },
+      },
+    },
+    {
+      id: "lt-21", type: "laptop", os: "windows", label: "LT-21 (Win 11)",
+      position: { x: 1560, y: 1330 },
+      config: {
+        site: "site-flat21",
+        hostname: "lt-21",
+        interfaces: [{ name: "eth0", up: false }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
+      },
+    },
+    {
+      id: "r-22", type: "router", os: "cisco-ios-15", label: "R-22 (кв. 13)",
+      position: { x: 1660, y: 990 },
+      config: {
+        site: "site-flat22",
+        hostname: "r-22",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.40.2.11", prefix: 24, up: true, nat: "outside" },
+          { name: "Gi0/1", ip: "192.168.22.1", prefix: 24, up: true, nat: "inside" },
+        ],
+        routes: [{ dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.40.2.1" }],
+        acls: {
+          "1": [{ action: "permit", proto: "ip", src: "192.168.22.0", srcWc: "0.0.0.255", dst: "0.0.0.0", dstWc: "255.255.255.255" }],
+        },
+        natOverload: { acl: 1, outsideIf: "Gi0/0", insideIf: "Gi0/1" },
+        dhcpPools: [{
+          id: "flat22", network: "192.168.22.0", mask: "255.255.255.0",
+          defaultRouter: "192.168.22.1", dnsServer: "10.10.0.22",
+          start: "192.168.22.10", end: "192.168.22.50", leaseMin: 120,
+        }],
+      },
+    },
+    {
+      id: "pc-22", type: "pc", os: "windows", label: "PC-22 (Win 11)",
+      position: { x: 1660, y: 1100 },
+      config: {
+        site: "site-flat22",
+        hostname: "pc-22",
+        interfaces: [{ name: "eth0", dhcp: true, up: true }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
+      },
+    },
+
+    /* ===== ДОМ 3: ул. ЛЕНИНА, 8 ===== */
+    {
+      id: "h3-sw", type: "switch-l2", os: "cisco-ios-15", label: "H3-SW (ШКАС)",
+      position: { x: 1150, y: 1400 },
+      config: {
+        site: "site-house3",
+        hostname: "h3-sw",
+        vlans: [{ id: 1, name: "subscribers" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "аплинк города" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "кв. 2" },
+          { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "кв. 9" },
+        ],
+      },
+    },
+    {
+      id: "r-31", type: "router", os: "cisco-ios-15", label: "R-31 (кв. 2)",
+      position: { x: 1080, y: 1620 },
+      config: {
+        site: "site-flat31",
+        hostname: "r-31",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.40.3.10", prefix: 24, up: true, nat: "outside" },
+          { name: "Gi0/1", ip: "192.168.31.1", prefix: 24, up: true, nat: "inside" },
+        ],
+        routes: [{ dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.40.3.1" }],
+        acls: {
+          "1": [{ action: "permit", proto: "ip", src: "192.168.31.0", srcWc: "0.0.0.255", dst: "0.0.0.0", dstWc: "255.255.255.255" }],
+        },
+        natOverload: { acl: 1, outsideIf: "Gi0/0", insideIf: "Gi0/1" },
+        dhcpPools: [{
+          id: "flat31", network: "192.168.31.0", mask: "255.255.255.0",
+          defaultRouter: "192.168.31.1", dnsServer: "10.10.0.22",
+          start: "192.168.31.10", end: "192.168.31.50", leaseMin: 120,
+        }],
+      },
+    },
+    {
+      id: "sw-31", type: "switch-l2", os: "cisco-ios-15", label: "SW-31",
+      position: { x: 1200, y: 1620 },
+      config: {
+        site: "site-flat31",
+        hostname: "sw-31",
+        vlans: [{ id: 1, name: "lan" }],
+        interfaces: [
+          { name: "Gi0/1", mode: "access", vlan: 1, up: true, description: "R-31" },
+          { name: "Gi0/2", mode: "access", vlan: 1, up: true, description: "PC" },
+          { name: "Gi0/3", mode: "access", vlan: 1, up: true, description: "Raspberry Pi" },
+        ],
+      },
+    },
+    {
+      id: "pc-31", type: "pc", os: "windows", label: "PC-31 (Win 11)",
+      position: { x: 1080, y: 1720 },
+      config: {
+        site: "site-flat31",
+        hostname: "pc-31",
+        interfaces: [{ name: "eth0", dhcp: true, up: true }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
+      },
+    },
+    {
+      id: "pi-31", type: "pi", os: "linux", label: "PI-31 (умный дом)",
+      position: { x: 1300, y: 1620 },
+      config: {
+        site: "site-flat31",
+        hostname: "pi-31",
+        interfaces: [{ name: "eth0", ip: "192.168.31.20", prefix: 24, gateway: "192.168.31.1", up: true }],
+        dnsServers: ["10.10.0.22"],
+        services: {
+          sshd: { running: true },
+          nginx: { running: true, index: "<!doctype html>\n<html>\n  <head><title>Умный дом — кв. 2</title></head>\n  <body>\n    <h1>Домашняя автоматизация Raspberry Pi</h1>\n    <p>Датчики, реле и камера подъезда. Страница домашнего сервера (Raspberry Pi 5, Debian 12).</p>\n  </body>\n</html>" },
+          named: { running: false, records: {} },
+          dhcpd: { running: false, interface: "eth0", start: "", end: "", prefix: 24, gateway: "" },
+        },
+      },
+    },
+    {
+      id: "r-32", type: "router", os: "cisco-ios-15", label: "R-32 (кв. 9)",
+      position: { x: 1400, y: 1620 },
+      config: {
+        site: "site-flat32",
+        hostname: "r-32",
+        interfaces: [
+          { name: "Gi0/0", ip: "10.40.3.11", prefix: 24, up: true, nat: "outside" },
+          { name: "Gi0/1", ip: "192.168.32.1", prefix: 24, up: true, nat: "inside" },
+        ],
+        routes: [{ dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "10.40.3.1" }],
+        acls: {
+          "1": [{ action: "permit", proto: "ip", src: "192.168.32.0", srcWc: "0.0.0.255", dst: "0.0.0.0", dstWc: "255.255.255.255" }],
+        },
+        natOverload: { acl: 1, outsideIf: "Gi0/0", insideIf: "Gi0/1" },
+        dhcpPools: [{
+          id: "flat32", network: "192.168.32.0", mask: "255.255.255.0",
+          defaultRouter: "192.168.32.1", dnsServer: "10.10.0.22",
+          start: "192.168.32.10", end: "192.168.32.50", leaseMin: 120,
+        }],
+      },
+    },
+    {
+      id: "pc-32", type: "pc", os: "windows", label: "PC-32 (Win 11)",
+      position: { x: 1400, y: 1720 },
+      config: {
+        site: "site-flat32",
+        hostname: "pc-32",
+        interfaces: [{ name: "eth0", dhcp: true, up: true }],
+        os: { kind: "windows", state: "ready", distro: "Windows 11" },
+      },
+    },
+  ],
+  links: [
+    /* провайдеры → бордеры ДЦ */
+    { id: "lc0", from: "isp-neon:Gi0/0", to: "dc-gw1:Gi0/0", type: "fiber", cable: "smf-lc", length: 38 },
+    { id: "lc1", from: "isp-orbita:Gi0/0", to: "dc-gw2:Gi0/0", type: "fiber", cable: "smf-lc", length: 41 },
+    /* ДЦ: edge → файрвол → серверный сегмент */
+    { id: "lc2", from: "dc-gw1:Gi0/1", to: "dc-sw-edge:Gi0/1", type: "copper", cable: "utp-cat6a", length: 2 },
+    { id: "lc3", from: "dc-gw2:Gi0/1", to: "dc-sw-edge:Gi0/2", type: "copper", cable: "utp-cat6a", length: 2 },
+    { id: "lc4", from: "dc-sw-edge:Gi0/3", to: "dc-fw:Gi0/0", type: "copper", cable: "utp-cat6a", length: 3 },
+    { id: "lc5", from: "dc-fw:Gi0/1", to: "dc-sw-srv:Gi0/1", type: "copper", cable: "utp-cat6a", length: 4 },
+    { id: "lc6", from: "dc-sw-srv:Gi0/2", to: "pve-1:eno1", type: "copper", cable: "utp-cat6a", length: 2 },
+    { id: "lc7", from: "dc-sw-srv:Gi0/3", to: "pve-2:eno1", type: "copper", cable: "utp-cat6a", length: 3 },
+    { id: "lc8", from: "dc-sw-srv:Gi0/4", to: "nas-dc:eth0", type: "copper", cable: "utp-cat6a", length: 3 },
+    { id: "lc9", from: "dc-sw-srv:Gi0/5", to: "ups-1:eth0", type: "copper", cable: "utp-cat6a", length: 4 },
+    /* питание ДЦ: ИБП → PDU → оборудование */
+    { id: "lpw0", from: "ups-1:out1", to: "pdu-1:in0", type: "copper", cable: "power", length: 2 },
+    { id: "lpw1", from: "ups-1:out2", to: "pdu-2:in0", type: "copper", cable: "power", length: 2 },
+    { id: "lpw2", from: "pdu-1:out1", to: "pve-1:PS1", type: "copper", cable: "power", length: 1 },
+    { id: "lpw3", from: "pdu-1:out2", to: "pve-2:PS1", type: "copper", cable: "power", length: 1 },
+    { id: "lpw4", from: "pdu-1:out3", to: "nas-dc:PS1", type: "copper", cable: "power", length: 2 },
+    { id: "lpw5", from: "pdu-2:out1", to: "dc-gw1:PS1", type: "copper", cable: "power", length: 2 },
+    { id: "lpw6", from: "pdu-2:out2", to: "dc-gw2:PS1", type: "copper", cable: "power", length: 2 },
+    { id: "lpw7", from: "pdu-2:out3", to: "dc-fw:PS1", type: "copper", cable: "power", length: 2 },
+    { id: "lpw8", from: "pdu-2:out4", to: "dc-sw-edge:PS1", type: "copper", cable: "power", length: 2 },
+    { id: "lpw9", from: "pdu-2:out5", to: "dc-sw-srv:PS1", type: "copper", cable: "power", length: 2 },
+    /* бордеры → узел агрегации (два пути) */
+    { id: "lc10", from: "dc-gw1:Gi0/2", to: "pop-sw:Gi0/9", type: "fiber", cable: "smf-lc", length: 47 },
+    { id: "lc11", from: "dc-gw2:Gi0/2", to: "pop-sw:Gi0/10", type: "fiber", cable: "smf-lc", length: 49 },
+    /* узел → магистраль города */
+    { id: "lc12", from: "pop-sw:Gi0/1", to: "city-north:Gi0/0", type: "fiber", cable: "smf-lc", length: 52 },
+    { id: "lc13", from: "pop-sw:Gi0/2", to: "city-south:Gi0/0", type: "fiber", cable: "smf-lc", length: 56 },
+    /* магистраль → офис 1 (БЦ «Гидрострой») */
+    { id: "lc14", from: "city-north:Gi0/3", to: "o1-r:Gi0/0", type: "fiber", cable: "smf-lc", length: 34 },
+    { id: "lc15", from: "o1-r:Gi0/1", to: "o1-sw:Gi0/1", type: "copper", cable: "utp-cat6a", length: 6 },
+    { id: "lc16", from: "o1-r:Gi0/2", to: "ap-o1:Gi0/1", type: "copper", cable: "utp-cat6", length: 12 },
+    { id: "lc17", from: "o1-sw:Gi0/2", to: "o1-srv:eno1", type: "copper", cable: "utp-cat6", length: 5 },
+    { id: "lc18", from: "o1-sw:Gi0/3", to: "pc-o1-1:eth0", type: "copper", cable: "utp-cat5e", length: 8 },
+    { id: "lc19", from: "o1-sw:Gi0/4", to: "pc-o1-2:eth0", type: "copper", cable: "utp-cat5e", length: 9 },
+    { id: "lc20", from: "o1-sw:Gi0/5", to: "pc-o1-3:eth0", type: "copper", cable: "utp-cat5e", length: 10 },
+    { id: "lc21", from: "o1-sw:Gi0/6", to: "prn-o1:eth0", type: "copper", cable: "utp-cat5e", length: 7 },
+    { id: "lc22", from: "o1-sw:Gi0/7", to: "nas-o1:eth0", type: "copper", cable: "utp-cat5e", length: 7 },
+    /* магистраль → офис 2 («Медиа-Сервис») */
+    { id: "lc23", from: "city-south:Gi0/2", to: "o2-r:Gi0/0", type: "fiber", cable: "smf-lc", length: 29 },
+    { id: "lc24", from: "o2-r:Gi0/1", to: "o2-sw:Gi0/1", type: "copper", cable: "utp-cat6", length: 5 },
+    { id: "lc25", from: "o2-sw:Gi0/2", to: "pc-o2-1:eth0", type: "copper", cable: "utp-cat5e", length: 6 },
+    { id: "lc26", from: "o2-sw:Gi0/3", to: "pc-o2-2:eth0", type: "copper", cable: "utp-cat5e", length: 7 },
+    { id: "lc27", from: "o2-sw:Gi0/4", to: "prn-o2:eth0", type: "copper", cable: "utp-cat5e", length: 6 },
+    { id: "lc28", from: "o2-sw:Gi0/5", to: "cam-o2:eth0", type: "copper", cable: "utp-cat5e", length: 11 },
+    { id: "lc29", from: "o2-sw:Gi0/6", to: "ap-o2:Gi0/1", type: "copper", cable: "utp-cat5e", length: 8 },
+    /* магистраль → дом 1 */
+    { id: "lc30", from: "city-north:Gi0/1", to: "h1-sw:Gi0/1", type: "fiber", cable: "smf-lc", length: 44 },
+    { id: "lc31", from: "h1-sw:Gi0/2", to: "r-12a:Gi0/0", type: "copper", cable: "utp-cat6", length: 33 },
+    { id: "lc32", from: "h1-sw:Gi0/3", to: "r-12b:ether1", type: "copper", cable: "utp-cat6", length: 38 },
+    { id: "lc33", from: "r-12a:Gi0/1", to: "sw-12a:Gi0/1", type: "copper", cable: "utp-cat5e", length: 4 },
+    { id: "lc34", from: "sw-12a:Gi0/2", to: "pc-12a:eth0", type: "copper", cable: "utp-cat5e", length: 9 },
+    { id: "lc35", from: "sw-12a:Gi0/3", to: "ap-12a:Gi0/1", type: "copper", cable: "utp-cat5e", length: 6 },
+    { id: "lc36", from: "r-12b:ether2", to: "pc-12b:eth0", type: "copper", cable: "utp-cat5e", length: 7 },
+    { id: "lc37", from: "r-12b:ether3", to: "cam-12b:eth0", type: "copper", cable: "utp-cat5e", length: 12 },
+    /* магистраль → дом 2 */
+    { id: "lc38", from: "city-north:Gi0/2", to: "h2-sw:Gi0/1", type: "fiber", cable: "smf-lc", length: 39 },
+    { id: "lc39", from: "h2-sw:Gi0/2", to: "r-21:Gi0/0", type: "copper", cable: "utp-cat6", length: 29 },
+    { id: "lc40", from: "h2-sw:Gi0/3", to: "r-22:Gi0/0", type: "copper", cable: "utp-cat6", length: 31 },
+    { id: "lc41", from: "r-21:Gi0/1", to: "sw-21:Gi0/1", type: "copper", cable: "utp-cat5e", length: 4 },
+    { id: "lc42", from: "sw-21:Gi0/2", to: "ph-21:usb0", type: "copper", cable: "usb-eth-c", length: 1 },
+    { id: "lc43", from: "sw-21:Gi0/3", to: "ap-21:Gi0/1", type: "copper", cable: "utp-cat5e", length: 5 },
+    { id: "lc50", from: "r-22:Gi0/1", to: "pc-22:eth0", type: "copper", cable: "utp-cat5e", length: 8 },
+    /* магистраль → дом 3 */
+    { id: "lc44", from: "city-south:Gi0/1", to: "h3-sw:Gi0/1", type: "fiber", cable: "smf-lc", length: 61 },
+    { id: "lc45", from: "h3-sw:Gi0/2", to: "r-31:Gi0/0", type: "copper", cable: "utp-cat6", length: 27 },
+    { id: "lc46", from: "h3-sw:Gi0/3", to: "r-32:Gi0/0", type: "copper", cable: "utp-cat6", length: 30 },
+    { id: "lc47", from: "r-31:Gi0/1", to: "sw-31:Gi0/1", type: "copper", cable: "utp-cat5e", length: 4 },
+    { id: "lc48", from: "sw-31:Gi0/2", to: "pc-31:eth0", type: "copper", cable: "utp-cat5e", length: 8 },
+    { id: "lc49", from: "sw-31:Gi0/3", to: "pi-31:eth0", type: "copper", cable: "utp-cat5e", length: 5 },
+    { id: "lc51", from: "r-32:Gi0/1", to: "pc-32:eth0", type: "copper", cable: "utp-cat5e", length: 7 },
+  ],
+  missions: [
+    {
+      id: "c1",
+      title: "Шаг 1. Запустите городской дата-центр",
+      description:
+        "В ДЦ два гипервизора: PVE-1 (ВМ 100 web-city — городской портал, CT 101 dns-city — городской DNS) и PVE-2 (ВМ 200 nvr-video — видеонаблюдение, CT 201 backup). Запустите гостей: панель Proxmox (двойной клик по PVE) или терминал: qm start 100 && pct start 101, затем qm start 200 && pct start 201 на PVE-2. Питание стоек уже заведено через ИБП и PDU.",
+      difficulty: "intermediate",
+      checks: [
+        { type: "vm-running", node: "pve-1", vmid: 100, desc: "ВМ 100 (web-city) запущена" },
+        { type: "vm-running", node: "pve-1", vmid: 101, desc: "CT 101 (dns-city) запущен" },
+        { type: "vm-running", node: "pve-2", vmid: 200, desc: "ВМ 200 (nvr-video) запущена" },
+      ],
+      hints: [
+        "Двойной клик по PVE-1 → вкладка «Proxmox» → «Запуск».",
+        "Терминал PVE-1: qm start 100 && pct start 101.",
+        "Терминал PVE-2: qm start 200 && pct start 201.",
+        "qm list покажет статусы и лимиты ОЗУ узла.",
+      ],
+      solution: "qm start 100 && pct start 101 (pve-1); qm start 200 && pct start 201 (pve-2)",
+    },
+    {
+      id: "c2",
+      title: "Шаг 2. Квартира → городской портал",
+      description:
+        "С ПК абонента из кв. 24 (pc-12a, Windows 11) откройте городской портал: ping и HTTP до 10.10.0.21. Путь пакета: домашний NAT r-12a → ШКАС → CITY-NORTH → POP-SW → DC-GW1 → DC-FW → серверный сегмент → PVE-1 → ВМ web-city. Затем проверьте городской DNS с pc-22 (кв. 13): имя gorod.verhnegorsk.ru должно резолвиться через 10.10.0.22.",
+      difficulty: "advanced",
+      checks: [
+        { type: "ping", from: "pc-12a", to: "10.10.0.21", desc: "ping pc-12a → городской портал (10.10.0.21) через весь город" },
+        { type: "http-ok", from: "pc-12a", host: "10.10.0.21", desc: "HTTP-страница портала открывается с pc-12a" },
+        { type: "dns-resolves", node: "pc-22", name: "gorod.verhnegorsk.ru", expect: "10.10.0.21", desc: "Городской DNS отвечает: gorod.verhnegorsk.ru = 10.10.0.21" },
+      ],
+      hints: [
+        "Терминал pc-12a (Windows): ping 10.10.0.21, затем curl http://10.10.0.21 или браузер (правый клик → Веб-интерфейс).",
+        "nslookup gorod.verhnegorsk.ru 10.10.0.22 — с pc-22.",
+        "Путь пакета можно подсмотреть в режиме «М» (маршруты): введите 10.10.0.21.",
+        "Если DNS молчит — не запущен CT 101 на PVE-1 (шаг 1).",
+      ],
+      solution: "ping 10.10.0.21 и curl http://10.10.0.21 (pc-12a); nslookup gorod.verhnegorsk.ru 10.10.0.22 (pc-22)",
+    },
+    {
+      id: "c3",
+      title: "Шаг 3. Интернет: квартира → провайдер",
+      description:
+        "Ноутбук lt-21 (кв. 7, пр. Мира 3) подключите к домашнему Wi-Fi «Mira-3» (пароль mira12345) и выйдите в интернет: ping 8.8.8.8. Пакет пройдёт двойной NAT (r-21 → город → транзит НЕОН-BB) — traceroute 8.8.8.8 покажет все хопы города. Wi-Fi подключение: правый клик по ноутбуку → Wi-Fi, или nmcli (если Ubuntu).",
+      difficulty: "intermediate",
+      checks: [
+        { type: "iface-up", node: "lt-21", iface: "wlan0", desc: "lt-21 подключён к Wi-Fi (wlan0 поднят)" },
+        { type: "ping", from: "lt-21", to: "8.8.8.8", desc: "ping 8.8.8.8 с lt-21 через два NAT и транзит" },
+      ],
+      hints: [
+        "Правый клик по lt-21 → Wi-Fi → «Mira-3» → пароль mira12345.",
+        "Адрес придёт по DHCP от r-21 (192.168.21.0/24).",
+        "ping 8.8.8.8 — облако НЕОН отвечает с транзитного адреса.",
+        "traceroute 8.8.8.8 покажет: шлюз квартиры → CITY-NORTH → POP-SW → DC-GW1 → НЕОН-BB.",
+      ],
+      solution: "Wi-Fi → Mira-3 (mira12345); ping 8.8.8.8 (lt-21)",
+    },
+    {
+      id: "c4",
+      title: "Шаг 4. Офис: сервер, меж-VLAN и Wi-Fi",
+      description:
+        "В БЦ «Гидрострой» проверьте корпоративные сервисы: с pc-o1-1 (бухгалтерия) ping до сервера srv-o1 (172.16.10.5, Windows Server 2022 с IIS) и до МФУ prn-o1 (172.16.30.20) — пакет пройдёт меж-VLAN маршрутизацию на o1-sw. Затем подключите ноутбук lt-o1-1 к Wi-Fi «Gidrostroy-WiFi» (office2024) и убедитесь, что он получил адрес по DHCP от o1-r (сеть 172.16.20.0/24).",
+      difficulty: "advanced",
+      checks: [
+        { type: "ping", from: "pc-o1-1", to: "172.16.10.5", desc: "srv-o1 (Windows Server) доступен с бухгалтерского ПК" },
+        { type: "ping", from: "pc-o1-1", to: "172.16.30.20", desc: "МФУ в VLAN 30 доступен через меж-VLAN маршрутизацию o1-sw" },
+        { type: "iface-up", node: "lt-o1-1", iface: "wlan0", desc: "lt-o1-1 в Wi-Fi БЦ (wlan0 поднят)" },
+        { type: "dhcp-lease", node: "lt-o1-1", subnet: "172.16.20.0", prefix: 24, desc: "Ноутбук получил адрес из пула Wi-Fi VLAN" },
+      ],
+      hints: [
+        "ping 172.16.10.5 и ping 172.16.30.20 — терминал pc-o1-1 (Windows: ping).",
+        "show ip route на o1-sw покажет connected-сети VLAN 10/30/99.",
+        "Wi-Fi: правый клик по lt-o1-1 → «Gidrostroy-WiFi» → office2024.",
+        "ipconfig /all на lt-o1-1 — адрес из 172.16.20.50–80.",
+      ],
+      solution: "ping 172.16.10.5, ping 172.16.30.20 (pc-o1-1); Wi-Fi Gidrostroy-WiFi (lt-o1-1)",
+    },
+    {
+      id: "c5",
+      title: "Шаг 5. Умный дом и видеонаблюдение",
+      description:
+        "Жилой сектор: с pc-31 (кв. 2, ул. Ленина 8) откройте домашний сервер Raspberry Pi (HTTP 192.168.31.20 — страница «Умный дом»). В кв. 51 (Гагарина 12) проверьте камеру во дворе: ping 192.168.88.20 с pc-12b (Debian за MikroTik r-12b). После шага 1 камеру видно и с NVR: ping 192.168.88.20 с ВМ nvr-video — правда, без проброса портов на квартирном NAT наружу камера видна только внутри сети дома (попробуйте и убедитесь, почему).",
+      difficulty: "advanced",
+      checks: [
+        { type: "http-ok", from: "pc-31", host: "192.168.31.20", desc: "Страница «Умный дом» на Raspberry Pi открывается" },
+        { type: "ping", from: "pc-12b", to: "192.168.88.20", desc: "Камера двора доступна с pc-12b внутри сети квартиры" },
+        { type: "nat-translation", node: "r-31", insideIp: "192.168.31.20", desc: "NAT r-31 транслирует трафик квартирной сети" },
+      ],
+      hints: [
+        "curl http://192.168.31.20 с pc-31 или браузер (правый клик → Веб-интерфейс).",
+        "ping 192.168.88.20 — терминал pc-12b (Debian).",
+        "HTTP с nvr-video (10.10.0.23) на камеру 192.168.88.20 не пройдёт: NAT r-12b прячет квартиру. ping изнутри — проходит.",
+        "Проверьте NAT: show ip nat translations на r-31 после ping с pc-31 в интернет.",
+      ],
+      solution: "curl http://192.168.31.20 (pc-31); ping 192.168.88.20 (pc-12b)",
+    },
+  ],
+};
+
+export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE, LAB_WIFI_OFFICE, LAB_CAM_PI, LAB_PROVIDER_MAP, LAB_CITY];

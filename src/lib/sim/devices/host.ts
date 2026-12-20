@@ -26,6 +26,7 @@ interface ActivePing {
   out: (s: string) => void;
   onDone?: () => void;
   finished: boolean;
+  style?: "linux" | "windows";   // формат вывода: iproute2/ping из iputils или ping.exe из cmd
 }
 
 interface TraceState {
@@ -569,21 +570,23 @@ export class Host extends SimDevice {
     return { ok: true };
   }
 
-  pingStart(dst: string, count: number, out: (s: string) => void, interval = 1000, onDone?: () => void): boolean {
+  pingStart(dst: string, count: number, out: (s: string) => void, interval = 1000, onDone?: () => void, style: "linux" | "windows" = "linux"): boolean {
     if (this.activePing && !this.activePing.finished) return false;
     const p = this.mainPort;
     const ip = p ? (p as any).ip : undefined;
     if (!ip) {
-      out(`ping: connect: Network is unreachable`);
+      out(style === "windows"
+        ? `Обмен пакетами с ${dst}: Не удалось определить IP-адрес — нет настроенного интерфейса.`
+        : `ping: connect: Network is unreachable`);
       if (onDone) onDone();
       return true;
     }
     this.activePing = {
       dst, count, interval, seq: 0, sentAt: new Map(),
       received: 0, times: [], unreachable: 0,
-      startedAt: this.ctx.now(), out, onDone, finished: false,
+      startedAt: this.ctx.now(), out, onDone, finished: false, style,
     };
-    out(`PING ${dst} (${dst}) 56(84) bytes of data.`);
+    if (style !== "windows") out(`PING ${dst} (${dst}) 56(84) bytes of data.`);
     this.scheduleSend();
     return true;
   }
@@ -605,7 +608,12 @@ export class Host extends SimDevice {
     if (!res.ok) {
       ap.sentAt.delete(seq);
       ap.unreachable += 1;
-      ap.out(`From ${this.ipOfPort(this.mainPort!) || "0.0.0.0"} icmp_seq=${seq} Destination ${res.err === "no-route" ? "Net Unreachable" : "Host Unreachable"}`);
+      if (ap.style === "windows") {
+        ap.out(res.err === "no-route" ? `Ответ от ${this.ipOfPort(this.mainPort!) || "0.0.0.0"}: Заданная сеть недоступна.`
+          : `Ответ от ${this.ipOfPort(this.mainPort!) || "0.0.0.0"}: Заданный узел недоступен.`);
+      } else {
+        ap.out(`From ${this.ipOfPort(this.mainPort!) || "0.0.0.0"} icmp_seq=${seq} Destination ${res.err === "no-route" ? "Net Unreachable" : "Host Unreachable"}`);
+      }
       this.afterSeq(seq, false);
       return;
     }
@@ -635,7 +643,12 @@ export class Host extends SimDevice {
     ap.received += 1;
     const rtt = Math.max(0.1, this.ctx.now() - sentAt);
     ap.times.push(rtt);
-    ap.out(`64 bytes from ${from}: icmp_seq=${seq} ttl=${ttl} time=${rtt.toFixed(1)} ms`);
+    if (ap.style === "windows") {
+      const t = rtt < 1 ? "<1" : String(Math.round(rtt));
+      ap.out(`Ответ от ${from}: Число байт=32 время=${t}мс TTL=${ttl}`);
+    } else {
+      ap.out(`64 bytes from ${from}: icmp_seq=${seq} ttl=${ttl} time=${rtt.toFixed(1)} ms`);
+    }
     this.afterSeq(seq, true);
   }
 
@@ -644,7 +657,11 @@ export class Host extends SimDevice {
     if (!ap || ap.finished || !ap.sentAt.has(seq)) return;
     ap.sentAt.delete(seq);
     ap.unreachable += 1;
-    ap.out(`From ${this.ipOfPort(this.mainPort!) || "0.0.0.0"} icmp_seq=${seq} Destination Host Unreachable`);
+    if (ap.style === "windows") {
+      ap.out(`Ответ от ${this.ipOfPort(this.mainPort!) || "0.0.0.0"}: Заданный узел недоступен.`);
+    } else {
+      ap.out(`From ${this.ipOfPort(this.mainPort!) || "0.0.0.0"} icmp_seq=${seq} Destination Host Unreachable`);
+    }
     this.afterSeq(seq, false);
   }
 
@@ -665,13 +682,25 @@ export class Host extends SimDevice {
     const lost = total - ap.received;
     const loss = Math.round((lost / total) * 100);
     const dur = Math.round((this.ctx.now() - ap.startedAt) / 1000) * 1000;
-    ap.out("");
-    ap.out(`--- ${ap.dst} ping statistics ---`);
-    ap.out(`${total} packets transmitted, ${ap.received} received, ${loss}% packet loss, time ${dur}ms`);
-    if (ap.times.length) {
-      const mn = Math.min(...ap.times), mx = Math.max(...ap.times);
-      const avg = ap.times.reduce((a, b) => a + b, 0) / ap.times.length;
-      ap.out(`rtt min/avg/max = ${mn.toFixed(1)}/${avg.toFixed(1)}/${mx.toFixed(1)} ms`);
+    if (ap.style === "windows") {
+      ap.out("");
+      ap.out(`Статистика Ping для ${ap.dst}:`);
+      ap.out(`    Пакеты: Отправленные = ${total}, Полученные = ${ap.received}, Потерянные = ${lost} (${loss}% потерь)`);
+      if (ap.times.length) {
+        const mn = Math.min(...ap.times), mx = Math.max(...ap.times);
+        const avg = ap.times.reduce((a, b) => a + b, 0) / ap.times.length;
+        ap.out(`Приблизительное время приёма-передачи в мс:`);
+        ap.out(`    Минимальное = ${Math.round(mn)}мс, Максимальное = ${Math.round(mx)}мс, Среднее = ${Math.round(avg)}мс`);
+      }
+    } else {
+      ap.out("");
+      ap.out(`--- ${ap.dst} ping statistics ---`);
+      ap.out(`${total} packets transmitted, ${ap.received} received, ${loss}% packet loss, time ${dur}ms`);
+      if (ap.times.length) {
+        const mn = Math.min(...ap.times), mx = Math.max(...ap.times);
+        const avg = ap.times.reduce((a, b) => a + b, 0) / ap.times.length;
+        ap.out(`rtt min/avg/max = ${mn.toFixed(1)}/${avg.toFixed(1)}/${mx.toFixed(1)} ms`);
+      }
     }
     this.lastPingStats = { sent: total, received: ap.received };
     this.activePing = null;
@@ -787,7 +816,9 @@ export class Host extends SimDevice {
   /* ---------------- HTTP-сервер (nginx) ---------------- */
 
   protected httpdHandle(pkt: TcpPacket, frame: Frame, inPort: Port): void {
-    const running = this.svcRunning.has("nginx");
+    const isWin = this.os.kind === "windows";
+    /* IIS на Windows Server слушает 80 из коробки (как в жизни); Windows 11 — клиентская ОС, без веб-сервера */
+    const running = this.svcRunning.has("nginx") || (isWin && this.type === "server");
     const send = (t: TcpPacket, delay = 0.3) => {
       const f: Frame = {
         srcMac: inPort.mac, dstMac: frame.srcMac, ethType: "ipv4", bytes: 14 + 20 + 20 + (t.http ? Math.min(1400, 60 + (t.http.body?.length || 0)) : 0),
@@ -809,7 +840,6 @@ export class Host extends SimDevice {
     }
     if (pkt.http && pkt.http.kind === "request") {
       send({ srcPort: pkt.dstPort, dstPort: pkt.srcPort, flags: ["ack"], seq: 501, ackNum: pkt.seq + 1 }, 0.2);
-      const isWin = this.os.kind === "windows";
       const body = this.cfg.services?.nginx?.index || (isWin ? iisDefaultIndex(this.win.domain?.name || this.cfg.hostname) : defaultIndex(this.cfg.hostname));
       const resp: HttpMsg = { kind: "response", status: 200, reason: "OK", server: isWin ? "Microsoft-IIS/10.0" : "nginx (SA Labs)", body };
       send({ srcPort: pkt.dstPort, dstPort: pkt.srcPort, flags: ["ack"], seq: 501, ackNum: pkt.seq + 1, http: resp }, 0.6);
@@ -2217,13 +2247,11 @@ export class Host extends SimDevice {
         this.ctx.consoleOut(this.id, this.cliPrompt(), false);
         return;
       }
-      out.push(`Обмен пакетами с ${ip} по ${dst !== ip ? dst : "32"} байт: ~35 мс`);
+      // прелюдия ping.exe: имя с адресом в скобках либо чистый IP
+      out.push(dst !== ip ? `Обмен пакетами с ${dst} [${ip}] с 32 байтами данных:` : `Обмен пакетами с ${ip} с 32 байтами данных:`);
       const ok = this.pingStart(ip, count, (s) => {
-        // переработка вывода ping в cmd-стиль
-        this.ctx.consoleOut(this.id, s
-          .replace(/64 bytes from/i, "Ответ от")
-          .replace(/icmp_seq=\d+ ttl=(\d+) time=([\d.]+) ms/, (_m, ttl, t) => `Число байт=32 время=${t}мс TTL=${ttl}`), true);
-      }, 1000);
+        this.ctx.consoleOut(this.id, s, true);
+      }, 1000, undefined, "windows");
       if (!ok) out.push("(предыдущий ping ещё выполняется)");
       this.ctx.consoleOut(this.id, this.cliPrompt(), false);
     });

@@ -431,7 +431,23 @@ export default function TopologyCanvas() {
   })();
 
   const [pathInput, setPathInput] = useState("");
-  const [legendOpen, setLegendOpen] = useState(true);
+  /* легенда: выбор пользователя переживает перезагрузку; на незнакомой большой топологии
+     сворачиваем по умолчанию, чтобы панель не перекрывала устройства после автозума */
+  const [legendOpen, setLegendOpenRaw] = useState<boolean>(() => {
+    try { const v = localStorage.getItem("salabs-legend"); return v == null ? true : v === "1"; } catch { return true; }
+  });
+  const legendAutoRef = useRef(false);
+  useEffect(() => {
+    if (legendAutoRef.current || nodes.length <= 12) return;
+    legendAutoRef.current = true;
+    let saved: string | null = null;
+    try { saved = localStorage.getItem("salabs-legend"); } catch { /* приватный режим */ }
+    if (saved == null) setLegendOpenRaw(false);
+  }, [nodes.length]);
+  const setLegendOpen = (v: boolean) => {
+    setLegendOpenRaw(v);
+    try { localStorage.setItem("salabs-legend", v ? "1" : "0"); } catch { /* приватный режим */ }
+  };
 
   /* ---------- физическая геометрия (режимы «Ф» и «К») ---------- */
 
@@ -1274,7 +1290,7 @@ export default function TopologyCanvas() {
       {/* легенда: цвета кабелей и типы пакетов — чтобы управление было понятным без догадок */}
       {canvasMode !== "geo" && (
         <div className={`canvas-legend${legendOpen ? "" : " closed"}`}>
-          <button type="button" className="cl-head" onClick={() => setLegendOpen((v) => !v)}>
+          <button type="button" className="cl-head" onClick={() => setLegendOpen(!legendOpen)}>
             <span style={{ fontSize: 12, width: 14 }}>{legendOpen ? "▾" : "▸"}</span>
             Легенда сети
           </button>
