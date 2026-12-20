@@ -118,7 +118,8 @@ export type WorkerToUi =
   | { t: "out"; nodeId: string; text: string; nl: boolean }
   | { t: "clear"; nodeId: string }
   | { t: "clock"; clock: number; paused: boolean; speed: number }
-  | { t: "anim"; anims: { id: number; linkId: string; dir: 1 | -1; proto: string; t0: number; dur: number; kind: string }[] }
+  | { t: "anim"; anims: { id: number; linkId: string; dir: 1 | -1; proto: string; t0: number; dur: number; kind: string; bytes: number }[] }
+  | { t: "linkStats"; stats: Record<string, { fps: number; mbps: number; util: number }> }
   | { t: "nodefx"; fx: { id: number; node: string; t0: number; dur: number; kind: string; label?: string }[] }
   | { t: "pingProgress"; reqId: number; from: string; dst: string; sent: number; received: number; done: boolean; lastRttMs?: number }
   | { t: "capture"; records: CaptureRecord[] }

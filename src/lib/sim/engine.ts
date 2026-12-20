@@ -88,6 +88,8 @@ export class Engine {
     this.logs = [];
     this.anims = [];
     this.nodeFx = [];
+    this.linkBuckets.clear();
+    this.lastStatsAt = -1;
     this.links.clear();
     capSeq = 1;
     for (const n of doc.nodes) {
@@ -467,11 +469,15 @@ export class Engine {
           id: this.animSeq++, linkId: link.id,
           dir: link.a.node === nodeId && link.a.port === portName ? 1 : -1,
           proto: proto, t0: this.clock, dur: Math.max(160, 60 + frame.bytes / 6), kind,
+          bytes: frame.bytes,
         });
       }
     }
 
     p.counters.tx += 1;
+    // статистика загрузки среды для режима «Трафик»: считаются ВСЕ кадры,
+    // вошедшие в провод (включая служебные STP/LLDP/ARP), как реальные счётчики интерфейсов
+    this.sampleLink(link.id, frame.bytes);
     // задержка: распространение + сериализация ПО СКОРОСТИ ЛИНКА + обработка получателя.
     // Занятость линка: если предыдущий кадр ещё «в проводе», новый ждёт освобождения —
     // так проявляется и полоса (Fast Ethernet ощутимо медленнее гигабита), и очередь порта.
@@ -518,6 +524,48 @@ export class Engine {
   /* занятость линков (модель FIFO-очереди на среде) */
   private linkBusy = new Map<string, number>();
 
+  /* ---------- статистика загрузки линков (режим «Трафик») ----------
+     Бакеты по виртуальным секундам: сколько кадров/байт вошло в среду.
+     Окно агрегации 5 с — как реальный «load» у Cisco (5-минутный, здесь сжат). */
+  private linkBuckets = new Map<string, Map<number, { frames: number; bytes: number }>>();
+  private lastStatsAt = -1;
+
+  private sampleLink(linkId: string, bytes: number): void {
+    const sec = Math.floor(this.clock / 1000);
+    let m = this.linkBuckets.get(linkId);
+    if (!m) { m = new Map(); this.linkBuckets.set(linkId, m); }
+    const b = m.get(sec);
+    if (b) { b.frames += 1; b.bytes += bytes; }
+    else m.set(sec, { frames: 1, bytes });
+    // prune: держим окно с запасом (12 с), чтобы память не текла
+    const minSec = sec - 12;
+    for (const s of m.keys()) if (s < minSec) m.delete(s);
+  }
+
+  /** статистика по всем линкам за последние 5 виртуальных секунд */
+  linkStatsView(): Record<string, { fps: number; mbps: number; util: number }> {
+    const winSec = 5;
+    const curSec = Math.floor(this.clock / 1000);
+    const out: Record<string, { fps: number; mbps: number; util: number }> = {};
+    for (const [id, m] of this.linkBuckets) {
+      const link = this.links.get(id);
+      const cap = link ? (link.speedMbps > 0 ? link.speedMbps : link.air ? 300 : 0) : 0;
+      if (!link || cap <= 0) continue;
+      let frames = 0, bytes = 0;
+      for (const [s, b] of m) if (s > curSec - winSec) { frames += b.frames; bytes += b.bytes; }
+      const mbps = (bytes * 8) / (winSec * 1e6);
+      out[id] = { fps: frames / winSec, mbps, util: Math.min(1, mbps / cap) };
+    }
+    return out;
+  }
+
+  /** та же статистика, но не чаще 400 мс виртуального времени (чтобы не флудить UI) */
+  statsIfDue(): Record<string, { fps: number; mbps: number; util: number }> | null {
+    if (this.clock - this.lastStatsAt < 400) return null;
+    this.lastStatsAt = this.clock;
+    return this.linkStatsView();
+  }
+
   /** обработка кадра получателем: задержка зависит от класса устройства */
   private nodeProcDelay(type: string): number {
     switch (type) {
@@ -540,7 +588,7 @@ export class Engine {
   /** короткая анимация «кадр умер в проводе» — красный крест на линке */
   private dropAnim(linkId: string | undefined, dir: 1 | -1): void {
     if (this.checkMode || !linkId) return;
-    this.anims.push({ id: this.animSeq++, linkId, dir, proto: "icmp", t0: this.clock, dur: 340, kind: "drop" });
+    this.anims.push({ id: this.animSeq++, linkId, dir, proto: "icmp", t0: this.clock, dur: 340, kind: "drop", bytes: 64 });
   }
 
   /* ---------------- ping-инструмент UI (ПКМ → «Ping отсюда» → ЛКМ по цели) ----------------

@@ -30,6 +30,9 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
       post({ t: "anim", anims: engine.anims.slice(0, 80) });
       engine.anims = [];
     }
+    // статистика загрузки линков (режим «Трафик») — не чаще 400 мс виртуального времени
+    const stats = engine.statsIfDue();
+    if (stats) post({ t: "linkStats", stats });
     if (engine.nodeFx.length) {
       post({ t: "nodefx", fx: engine.nodeFx.slice(0, 120) });
       engine.nodeFx = [];

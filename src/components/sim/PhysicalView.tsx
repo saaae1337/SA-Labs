@@ -4,7 +4,7 @@
    Логический канвас остаётся в TopologyCanvas; здесь — «объектовый» взгляд на сеть:
    где физически стоит железо, в какой стойке, какие кабели входят в порты. */
 "use client";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSim, sendRaw } from "@/lib/store";
 import { deviceIcon, ConnectorGlyph } from "./icons";
 import { SiteCfg, TopoNodeView, TopoLinkView, siteKindLabel } from "@/lib/sim/core";
@@ -124,10 +124,26 @@ function portLed(p: { operUp?: boolean; connected?: string | boolean; adminUp?: 
   return "off";
 }
 
+/* цвета кадров — та же палитра, что в легенде канваса */
+const PKT_COLORS: Record<string, string> = {
+  arp: "#DD7A1C", dhcp: "#2E7DD1", dns: "#8430CE", http: "#148A50", tcp: "#2E7DD1",
+  "icmp-echo": "#DD7A1C", "icmp-reply": "#148A50", "icmp-err": "#E2453C", drop: "#E2453C",
+};
+const PKT_TITLES: Record<string, string> = {
+  arp: "ARP", dhcp: "DHCP", dns: "DNS", http: "HTTP", tcp: "TCP",
+  "icmp-echo": "ICMP echo (ping)", "icmp-reply": "ICMP reply (ответ)", "icmp-err": "ICMP ошибка", drop: "кадр отброшен",
+};
+const qAt = (p1: { x: number; y: number }, c: { x: number; y: number }, p2: { x: number; y: number }, t: number) => ({
+  x: (1 - t) ** 2 * p1.x + 2 * (1 - t) * t * c.x + t * t * p2.x,
+  y: (1 - t) ** 2 * p1.y + 2 * (1 - t) * t * c.y + t * t * p2.y,
+});
+
 export default function PhysicalView() {
   const nodes = useSim((s) => s.nodes);
   const links = useSim((s) => s.links);
   const sites = useSim((s) => s.sites);
+  const anims = useSim((s) => s.anims);
+  const animsOn = useSim((s) => s.settings.anims);
   const selectNode = useSim((s) => s.selectNode);
   const selectedNodeId = useSim((s) => s.selectedNodeId);
   const openContextMenu = useSim((s) => s.openContextMenu);
@@ -139,6 +155,26 @@ export default function PhysicalView() {
   const commitSites = useSim((s) => s.commitSites);
   const guestState = useSim((s) => s.guestState);
   const toast = useSim((s) => s.toast);
+  const estClock = useSim((s) => s.estClock);
+  const nowV = estClock();
+
+  /* тикер перерисовки: нужен только когда по сети идут кадры (как в TopologyCanvas) */
+  const [, setTick] = useState(0);
+  const tickRef = useRef(0);
+  useEffect(() => {
+    let raf = 0;
+    let last = 0;
+    const loop = (t: number) => {
+      raf = requestAnimationFrame(loop);
+      if (t - last <= 50) return;
+      last = t;
+      const st = useSim.getState();
+      if (st.settings.anims && st.anims.length > 0) setTick((x) => x + 1);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  void tickRef;
 
   /* навигация: текущая площадка и устройство */
   const [siteId, setSiteId] = useState<string | null>(null);
@@ -252,6 +288,18 @@ export default function PhysicalView() {
   /* соединение порта устройства */
   const linkOfPort = (nodeId: string, port: string): TopoLinkView | undefined =>
     links.find((l) => (l.fromNode === nodeId && l.fromPort === port) || (l.toNode === nodeId && l.toPort === port));
+
+  /* живая активность линка: цвет последнего кадра за последние ~1.5 с (LED, трассы) */
+  const activityColorOf = (linkId: string): string | null => {
+    if (!animsOn) return null;
+    let color: string | null = null;
+    for (const an of anims) {
+      if (an.linkId !== linkId) continue;
+      if (nowV - an.t0 > Math.max(500, an.dur) + 1100) continue;
+      color = PKT_COLORS[an.kind] || "#DD7A1C";
+    }
+    return color;
+  };
 
   /* физические порты устройства */
   const physPorts = device
@@ -438,13 +486,13 @@ export default function PhysicalView() {
       const ch = chainOf(n.site);
       return ch[0];
     };
-    const pairs = new Map<string, { a: SiteCfg; b: SiteCfg; up: boolean; n: number }>();
+    const pairs = new Map<string, { a: SiteCfg; b: SiteCfg; up: boolean; n: number; links: TopoLinkView[] }>();
     for (const l of links) {
       const sa = topOfNode(l.fromNode), sb = topOfNode(l.toNode);
       if (!sa || !sb || sa.id === sb.id) continue;
       const key = sa.id < sb.id ? `${sa.id}|${sb.id}` : `${sb.id}|${sa.id}`;
       const e = pairs.get(key);
-      if (e) { e.n++; e.up = e.up || l.up; } else pairs.set(key, { a: sa, b: sb, up: l.up, n: 1 });
+      if (e) { e.n++; e.up = e.up || l.up; e.links.push(l); } else pairs.set(key, { a: sa, b: sb, up: l.up, n: 1, links: [l] });
     }
     return (
       <div className="pv-world">
@@ -460,16 +508,37 @@ export default function PhysicalView() {
             ))}
           </g>
           {/* магистрали между площадками */}
-          {[...pairs.values()].map(({ a, b, up, n }, i) => {
+          {[...pairs.values()].map(({ a, b, up, n, links: ls }, i) => {
             const x1 = px(a.x) + 40, y1 = py(a.y) + 20, x2 = px(b.x) + 40, y2 = py(b.y) + 20;
             const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
             const dist = Math.hypot(x2 - x1, y2 - y1);
             const bow = Math.min(70, dist * 0.12);
             const nx = -(y2 - y1) / (dist || 1), ny = (x2 - x1) / (dist || 1);
+            const cx = mx + nx * bow, cy = my + ny * bow;
+            const dots: { key: string; x: number; y: number; color: string }[] = [];
+            if (animsOn) {
+              for (const l of ls) {
+                const aSide = topOfNode(l.fromNode)?.id === a.id;
+                for (const an of anims) {
+                  if (an.linkId !== l.id) continue;
+                  const raw = (nowV - an.t0) / Math.max(1, an.dur);
+                  if (raw < 0 || raw > 1) continue;
+                  const fwdAB = (aSide && an.dir === 1) || (!aSide && an.dir === -1);
+                  const p = qAt({ x: x1, y: y1 }, { x: cx, y: cy }, { x: x2, y: y2 }, fwdAB ? raw : 1 - raw);
+                  dots.push({ key: `${an.id}`, x: p.x, y: p.y, color: PKT_COLORS[an.kind] || "#DD7A1C" });
+                }
+              }
+            }
             return (
               <g key={i} className={`map-trunk ${up ? "up" : "down"}`}>
-                <path d={`M${x1},${y1} Q${mx + nx * bow},${my + ny * bow} ${x2},${y2}`} />
-                <text x={mx + nx * bow} y={my + ny * bow - 8} textAnchor="middle" className="map-trunk-label">
+                <path d={`M${x1},${y1} Q${cx},${cy} ${x2},${y2}`} />
+                {/* живые кадры по магистрали — физический вид тоже показывает движение пакетов */}
+                {dots.map((d) => (
+                  <g key={d.key} style={{ pointerEvents: "none" }}>
+                    <circle cx={d.x} cy={d.y} r={4.4} fill={d.color} opacity={0.95} stroke="#FFFFFF" strokeWidth={0.8} />
+                  </g>
+                ))}
+                <text x={cx} y={cy - 8} textAnchor="middle" className="map-trunk-label">
                   {n}× {up ? "линк жив" : "линк не жив"}
                 </text>
               </g>
@@ -548,7 +617,7 @@ export default function PhysicalView() {
             <div className="pv-tray-list">{loose.map((n) => deviceCard(n, { inTray: true }))}</div>
           </div>
         )}
-        <TraceList traces={tracesOfSite(site!.id)} onGoDevice={gotoDevice} />
+        <TraceList traces={tracesOfSite(site!.id)} onGoDevice={gotoDevice} activityOf={activityColorOf} />
       </div>
     );
   };
@@ -586,7 +655,7 @@ export default function PhysicalView() {
               {shelf.length ? <div className="pv-tray-list">{shelf.map((n) => deviceCard(n))}</div>
                 : <div className="pv-empty-line">настольных устройств нет</div>}
             </div>
-            <TraceList traces={tracesOfSite(s.id)} onGoDevice={gotoDevice} />
+            <TraceList traces={tracesOfSite(s.id)} onGoDevice={gotoDevice} activityOf={activityColorOf} />
           </div>
         </div>
         {loose.length > 0 && (
@@ -652,6 +721,11 @@ export default function PhysicalView() {
                 <div className="pv-ports">
                   {ports.map((p) => {
                     const busy = !!p.connected;
+                    const link = linkOfPort(n.id, p.name);
+                    const act = link ? activityColorOf(link.id) : null;
+                    const actLink = link ? animsOn ? anims.find((an) => an.linkId === link.id && nowV - an.t0 <= Math.max(500, an.dur)) : undefined : undefined;
+                    const sender = actLink ? ((link!.fromNode === n.id && link!.fromPort === p.name) ? actLink.dir === 1 : actLink.dir === -1) : false;
+                    const actTitle = act ? `${sender ? "отправка" : "приём"}: ${PKT_TITLES[actLink?.kind || ""] || "кадр"}` : undefined;
                     return (
                       <button
                         key={p.name}
@@ -659,7 +733,8 @@ export default function PhysicalView() {
                         onClick={() => { setPortName(portName === p.name ? null : p.name); selectNode(n.id); }}
                         title={`${p.name} · ${CONNECTOR_LABEL[(p.connector || "rj45") as keyof typeof CONNECTOR_LABEL] || p.connector}${busy ? ` · занят (${p.connected})` : ""}`}
                       >
-                        <span className="pv-port-led"><Led state={portLed(p)} size={6} /></span>
+                        <span className="pv-port-led" style={act ? { boxShadow: `0 0 7px ${act}` } : undefined}><Led state={portLed(p)} size={6} /></span>
+                        {act && <span className="pv-port-act" style={{ background: act }} title={actTitle} />}
                         <ConnectorGlyph connector={p.connector} />
                         <span className="pv-port-name">{p.name}</span>
                         <small>{CONNECTOR_LABEL[(p.connector || "rj45") as keyof typeof CONNECTOR_LABEL]?.split(" (")[0] || p.connector}</small>
@@ -841,22 +916,28 @@ function SiteTreeRow(props: {
 function TraceList(props: {
   traces: { link: TopoLinkView; a?: TopoNodeView; b?: TopoNodeView }[];
   onGoDevice: (id: string) => void;
+  activityOf?: (linkId: string) => string | null;
 }) {
-  const { traces, onGoDevice } = props;
+  const { traces, onGoDevice, activityOf } = props;
   if (!traces.length) return null;
   return (
     <div className="pv-traces">
       <div className="pv-tray-head"><span className="microlabel">Кабельные трассы ({traces.length})</span></div>
       <div className="pv-trace-list">
-        {traces.slice(0, 12).map(({ link, a, b }) => (
-          <button key={link.id} className={`pv-trace ${link.up ? "up" : "down"}`} onClick={() => { if (a) onGoDevice(a.id); }}>
-            <span className={`pv-trace-dot ${link.up ? "up" : "down"}`} />
-            <code>{a?.hostname || "?"}:{link.fromPort}</code>
-            <span className="pv-trace-arrow">⇄</span>
-            <code>{b?.hostname || "?"}:{link.toPort}</code>
-            <small>{link.cable ? cableShort(link.cable) : link.type} · {link.length} м</small>
-          </button>
-        ))}
+        {traces.slice(0, 12).map(({ link, a, b }) => {
+          const act = activityOf?.(link.id) || null;
+          return (
+            <button key={link.id} className={`pv-trace ${link.up ? "up" : "down"}`} onClick={() => { if (a) onGoDevice(a.id); }}
+              title={act ? "по этой трассе сейчас идут кадры" : undefined}>
+              <span className={`pv-trace-dot ${link.up ? "up" : "down"} ${act ? "live" : ""}`}
+                style={act ? { background: act, boxShadow: `0 0 7px ${act}` } : undefined} />
+              <code>{a?.hostname || "?"}:{link.fromPort}</code>
+              <span className="pv-trace-arrow">⇄</span>
+              <code>{b?.hostname || "?"}:{link.toPort}</code>
+              <small>{link.cable ? cableShort(link.cable) : link.type} · {link.length} м</small>
+            </button>
+          );
+        })}
         {traces.length > 12 && <div className="pv-empty-line">и ещё {traces.length - 12} трасс…</div>}
       </div>
     </div>

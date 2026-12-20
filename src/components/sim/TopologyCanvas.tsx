@@ -5,7 +5,7 @@
    Правый клик — меню, двойной клик — панель, прокладка кабеля через выбор порта. */
 "use client";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { useSim, sendRaw } from "@/lib/store";
+import { useSim, sendRaw, LinkStat } from "@/lib/store";
 import { deviceIcon, ConnectorGlyph, CableGlyph } from "./icons";
 import { TopoNodeView, TopoLinkView, SiteCfg, siteKindLabel, siteKindLevel, SITE_KINDS } from "@/lib/sim/core";
 import { CABLES, CABLE_CATEGORIES, cableById, cableShort, checkConnector, CONNECTOR_LABEL } from "@/lib/sim/hardware";
@@ -179,6 +179,8 @@ export default function TopologyCanvas() {
   const cancelPingMode = useSim((s) => s.cancelPingMode);
   const nodeFx = useSim((s) => s.nodeFx);
   const pingResult = useSim((s) => s.pingResult);
+  const linkStats = useSim((s) => s.linkStats);
+  const pathAt = useSim((s) => s.pathAt);
 
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
   const [view, setView] = useState<View>({ x: 40, y: 30, k: 1 });
@@ -246,7 +248,7 @@ export default function TopologyCanvas() {
       const st = useSim.getState();
       const busy =
         (st.settings.anims && (st.anims.length > 0 || st.nodeFx.length > 0)) ||
-        st.canvasMode === "routes" ||
+        st.canvasMode === "routes" || st.canvasMode === "traffic" ||
         !!dragRef.current || !!siteDragRef.current || !!panRef.current;
       if (busy) setTick((x) => x + 1);
     };
@@ -424,6 +426,14 @@ export default function TopologyCanvas() {
 
   /* ---------- данные режимов ---------- */
 
+  /* утилизация линка из движка (окно 5 с): кадр/с, Мбит/с, доля полосы */
+  const statOf = (linkId: string): LinkStat => linkStats[linkId] || { fps: 0, mbps: 0, util: 0 };
+  const fmtMbps = (m: number): string =>
+    m >= 1000 ? `${(m / 1000).toFixed(1)} Гбит/с`
+    : m >= 10 ? `${Math.round(m)} Мбит/с`
+    : m >= 1 ? `${m.toFixed(1)} Мбит/с`
+    : `${Math.round(m * 1000)} кбит/с`;
+
   const linkEndLabel = (nodeId: string, portName: string): string => {
     const n = nodes.find((x) => x.id === nodeId);
     const p = n?.ports.find((x) => x.name === portName);
@@ -434,14 +444,95 @@ export default function TopologyCanvas() {
     return "—";
   };
 
-  const trafficByLink = (() => {
-    const map = new Map<string, number>();
-    if (canvasMode === "traffic") {
-      for (const a of anims) {
-        if (nowV - a.t0 < 3000) map.set(a.linkId, (map.get(a.linkId) || 0) + 1);
-      }
+  /* ---------- данные «Рентгена»: что устройство знает о сети ----------
+     VLAN-домены (цвет = широковещательный домен), корневой мост STP,
+     заблокированные порты и OSPF-соседства — то, что не видно в «Логике». */
+  const XRAY_VLAN_PALETTE = ["#0B7D67", "#2E7DD1", "#DD7A1C", "#8430CE", "#B0692B", "#148A50", "#4B5BAB", "#C2483F"];
+  const xrayData = (() => {
+    if (canvasMode !== "xray") return null;
+    const vlanSet = new Set<number>();
+    for (const n of visibleNodes) for (const p of n.ports) if (p.mode === "access" && p.vlan) vlanSet.add(p.vlan);
+    const vlanColor = new Map<number, string>();
+    [...vlanSet].sort((x, y) => x - y).forEach((v, i) => vlanColor.set(v, XRAY_VLAN_PALETTE[i % XRAY_VLAN_PALETTE.length]));
+    // основной VLAN узла = VLAN access-портов (доминирующий)
+    const nodeVlan = new Map<string, number>();
+    for (const n of visibleNodes) {
+      const cnt = new Map<number, number>();
+      for (const p of n.ports) if (p.mode === "access" && p.vlan) cnt.set(p.vlan, (cnt.get(p.vlan) || 0) + 1);
+      const top = [...cnt.entries()].sort((x, y) => y[1] - x[1])[0];
+      if (top) nodeVlan.set(n.id, top[0]);
     }
-    return map;
+    // корневой мост STP: коммутатор без единого root-порта (все — designated/disabled)
+    let rootId: string | null = null;
+    for (const n of visibleNodes) {
+      if (n.type !== "switch-l2" && n.type !== "switch-l3") continue;
+      const stpPorts = n.ports.filter((p) => p.stpRole && p.stpRole !== "disabled" && (p.operUp || p.stpState === "forwarding"));
+      if (!stpPorts.length) continue;
+      if (!stpPorts.some((p) => p.stpRole === "root")) { rootId = n.id; break; }
+    }
+    return { vlanColor, nodeVlan, rootId };
+  })();
+
+  /** суффикс подписи линка в рентгене: VLAN-домен, блокировка STP, OSPF-соседство */
+  const xrayLinkSuffix = (l: TopoLinkView): string => {
+    if (!xrayData) return "";
+    const pa = nodes.find((n) => n.id === l.fromNode)?.ports.find((x) => x.name === l.fromPort);
+    const pb = nodes.find((n) => n.id === l.toNode)?.ports.find((x) => x.name === l.toPort);
+    const blocked = [pa, pb].some((p) => p?.stpRole === "alternate" || p?.stpState === "blocking");
+    const na = nodes.find((n) => n.id === l.fromNode), nb = nodes.find((n) => n.id === l.toNode);
+    const ospf = !!(na?.ospf && nb?.ospf);
+    const sameAccess = pa?.mode === "access" && pb?.mode === "access" && pa.vlan != null && pa.vlan === pb.vlan;
+    const parts: string[] = [];
+    if (sameAccess) parts.push(`VLAN ${pa!.vlan}`);
+    if (ospf) parts.push("OSPF");
+    if (blocked) parts.push("⛔ STP");
+    return parts.length ? ` · ${parts.join(" · ")}` : "";
+  };
+
+  /* ---------- магистрали между площадками (режим «Карта») ----------
+     Считается один раз на рендер: и отрисовка, и анимация пакетов используют
+      ОДНИ И ТЕ ЖЕ кривые — иначе кадры летят мимо нарисованной магистрали. */
+  const backboneData = (() => {
+    if (canvasMode !== "geo") return { groups: [], curveByLink: new Map<string, { p1: Pt; c: Pt; p2: Pt; flip: boolean }>() };
+    const groups = new Map<string, { key: string; a: SiteCfg; b: SiteCfg; links: TopoLinkView[] }>();
+    for (const l of links) {
+      const na = nodes.find((n) => n.id === l.fromNode), nb = nodes.find((n) => n.id === l.toNode);
+      if (!na || !nb || na.guestOf || nb.guestOf) continue;
+      const sa = sites.find((s) => s.id === na.site), sb = sites.find((s) => s.id === nb.site);
+      if (!sa || !sb || sa.id === sb.id) continue;
+      const key = sa.id < sb.id ? `${sa.id}|${sb.id}` : `${sb.id}|${sa.id}`;
+      const e0 = groups.get(key);
+      if (e0) e0.links.push(l);
+      else groups.set(key, { key, a: sa, b: sb, links: [l] });
+    }
+    const rectEdgePoint = (r: { x: number; y: number; w: number; h: number }, towards: Pt): Pt => {
+      const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+      const dx = towards.x - cx, dy = towards.y - cy;
+      if (!dx && !dy) return { x: cx, y: cy };
+      let t = Infinity;
+      if (dx > 0) t = Math.min(t, (r.x + r.w - cx) / dx); else if (dx < 0) t = Math.min(t, (r.x - cx) / dx);
+      if (dy > 0) t = Math.min(t, (r.y + r.h - cy) / dy); else if (dy < 0) t = Math.min(t, (r.y - cy) / dy);
+      return { x: cx + dx * t, y: cy + dy * t };
+    };
+    const curveByLink = new Map<string, { p1: Pt; c: Pt; p2: Pt; flip: boolean }>();
+    const out: { key: string; a: SiteCfg; b: SiteCfg; links: TopoLinkView[]; p1: Pt; p2: Pt; c: Pt }[] = [];
+    for (const g of groups.values()) {
+      const ga = siteGeom(g.a), gb = siteGeom(g.b);
+      const ca = { x: ga.x + ga.w / 2, y: ga.y + ga.h / 2 };
+      const cb = { x: gb.x + gb.w / 2, y: gb.y + gb.h / 2 };
+      const p1 = rectEdgePoint(ga, cb), p2 = rectEdgePoint(gb, ca);
+      const dist = Math.hypot(cb.x - ca.x, cb.y - ca.y);
+      const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+      const nx = -(cb.y - ca.y) / (dist || 1), ny = (cb.x - ca.x) / (dist || 1);
+      const bow = Math.min(52, dist * 0.09);
+      const c = { x: mx + nx * bow, y: my + ny * bow };
+      for (const l of g.links) {
+        const fromSite = nodes.find((n) => n.id === l.fromNode)?.site;
+        curveByLink.set(l.id, { p1, p2, c, flip: fromSite !== g.a.id });
+      }
+      out.push({ key: g.key, a: g.a, b: g.b, links: g.links, p1, p2, c });
+    }
+    return { groups: out, curveByLink };
   })();
 
   /* активный ping-инструмент: подсветка линков, по которым сейчас идут кадры
@@ -546,6 +637,16 @@ export default function TopologyCanvas() {
       }
       runPingNodes(pingMode.fromId, n.id);
       return;
+    }
+    // режим «Маршруты»: источник уже выбран → клик по цели строит путь L3 между ними
+    if (canvasMode === "routes" && !linkMode) {
+      const sel = selectedNodeId;
+      if (sel && sel !== n.id) {
+        const dstIp = n.ports.find((pt) => pt.ip)?.ip;
+        if (dstIp) { buildPath(dstIp, sel); return; }
+        useSim.getState().toast(`У ${n.hostname} нет IP-адреса — путь L3 не построить`, "warning");
+        return;
+      }
     }
     if (linkMode) {
       // открытие выбора порта в экранных координатах
@@ -711,71 +812,47 @@ export default function TopologyCanvas() {
             );
           })}
 
-          {/* магистрали между площадками (режим «К») */}
-          {canvasMode === "geo" && (() => {
-            const groups = new Map<string, { a: SiteCfg; b: SiteCfg; links: TopoLinkView[] }>();
-            for (const l of links) {
-              const na = nodes.find((n) => n.id === l.fromNode), nb = nodes.find((n) => n.id === l.toNode);
-              if (!na || !nb || na.guestOf || nb.guestOf) continue;
-              const sa = sites.find((s) => s.id === na.site), sb = sites.find((s) => s.id === nb.site);
-              if (!sa || !sb || sa.id === sb.id) continue;
-              const key = sa.id < sb.id ? `${sa.id}|${sb.id}` : `${sb.id}|${sa.id}`;
-              const e0 = groups.get(key);
-              if (e0) e0.links.push(l);
-              else groups.set(key, { a: sa, b: sb, links: [l] });
-            }
-            const rectEdgePoint = (r: { x: number; y: number; w: number; h: number }, towards: Pt): Pt => {
-              const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-              const dx = towards.x - cx, dy = towards.y - cy;
-              if (!dx && !dy) return { x: cx, y: cy };
-              let t = Infinity;
-              if (dx > 0) t = Math.min(t, (r.x + r.w - cx) / dx); else if (dx < 0) t = Math.min(t, (r.x - cx) / dx);
-              if (dy > 0) t = Math.min(t, (r.y + r.h - cy) / dy); else if (dy < 0) t = Math.min(t, (r.y - cy) / dy);
-              return { x: cx + dx * t, y: cy + dy * t };
-            };
-            return [...groups.values()].map(({ a, b, links: bls }) => {
-              const ga = siteGeom(a), gb = siteGeom(b);
-              const ca = { x: ga.x + ga.w / 2, y: ga.y + ga.h / 2 };
-              const cb = { x: gb.x + gb.w / 2, y: gb.y + gb.h / 2 };
-              const p1 = rectEdgePoint(ga, cb), p2 = rectEdgePoint(gb, ca);
-              const dist = Math.hypot(cb.x - ca.x, cb.y - ca.y);
-              const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
-              const nx = -(cb.y - ca.y) / (dist || 1), ny = (cb.x - ca.x) / (dist || 1);
-              const bow = Math.min(52, dist * 0.09);
-              const c = { x: mx + nx * bow, y: my + ny * bow };
-              const up = bls.some((l) => l.up);
-              const best = Math.max(...bls.map((l) => l.speedMbps || 0));
-              const fib = bls.some((l) => cableById(l.cable || "")?.style === "fiber");
-              const selB = bls.some((l) => selectedLinkId === l.id);
-              const traffic = bls.reduce((s, l) => s + (trafficByLink.get(l.id) || 0), 0);
-              const km = Math.round(dist / PX_PER_M);
-              const lenTxt = km >= 1000 ? `${(km / 1000).toFixed(1)} км` : `${km} м`;
-              return (
-                <g key={`bb-${a.id}-${b.id}`}>
-                  <path
-                    d={`M${p1.x},${p1.y} Q${c.x},${c.y} ${p2.x},${p2.y}`}
-                    className={`backbone ${up ? "up" : "down"} ${selB ? "selected" : ""}`}
-                    style={{ cursor: "pointer" }}
-                    onClick={(e) => { e.stopPropagation(); selectLink(bls[0].id); }}
-                    onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); selectLink(bls[0].id); openContextMenu(e.clientX, e.clientY, "link", bls[0].id); }}
-                  />
-                  <path d={`M${p1.x},${p1.y} Q${c.x},${c.y} ${p2.x},${p2.y}`} strokeWidth={16} fill="none" stroke="transparent"
-                    style={{ cursor: "pointer" }}
-                    onClick={(e) => { e.stopPropagation(); selectLink(bls[0].id); }}
-                    onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); selectLink(bls[0].id); openContextMenu(e.clientX, e.clientY, "link", bls[0].id); }}
-                  />
-                  <circle cx={p1.x} cy={p1.y} r={3.2} className={`bb-dot ${up ? "up" : "down"}`} />
-                  <circle cx={p2.x} cy={p2.y} r={3.2} className={`bb-dot ${up ? "up" : "down"}`} />
-                  <text x={c.x} y={c.y - 7} textAnchor="middle" className="bb-label">
-                    {a.name} ⇄ {b.name}
-                  </text>
-                  <text x={c.x} y={c.y + 11} textAnchor="middle" className="bb-sub">
-                    {bls.length}× {fib ? "оптика" : "медь"}{best ? ` · ${best >= 1000 ? `${best / 1000}G` : `${best}M`}` : ""} · {lenTxt}{traffic ? ` · ${traffic} кадр/3с` : ""}
-                  </text>
-                </g>
-              );
-            });
-          })()}
+          {/* магистрали между площадками (режим «К») — те же кривые, по которым летят кадры */}
+          {canvasMode === "geo" && backboneData.groups.map((g) => {
+            const { a, b, links: bls, p1, p2, c } = g;
+            const up = bls.some((l) => l.up);
+            const best = Math.max(...bls.map((l) => l.speedMbps || 0));
+            const fib = bls.some((l) => cableById(l.cable || "")?.style === "fiber");
+            const selB = bls.some((l) => selectedLinkId === l.id);
+            const onPathB = bls.some((l) => pathLinkIds.has(l.id));
+            const glowB = bls.some((l) => pingGlowLinks.has(l.id));
+            const fpsB = bls.reduce((s, l) => s + statOf(l.id).fps, 0);
+            const mbpsB = bls.reduce((s, l) => s + statOf(l.id).mbps, 0);
+            const km = Math.round(Math.hypot(p2.x - p1.x, p2.y - p1.y) / PX_PER_M);
+            const lenTxt = km >= 1000 ? `${(km / 1000).toFixed(1)} км` : `${km} м`;
+            return (
+              <g key={`bb-${g.key}`}>
+                <path
+                  d={`M${p1.x},${p1.y} Q${c.x},${c.y} ${p2.x},${p2.y}`}
+                  className={`backbone ${up ? "up" : "down"} ${selB ? "selected" : ""}`}
+                  stroke={glowB ? "#DD7A1C" : onPathB ? "#0B7D67" : selB ? "#0B7D67" : undefined}
+                  strokeWidth={glowB ? 4.2 : onPathB || selB ? 3.4 : undefined}
+                  style={{ cursor: "pointer" }}
+                  onClick={(e) => { e.stopPropagation(); selectLink(bls[0].id); }}
+                  onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); selectLink(bls[0].id); openContextMenu(e.clientX, e.clientY, "link", bls[0].id); }}
+                />
+                <path d={`M${p1.x},${p1.y} Q${c.x},${c.y} ${p2.x},${p2.y}`} strokeWidth={16} fill="none" stroke="transparent"
+                  style={{ cursor: "pointer" }}
+                  onClick={(e) => { e.stopPropagation(); selectLink(bls[0].id); }}
+                  onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); selectLink(bls[0].id); openContextMenu(e.clientX, e.clientY, "link", bls[0].id); }}
+                />
+                <circle cx={p1.x} cy={p1.y} r={3.2} className={`bb-dot ${up ? "up" : "down"}`} />
+                <circle cx={p2.x} cy={p2.y} r={3.2} className={`bb-dot ${up ? "up" : "down"}`} />
+                <text x={c.x} y={c.y - 7} textAnchor="middle" className="bb-label">
+                  {a.name} ⇄ {b.name}
+                </text>
+                <text x={c.x} y={c.y + 11} textAnchor="middle" className="bb-sub">
+                  {bls.length}× {fib ? "оптика" : "медь"}{best ? ` · ${best >= 1000 ? `${best / 1000}G` : `${best}M`}` : ""} · {lenTxt}
+                  {fpsB > 0 ? ` · ${Math.round(fpsB)} к/с${mbpsB >= 0.05 ? ` · ${fmtMbps(mbpsB)}` : ""}` : ""}
+                </text>
+              </g>
+            );
+          })}
 
           {/* связи */}
           {links.map((l) => {
@@ -784,9 +861,12 @@ export default function TopologyCanvas() {
             const sel = selectedLinkId === l.id;
             const onPath = pathLinkIds.has(l.id);
             const pingGlow = pingGlowLinks.has(l.id);
-            const traffic = trafficByLink.get(l.id) || 0;
-            const trafficW = Math.min(6, 2 + traffic * 0.8);
-            const trafficColor = traffic === 0 ? "#9AA0AC" : traffic < 3 ? "#2E7DD1" : traffic < 6 ? "#DD7A1C" : "#E2453C";
+            const lst = statOf(l.id);
+            const traffic = lst.fps;
+            // цвет/толщина по РЕАЛЬНОЙ утилизации полосы (окно 5 с): как «load» на коммутаторе
+            const util = lst.util;
+            const trafficW = Math.min(6.5, 2 + util * 16);
+            const trafficColor = util === 0 ? "#9AA0AC" : util < 0.1 ? "#2E7DD1" : util < 0.4 ? "#DD7A1C" : "#E2453C";
             const base = cableStyleOf(l);
             const stroke = pingGlow ? "#DD7A1C" : onPath ? "#0B7D67" : sel ? "#0B7D67" : canvasMode === "traffic" ? trafficColor : base.stroke;
             const width = pingGlow ? 3.8 : onPath ? 3.5 : canvasMode === "traffic" ? trafficW : sel ? 3 : base.width;
@@ -893,13 +973,17 @@ export default function TopologyCanvas() {
                 {!isConsole && (
                   <text x={mid.x} y={labelY} textAnchor="middle" className={`link-label ${geo?.taut ? "taut" : ""}`}>
                     {isAir
-                      ? (canvasMode === "traffic" ? (traffic > 0 ? `${traffic} кадр/3с` : "wi-fi") : "wi-fi")
+                      ? (canvasMode === "traffic"
+                          ? (traffic > 0 ? `${Math.round(traffic)} к/с${lst.mbps >= 0.01 ? ` · ${fmtMbps(lst.mbps)}` : ""}` : "wi-fi")
+                          : "wi-fi")
                       : geo?.taut
                         ? `⚠ натянут: нужно ${geo.needM} м, проложено ${l.length} м`
                         : canvasMode === "xray"
-                          ? `${linkEndLabel(l.fromNode, l.fromPort)} ⇄ ${linkEndLabel(l.toNode, l.toPort)}`
+                          ? `${linkEndLabel(l.fromNode, l.fromPort)} ⇄ ${linkEndLabel(l.toNode, l.toPort)}${xrayLinkSuffix(l)}`
                           : canvasMode === "traffic"
-                            ? (traffic > 0 ? `${traffic} кадр/3с` : "")
+                            ? (traffic > 0
+                                ? `${Math.round(traffic)} к/с · ${fmtMbps(lst.mbps)} · ${(util * 100).toFixed(util < 0.1 ? 1 : 0)}%`
+                                : "")
                             : `${cableShort(l.cable || "utp-cat5e")} · ${l.length} м${l.speedMbps ? ` · ${l.speedMbps >= 1000 ? `${l.speedMbps / 1000}G` : `${l.speedMbps}M`}` : ""}${isTrunk ? " · TRUNK" : accessVlan ? ` · ${accessVlan}` : ""}`}
                   </text>
                 )}
@@ -908,12 +992,26 @@ export default function TopologyCanvas() {
                     console → {spec ? `${l.length} м` : ""}
                   </text>
                 )}
+                {/* рентген: красный крест на конце с заблокированным STP-портом (резервный линк) */}
+                {canvasMode === "xray" && [portA, portB].map((p, i) => {
+                  if (!p || (p.stpRole !== "alternate" && p.stpState !== "blocking")) return null;
+                  const pt = i === 0 ? { x: ep.x1, y: ep.y1 } : { x: ep.x2, y: ep.y2 };
+                  return (
+                    <g key={`stpx-${i}`} style={{ pointerEvents: "none" }} stroke="#E2453C" strokeWidth={1.8} strokeLinecap="round">
+                      <line x1={pt.x - 4.5} y1={pt.y - 4.5} x2={pt.x + 4.5} y2={pt.y + 4.5} />
+                      <line x1={pt.x - 4.5} y1={pt.y + 4.5} x2={pt.x + 4.5} y2={pt.y - 4.5} />
+                      <title>Порт заблокирован STP — линк резервный, трафик не ходит</title>
+                    </g>
+                  );
+                })}
               </g>
             );
           })}
 
           {/* анимация пакетов: цвет = протокол, форма/буква = тип кадра,
-              крест — кадр отброшен (доезжает до ~45% линка и гаснет) */}
+              крест — кадр отброшен (доезжает до ~45% линка и гаснет).
+              Геометрия совпадает с нарисованной линией: на «Карте» межплощадочные
+              кадры летят по дуге магистрали, внутри площадки — по проводу с провисом. */}
           {(settings.anims ? anims : []).map((a) => {
             const l = links.find((x) => x.id === a.linkId);
             if (!l) return null;
@@ -921,9 +1019,15 @@ export default function TopologyCanvas() {
             if (raw < 0 || raw > 1.2) return null;
             const isDrop = a.kind === "drop";
             const t = Math.min(1, raw) * (isDrop ? 0.45 : 1);
-            const g = physMode ? linkGeom.get(a.linkId) : undefined;
+            const bb = canvasMode === "geo" ? backboneData.curveByLink.get(a.linkId) : undefined;
+            const g = !bb && physMode ? linkGeom.get(a.linkId) : undefined;
             let p: Pt;
-            if (g) {
+            if (bb) {
+              // межплощадочный линк на карте: по дуге магистрали между зонами (той же, что нарисована)
+              const q1 = bb.flip ? bb.p2 : bb.p1;
+              const q2 = bb.flip ? bb.p1 : bb.p2;
+              p = bezierAt(q1, bb.c, q2, a.dir === 1 ? t : 1 - t);
+            } else if (g) {
               // по кривой кабеля (в физическом режиме пакет идёт по проводу)
               p = bezierAt(g.a, g.c, g.b, a.dir === 1 ? t : 1 - t);
             } else {
@@ -996,8 +1100,15 @@ export default function TopologyCanvas() {
             }
             pushDwell(0, false, "source: reply получен — RTT закрыт", 1400);
             const cycle = phases.reduce((s, p) => s + p.dur, 0);
+            // разовое проигрывание: 2 полных цикла (туда-обратно) от момента завершения
+            // трассы, затем бегущий кадр исчезает — остаются подсветка пути и бейджи хопов.
+            // До построения пути бегущего кадра нет — раньше цикл крутился вечно, даже без трассы.
+            const startedAt = pathAt;
+            if (startedAt == null) return null;
+            const elapsed = nowV - startedAt;
+            if (elapsed < 0 || elapsed >= cycle * 2) return null;
             // текущая фаза по ВИРТУАЛЬНОМУ времени — пауза симуляции реально останавливает анимацию
-            let t = nowV % cycle;
+            let t = elapsed % cycle;
             let cur: { x: number; y: number } = hopsPts[0];
             let curPhase: Phase = phases[0];
             let curAction = "";
@@ -1102,6 +1213,30 @@ export default function TopologyCanvas() {
                   <path key={i} d={d} className="node-corner" />
                 ))}
                 {sel && <rect width={NODE_W} height={NODE_H} fill="none" stroke="#0B7D67" strokeWidth="1.4" />}
+                {/* рентген: цвет VLAN-домена + корона корневого моста STP */}
+                {xrayData && (() => {
+                  const v = xrayData.nodeVlan.get(n.id);
+                  const vc = v != null ? xrayData.vlanColor.get(v) : undefined;
+                  const isRoot = xrayData.rootId === n.id;
+                  return (
+                    <>
+                      {vc && (
+                        <g style={{ pointerEvents: "none" }}>
+                          <rect x={0} y={0} width={4.5} height={NODE_H} fill={vc} />
+                          <rect x={0.5} y={0.5} width={NODE_W - 1} height={NODE_H - 1} fill="none" stroke={vc} strokeWidth={1} opacity={0.5} />
+                          <title>VLAN {v} — широковещательный домен</title>
+                        </g>
+                      )}
+                      {isRoot && (
+                        <g style={{ pointerEvents: "none" }}>
+                          <circle cx={NODE_W - 10} cy={10} r={7.2} fill="#B8860B" />
+                          <text x={NODE_W - 10} y={13.2} textAnchor="middle" fontSize={8.6} fontWeight={800} fill="#FFFFFF" fontFamily="var(--mono, monospace)">R</text>
+                          <title>Корневой мост STP</title>
+                        </g>
+                      )}
+                    </>
+                  );
+                })()}
                 <g transform={`translate(${(NODE_W - 44) / 2}, 5)`} style={{ pointerEvents: "none" }}>
                   {deviceIcon(n.type, 44)}
                 </g>
@@ -1297,6 +1432,7 @@ export default function TopologyCanvas() {
             {pathResult && <button className="btn small ghost" onClick={() => setTraceReport(true)} title="Открыть плавающий отчёт трассировки">Отчёт</button>}
             {pathResult && <button className="btn small ghost" onClick={clearPath}>✕</button>}
           </div>
+          <div className="path-hint">выберите источник кликом → клик по цели строит путь · или введите IP и Enter</div>
           {pathResult && (
             <div className={`path-result ${pathResult.complete ? "ok" : "err"}`}>
               {pathResult.complete
@@ -1386,6 +1522,63 @@ export default function TopologyCanvas() {
           </div>
         </div>
       )}
+
+      {/* легенда рентгена: VLAN-домены, корневой мост, блокировки */}
+      {canvasMode === "xray" && xrayData && (
+        <div className="phys-legend xray-legend">
+          <span className="microlabel">Рентген: протоколы и домены</span>
+          {[...xrayData.vlanColor.entries()].slice(0, 6).map(([v, c]) => (
+            <div key={v} className="phys-legend-row"><span className="lg-swatch" style={{ background: c }} /> VLAN {v} — широковещательный домен</div>
+          ))}
+          {xrayData.rootId && (
+            <div className="phys-legend-row">
+              <span className="lg-root">R</span> корневой мост STP: {nodes.find((n) => n.id === xrayData.rootId)?.hostname}
+            </div>
+          )}
+          <div className="phys-legend-row"><span className="lg-block">✕</span> порт заблокирован STP — резервный линк</div>
+          <div className="phys-legend-note">
+            Подписи кабелей: IP интерфейсов · VLAN · OSPF-соседство · блокировка STP.
+            Клик по устройству — таблицы в правой панели.
+          </div>
+        </div>
+      )}
+
+      {/* панель трафика: суммарная загрузка + топ каналов за окно 5 с */}
+      {canvasMode === "traffic" && (() => {
+        const rows = links
+          .map((l) => ({ l, st: statOf(l.id) }))
+          .filter((r) => r.st.fps > 0)
+          .sort((x, y) => y.st.mbps - x.st.mbps);
+        const top = rows.slice(0, 6);
+        const totFps = rows.reduce((s, r) => s + r.st.fps, 0);
+        const totMbps = rows.reduce((s, r) => s + r.st.mbps, 0);
+        const endName = (l: TopoLinkView) => `${nodes.find((n) => n.id === l.fromNode)?.hostname || "?"}:${l.fromPort} ⇄ ${nodes.find((n) => n.id === l.toNode)?.hostname || "?"}:${l.toPort}`;
+        return (
+          <div className="traffic-panel">
+            <span className="microlabel">Трафик · окно 5 с</span>
+            <div className="tp-total mono">
+              Σ {fmtMbps(totMbps)} · {Math.round(totFps)} кадр/с · активных каналов {rows.length} из {links.length}
+            </div>
+            {top.length === 0 && <div className="tp-empty">Трафика нет — запустите ping (P или ПКМ) или DHCP/DNS-активность</div>}
+            {top.map(({ l, st }) => (
+              <div key={l.id} className="tp-row" title={endName(l)}>
+                <span className={`tp-bar`} style={{
+                  background: st.util < 0.1 ? "#2E7DD1" : st.util < 0.4 ? "#DD7A1C" : "#E2453C",
+                  width: `${Math.max(6, Math.min(100, Math.sqrt(st.util) * 100))}%`,
+                }} />
+                <span className="tp-name">{endName(l)}</span>
+                <span className="tp-val mono">{fmtMbps(st.mbps)} · {(st.util * 100).toFixed(st.util < 0.1 ? 1 : 0)}%</span>
+              </div>
+            ))}
+            <div className="tp-legend">
+              <span><i style={{ background: "#9AA0AC" }} /> простой</span>
+              <span><i style={{ background: "#2E7DD1" }} /> &lt;10%</span>
+              <span><i style={{ background: "#DD7A1C" }} /> 10–40%</span>
+              <span><i style={{ background: "#E2453C" }} /> &gt;40%</span>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* легенда: цвета кабелей и типы пакетов — чтобы управление было понятным без догадок */}
       {canvasMode !== "geo" && (

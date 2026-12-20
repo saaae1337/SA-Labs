@@ -24,6 +24,9 @@ export interface ExamState {
 
 export type CanvasMode = "logic" | "phys" | "geo" | "xray" | "routes" | "traffic";
 
+/** загрузка линка за скользящее окно 5 виртуальных секунд (считает движок) */
+export interface LinkStat { fps: number; mbps: number; util: number }
+
 export interface PathHop { node: string; hostname: string; type: string; iface?: string; via?: string; detail?: string[] }
 
 /* режим «ping отсюда»: источник выбран, ждём ЛКМ по цели на канвасе */
@@ -116,6 +119,7 @@ interface SimState {
   logs: LogRecord[];
   anims: AnimPkt[];
   nodeFx: NodeFx[];
+  linkStats: Record<string, LinkStat>;   // утилизация линков за окно 5 с (движок)
 
   rightTab: "inspector" | "missions" | "journal" | "diag";
   tablesTab: number; // какой под-раздел таблиц
@@ -128,6 +132,7 @@ interface SimState {
   pathFrom: string | null;
   pathDst: string;
   pathResult: { hops: PathHop[]; complete: boolean; reason?: string } | null;
+  pathAt: number | null;            // виртуальное время завершения трассы (разовое проигрывание)
   pathRunning: boolean;
   traceReportOpen: boolean;         // плавающее окно «Отчёт трассировки»
 
@@ -410,6 +415,10 @@ export const useSim = create<SimState>((set, get) => {
         set({ anims: [...alive, ...m.anims].slice(-160) });
         break;
       }
+      case "linkStats": {
+        set({ linkStats: m.stats });
+        break;
+      }
       case "nodefx": {
         const now = get().estClock();
         const aliveFx = get().nodeFx.filter((f) => f.t0 + f.dur > now - 1000);
@@ -493,7 +502,7 @@ export const useSim = create<SimState>((set, get) => {
         break;
       }
       case "pathResult": {
-        set({ pathResult: { hops: m.hops, complete: m.complete, reason: m.reason }, pathRunning: false, traceReportOpen: true });
+        set({ pathResult: { hops: m.hops, complete: m.complete, reason: m.reason }, pathAt: get().estClock(), pathRunning: false, traceReportOpen: true });
         break;
       }
       case "capture": {
@@ -534,6 +543,7 @@ export const useSim = create<SimState>((set, get) => {
     logs: [],
     anims: [],
     nodeFx: [],
+    linkStats: {},
 
     rightTab: "inspector",
     tablesTab: 0,
@@ -546,6 +556,7 @@ export const useSim = create<SimState>((set, get) => {
     pathFrom: null,
     pathDst: "",
     pathResult: null,
+    pathAt: null,
     pathRunning: false,
     traceReportOpen: false,
 
@@ -614,10 +625,10 @@ export const useSim = create<SimState>((set, get) => {
     loadLabDoc(doc, sourceId) {
       set({
         lab: deepClone(doc), labSourceId: sourceId ?? null, labDirty: false,
-        nodes: [], links: [], sites: deepClone(doc.sites || []), captures: [], logs: [], anims: [], nodeFx: [], missionResults: null,
+        nodes: [], links: [], sites: deepClone(doc.sites || []), captures: [], logs: [], anims: [], nodeFx: [], linkStats: {}, missionResults: null,
         selectedNodeId: null, selectedLinkId: null, terminals: [], linkMode: false, linkFrom: null,
         clock: 0, paused: false, tables: null,
-        journal: [], pathResult: null, pathFrom: null, pathDst: "", traceReportOpen: false,
+        journal: [], pathResult: null, pathAt: null, pathFrom: null, pathDst: "", traceReportOpen: false,
         pingMode: null, pingResult: null,
         contextMenu: null, deviceWindows: [], portPick: null, linkFromPort: null,
         /* у лабы с миссиями сразу открываем «Миссии» — сценарий виден без блужданий по вкладкам */
@@ -663,7 +674,7 @@ export const useSim = create<SimState>((set, get) => {
           if (rec) set({ lab: deepClone(rec.doc) });
         });
       }
-      set({ captures: [], logs: [], anims: [], nodeFx: [], missionResults: null, selectedNodeId: null, terminals: [] });
+      set({ captures: [], logs: [], anims: [], nodeFx: [], linkStats: {}, missionResults: null, selectedNodeId: null, terminals: [] });
       get().toast("Состояние лаборатории сброшено к исходному", "info");
     },
 
@@ -1219,7 +1230,7 @@ export const useSim = create<SimState>((set, get) => {
     },
 
     setCanvasMode(m) {
-      set({ canvasMode: m, pathResult: m === "routes" ? get().pathResult : null });
+      set({ canvasMode: m, pathResult: m === "routes" ? get().pathResult : null, pathAt: m === "routes" ? get().pathAt : null });
     },
 
     buildPath(dst, fromOverride) {
@@ -1232,7 +1243,7 @@ export const useSim = create<SimState>((set, get) => {
     },
 
     clearPath() {
-      set({ pathResult: null, pathFrom: null, pathDst: "", traceReportOpen: false });
+      set({ pathResult: null, pathAt: null, pathFrom: null, pathDst: "", traceReportOpen: false });
     },
 
     setTraceReport(open) {

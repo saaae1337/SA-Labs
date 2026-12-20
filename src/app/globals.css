@@ -463,6 +463,48 @@ select.input { cursor: pointer; }
 .lg-taut { border-top: 3px dashed var(--err); }
 .phys-legend-note { color: var(--ink-faint); font-size: 10px; line-height: 1.55; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 7px; }
 
+/* маркеры легенды рентгена: образец цвета VLAN, корневой мост, блокировка */
+.lg-swatch { width: 14px; height: 10px; border-radius: 2px; flex: 0 0 auto; }
+.lg-root {
+  width: 14px; height: 14px; border-radius: 50%; background: #B8860B; color: #fff;
+  font-size: 8.6px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--mono); flex: 0 0 auto;
+}
+.lg-block { color: var(--err); font-weight: 800; font-size: 12px; width: 14px; text-align: center; flex: 0 0 auto; }
+
+/* ---------- панель режима «Трафик»: реальные счётчики за окно 5 с ---------- */
+.traffic-panel {
+  position: absolute; top: 52px; right: 12px; width: 330px; max-height: 56vh; overflow: auto;
+  background: rgba(255, 255, 255, 0.94); border: 1px solid var(--line-2);
+  border-radius: var(--r-l); backdrop-filter: blur(8px);
+  box-shadow: var(--sh-2); padding: 10px 12px; z-index: 3;
+}
+.traffic-panel .microlabel { display: block; margin-bottom: 6px; }
+.tp-total { font-size: 11px; color: var(--ink); margin-bottom: 8px; font-family: var(--mono); }
+.tp-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-width: 0; }
+.tp-bar { height: 8px; border-radius: 3px; flex: 0 0 auto; transition: width 0.4s ease, background 0.4s ease; min-width: 6px; }
+.tp-name {
+  font-size: 10px; color: var(--ink-dim); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; flex: 1 1 auto; font-family: var(--mono);
+}
+.tp-val { font-size: 10px; color: var(--ink); white-space: nowrap; }
+.tp-empty { color: var(--ink-faint); font-size: 10.5px; line-height: 1.5; margin-top: 4px; }
+.tp-legend { display: flex; gap: 10px; margin-top: 9px; border-top: 1px solid var(--line); padding-top: 7px; }
+.tp-legend span { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-faint); font-size: 9.5px; }
+.tp-legend i { width: 10px; height: 8px; border-radius: 2px; display: inline-block; }
+
+/* подсказка в панели маршрутов (клик-путь) */
+.path-hint { color: var(--ink-faint); font-size: 10px; margin: 6px 2px 0; line-height: 1.5; }
+
+/* живой индикатор кадра на порту (физический вид) */
+.pv-port { position: relative; }
+.pv-port-act {
+  position: absolute; top: 4px; right: 5px; width: 6px; height: 6px; border-radius: 50%;
+  animation: pv-act-blink 0.9s ease-in-out infinite;
+}
+@keyframes pv-act-blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+.pv-trace-dot.live { animation: pv-act-blink 0.9s ease-in-out infinite; }
+
 /* ---------- HUD канваса: зум/удаление, баннер, подсказка ---------- */
 .canvas-hud {
   position: absolute; top: 10px; right: 12px; display: flex; gap: 6px; align-items: center;

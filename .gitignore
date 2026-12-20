@@ -38,3 +38,4 @@ desktop.ini
 # Local development databases / uploads
 *.sqlite
 *.sqlite3
+scripts/tmp/
