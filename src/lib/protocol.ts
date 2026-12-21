@@ -62,7 +62,7 @@ export interface NodeTables {
   guestOf?: { parentId: string; vmid: number; kind: string };
   hardware?: { platform: string; cores: number; ramMiB: number; diskGiB: number };
   interfaces: {
-    name: string; mac: string; ip?: string; prefix?: number; gateway?: string; adminUp: boolean; operUp: boolean;
+    name: string; mac: string; ip?: string; prefix?: number; ip6?: string; prefix6?: number; gateway?: string; adminUp: boolean; operUp: boolean;
     mode?: string; vlan?: number; allowedVlans?: number[]; description?: string;
     nat?: "inside" | "outside";
     aclIn?: number; aclOut?: number;

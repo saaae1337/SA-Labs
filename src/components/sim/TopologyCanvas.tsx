@@ -122,6 +122,11 @@ const PKT_COLORS: Record<string, string> = {
   drop: "#E2453C",
   stp: "#565D6D",
   lldp: "#7A8499",
+  ospf: "#53C7AE",
+  ospf3: "#0FA98A",
+  "icmp6-echo": "#4DA3FF",
+  "icmp6-reply": "#7CE2A7",
+  ndp: "#B07AD6",
 };
 
 /* форма и буква пакета: чтобы из зала было видно, ЧТО идёт по сети,
@@ -133,6 +138,11 @@ const PKT_SHAPES: Record<string, { shape: "diamond" | "circle" | "square" | "tri
   tcp: { shape: "square", ch: "T", title: "TCP (SYN/ACK/FIN)" },
   http: { shape: "square", ch: "H", title: "HTTP-запрос/ответ" },
   "icmp-echo": { shape: "tri", ch: "E", title: "ICMP echo request (ping)" },
+  ospf: { shape: "diamond", ch: "O", title: "OSPF (hello/LSA)" },
+  ospf3: { shape: "diamond", ch: "V", title: "OSPFv3 (IPv6 hello/LSA)" },
+  "icmp6-echo": { shape: "tri", ch: "6", title: "ICMPv6 echo request (ping6)" },
+  "icmp6-reply": { shape: "tri", ch: "6", title: "ICMPv6 echo reply" },
+  ndp: { shape: "diamond", ch: "D", title: "NDP: neighbor solicitation / advertisement" },
   "icmp-reply": { shape: "tri", ch: "R", title: "ICMP echo reply (ответ на ping)" },
   "icmp-err": { shape: "cross", ch: "!", title: "ICMP unreachable / time-exceeded" },
   drop: { shape: "cross", ch: "✕", title: "Кадр отброшен (линк/VLAN/ACL/порт down)" },

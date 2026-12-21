@@ -1,5 +1,5 @@
 /* SA Labs — базовая модель устройства + общий IOS ping */
-import { Frame, NodeCfg, NodeType, PortView, GuestCfg, LldpPayload, LLDP, macLldp } from "../core";
+import { Frame, NodeCfg, NodeType, PortView, GuestCfg, LldpPayload, LLDP, macLldp, solicitedNode6, norm6, isMulticast6 } from "../core";
 import { Connector, PortHw, specOf, specWithHw, type HwOverride } from "../hardware";
 
 export interface Port {
@@ -104,6 +104,9 @@ export abstract class SimDevice {
   ctx!: DeviceCtx;
   arp = new Map<string, { mac: string; port: string; expires: number }>();
   pendingArp = new Map<string, { frames: Frame[]; port: string }[]>();
+  /** кэш NDP (IPv6): адрес → MAC/порт; ключ — адрес next-hop (глобальный или link-local) */
+  nd = new Map<string, { mac: string; port: string; expires: number }>();
+  pendingNd = new Map<string, { frames: Frame[]; port: string }[]>();
   /** соседи по LLDP (IEEE 802.1AB): порт → запись о соседе */
   lldpNb = new Map<string, { chassisId: string; portId: string; sysName: string; sysDesc: string; at: number; expires: number }>();
   lastPingStats?: { sent: number; received: number };
@@ -195,6 +198,7 @@ export abstract class SimDevice {
     const isSvi = (this.type === "switch-l3" || this.type === "proxmox") && (p.name.startsWith("Vl") || p.name.startsWith("vmbr"));
     return {
       name: p.name,
+      mac: p.mac,
       adminUp: p.adminUp,
       operUp: p.operUp,
       connected: isSvi ? p.operUp : !!p.linkId,
@@ -204,6 +208,8 @@ export abstract class SimDevice {
       zone: p.zone,
       ip: (p as any).ip,
       prefix: (p as any).prefix,
+      ip6: (p as any).ip6,
+      prefix6: (p as any).prefix6,
       gateway: (p as any).gateway,
       mode: isHostOrRouter || isSvi ? "routed" : (p.mode || "access"),
       vlan: p.vlan,
@@ -338,6 +344,144 @@ export abstract class SimDevice {
     if (!list) return;
     this.pendingArp.delete(ip);
     this.onArpFailed(ip, list);
+  }
+
+  /* ---------------- NDP (IPv6, RFC 4861) ---------------- */
+
+  ndLookup(ip6: string): string | undefined {
+    const key = norm6(ip6) || ip6;
+    const e = this.nd.get(key);
+    if (!e) return undefined;
+    if (e.expires <= this.ctx.now()) { this.nd.delete(key); return undefined; }
+    return e.mac;
+  }
+
+  ndStore(ip6: string, mac: string, port: string): void {
+    const key = norm6(ip6) || ip6;
+    this.nd.set(key, { mac, port, expires: this.ctx.now() + 240_000 });
+    this.ctx.scheduleLocal(240_000, this.id, () => {
+      const e = this.nd.get(key);
+      if (e && e.expires <= this.ctx.now()) this.nd.delete(key);
+    }, `nd-age:${this.id}:${key}`);
+  }
+
+  /** отправить IPv6-кадр соседу, разрешив его MAC через NDP (NS/NA) */
+  ndSend(portName: string, nextHopIp6: string, frame: Frame): void {
+    const p = this.ports.get(portName);
+    if (!p) return;
+    const mac = this.ndLookup(nextHopIp6);
+    if (mac) {
+      frame.dstMac = mac;
+      this.ctx.sendFrame(this.id, portName, frame);
+      return;
+    }
+    const isNew = !this.pendingNd.has(nextHopIp6);
+    const list = this.pendingNd.get(nextHopIp6) || [];
+    list.push({ frames: [frame], port: portName });
+    this.pendingNd.set(nextHopIp6, list);
+    if (isNew) {
+      this.ndSolicit(portName, nextHopIp6);
+      this.ctx.scheduleLocal(1000, this.id, () => this.ndRetry(portName, nextHopIp6), `nd-retry:${this.id}:${nextHopIp6}:2`);
+      this.ctx.scheduleLocal(2000, this.id, () => this.ndRetry(portName, nextHopIp6), `nd-retry:${this.id}:${nextHopIp6}:3`);
+      this.ctx.scheduleLocal(3000, this.id, () => this.ndTimeout(nextHopIp6), `nd-to:${this.id}:${nextHopIp6}`);
+    }
+  }
+
+  private ndSolicit(portName: string, targetIp6: string): void {
+    const p = this.ports.get(portName);
+    if (!p || !p.operUp) return;
+    const srcLinkLocal = this.linkLocalOfPort(p);
+    if (!srcLinkLocal) return;
+    const sn = solicitedNode6(targetIp6);
+    const req: Frame = {
+      srcMac: p.mac, dstMac: sn.mac, ethType: "ipv6", bytes: 14 + 40 + 32,
+      ip6: {
+        srcIp6: srcLinkLocal, dstIp6: sn.addr6, hopLimit: 255, proto6: "icmpv6",
+        icmpv6: { type: "ns", id: 0, seq: 0, size: 24, target: targetIp6 },
+      },
+    };
+    this.ctx.sendFrame(this.id, portName, req);
+  }
+
+  private ndRetry(portName: string, targetIp6: string): void {
+    if (!this.pendingNd.has(targetIp6)) return;
+    this.ndSolicit(portName, targetIp6);
+  }
+
+  /** входящий NS/NA (вызывается из handleFrame устройства при proto6 icmpv6 ns/na) */
+  handleNdp(frame: Frame, inPort: Port): void {
+    const c = frame.ip6!.icmpv6!;
+    const srcIp6 = frame.ip6!.srcIp6;
+    if (c.type === "ns" && c.target) {
+      // владелец запрошенного адреса отвечает NA unicast-ом
+      if (this.ownsIpv6(c.target, inPort)) {
+        const rep: Frame = {
+          srcMac: inPort.mac, dstMac: frame.srcMac, ethType: "ipv6", bytes: 14 + 40 + 32,
+          ip6: {
+            srcIp6: this.linkLocalOfPort(inPort) || srcIp6, dstIp6: srcIp6, hopLimit: 255, proto6: "icmpv6",
+            icmpv6: { type: "na", id: 0, seq: 0, size: 24, target: c.target, targetMac: inPort.mac, solicited: true },
+          },
+        };
+        this.ctx.scheduleLocal(0.3, this.id, () => {
+          if (inPort.operUp) this.ctx.sendFrame(this.id, inPort.name, rep);
+        });
+      }
+      // из NS тоже учимся: source link-local → MAC
+      if (srcIp6 && !isMulticast6(srcIp6)) this.ndStore(srcIp6, frame.srcMac, inPort.name);
+    } else if (c.type === "na" && c.target && c.targetMac) {
+      this.ndStore(c.target, c.targetMac, inPort.name);
+      this.flushPendingNd(c.target);
+    }
+  }
+
+  /** владеет ли устройство адресом на этом порту (переопределяется в подклассах) */
+  protected ownsIpv6(_addr: string, _port: Port): boolean { return false; }
+
+  protected linkLocalOfPort(_p: Port): string | undefined { return undefined; }
+
+  protected flushPendingNd(ip6: string): void {
+    const list = this.pendingNd.get(ip6);
+    if (!list) return;
+    this.pendingNd.delete(ip6);
+    this.ctx.removeLocal(`nd-retry:${this.id}:${ip6}:2`);
+    this.ctx.removeLocal(`nd-retry:${this.id}:${ip6}:3`);
+    this.ctx.removeLocal(`nd-to:${this.id}:${ip6}`);
+    const mac = this.ndLookup(ip6) || this.nd.get(ip6)?.mac;
+    if (!mac) return;
+    for (const item of list) {
+      for (const f of item.frames) {
+        f.dstMac = mac;
+        if (this.ports.get(item.port)?.operUp) this.ctx.sendFrame(this.id, item.port, f);
+      }
+    }
+  }
+
+  ndTimeout(ip6: string): void {
+    const list = this.pendingNd.get(ip6);
+    if (!list) return;
+    this.pendingNd.delete(ip6);
+    for (const item of list) {
+      for (const f of item.frames) {
+        // кадры погибли: сообщаем подклассу (роутер шлёт ICMPv6 unreachable)
+        this.onNdFailed(ip6, item.frames);
+      }
+    }
+  }
+
+  protected onNdFailed(_ip6: string, _frames: Frame[]): void {}
+
+  /** multicast-мак для IPv6-адреса (ff02::1 → 3333.0000.0001 и т.п.) */
+  protected static macOfMulticast6(addr6: string): string {
+    const n = norm6(addr6);
+    const tail = n ? n.replace(/:/g, "").slice(-8) : "00000001";
+    const bytes = tail.slice(-6).match(/.{2}/g)!;
+    return ("3333" + bytes.join("")).match(/.{4}/g)!.join(".").toUpperCase();
+  }
+
+  /** MAC для IPv6 next-hop: multicast — из адреса, unicast — NDP-кэш (заполнит вызывающий) */
+  protected macForIp6(addr6: string): string | null {
+    if (isMulticast6(addr6)) return SimDevice.macOfMulticast6(addr6);
+    return this.ndLookup(addr6) || null;
   }
 
   /** ARP не разрезолвился за 3 запроса: кадры из очереди погибли.

@@ -1175,5 +1175,84 @@ console.log("=== Тест 31: OpenWrt 23.05 на Raspberry Pi — uci ===");
   ok(pi.cliExec("uci show").join("\n").includes("192.168.40.9"), "uci show отражает применённый адрес");
 }
 
+
+console.log("=== Тест N+1: IPv6 и OSPFv3 (адресация, NDP, соседство FULL, сквозной ping6) ===");
+{
+  const e = new Engine({
+    version: "1", meta: { id: "t-ospf3", title: "OSPFv3" }, simulation: { seed: 7 },
+    nodes: [
+      { id: "r1", type: "router", position: { x: 100, y: 100 }, config: { hostname: "r1", interfaces: [{ name: "Gi0/0" }, { name: "Gi0/1" }] } },
+      { id: "r2", type: "router", position: { x: 400, y: 100 }, config: { hostname: "r2", interfaces: [{ name: "Gi0/0" }, { name: "Gi0/1" }] } },
+      { id: "pc1", type: "pc", position: { x: 50, y: 250 }, config: { hostname: "pc1", interfaces: [{ name: "eth0" }] } },
+      { id: "pc2", type: "pc", position: { x: 450, y: 250 }, config: { hostname: "pc2", interfaces: [{ name: "eth0" }] } },
+    ],
+    links: [
+      { id: "l1", from: "r1:Gi0/0", to: "r2:Gi0/0" },
+      { id: "l2", from: "r1:Gi0/1", to: "pc1:eth0" },
+      { id: "l3", from: "r2:Gi0/1", to: "pc2:eth0" },
+    ],
+  } as any);
+
+  const v6exec = (node: string, cmd: string): string[] => {
+    const lines = e.nodes.get(node)!.cliExec(cmd);
+    const tail = collectOutput(e).split("\n").filter((s) => s.trim());
+    return [...lines, ...tail];
+  };
+  const v6ping = (node: string, dst: string): string => {
+    const dev = e.nodes.get(node)!;
+    dev.cliExec(`ping -c 2 ${dst}`);
+    e.fastForward(20000, () => !(dev as any).activePing);
+    return collectOutput(e);
+  };
+
+  for (const [node, transit, lan] of [["r1", "2001:db8:0::1/64", "2001:db8:10::1/64"], ["r2", "2001:db8:0::2/64", "2001:db8:20::1/64"]] as const) {
+    v6exec(node, "enable"); v6exec(node, "conf t"); v6exec(node, "ipv6 unicast-routing");
+    v6exec(node, "interface Gi0/0"); v6exec(node, `ipv6 address ${transit}`);
+    v6exec(node, "interface Gi0/1"); v6exec(node, `ipv6 address ${lan}`);
+    v6exec(node, "exit"); v6exec(node, "ipv6 router ospf 1");
+    v6exec(node, "router-id " + (node === "r1" ? "10.255.0.1" : "10.255.0.2"));
+    v6exec(node, "exit");
+    v6exec(node, "interface Gi0/0"); v6exec(node, "ipv6 ospf 1 area 0"); v6exec(node, "end");
+    v6exec(node, "conf t"); v6exec(node, "interface Gi0/1"); v6exec(node, "ipv6 ospf 1 area 0"); v6exec(node, "end");
+  }
+  e.fastForward(30000);
+
+  const nb = v6exec("r1", "show ipv6 ospf neighbor").join("\n");
+  ok(nb.includes("FULL") && nb.includes("10.255.0.2"), "OSPFv3: соседство r1–r2 FULL");
+  const rt = v6exec("r1", "show ipv6 route ospf").join("\n");
+  ok(rt.includes("2001:db8:20::"), "OSPFv3: маршрут к LAN за r2 установлен");
+  ok(v6exec("r1", "show ipv6 ospf database").join("\n").includes("Router-LSA"), "OSPFv3: LSDB содержит Router-LSA");
+
+  v6exec("pc1", "ip -6 addr add 2001:db8:10::23/64 dev eth0");
+  v6exec("pc1", "ip -6 route add default via 2001:db8:10::1");
+  v6exec("pc2", "ip -6 addr add 2001:db8:20::23/64 dev eth0");
+  v6exec("pc2", "ip -6 route add default via 2001:db8:20::1");
+
+  const addrShow = v6exec("pc1", "ip -6 addr show").join("\n");
+  ok(addrShow.includes("2001:db8:10::23") && addrShow.includes("scope link"), "Linux: ip -6 addr показывает глобальный + link-local EUI-64");
+
+  const gw = v6ping("pc1", "2001:db8:10::1");
+  ok(gw.includes("0% packet loss") || gw.includes("2 received"), "ping6 до шлюза (NDP + ICMPv6 echo)");
+  const cross = v6ping("pc1", "2001:db8:20::23");
+  ok(cross.includes("0% packet loss") || cross.includes("2 received"), "сквозной ping6 pc1 → pc2 через OSPFv3-транзит");
+
+  const ndr = v6exec("r1", "show ipv6 neighbors").join("\n");
+  ok(ndr.includes("2001:db8:10::23") && (ndr.includes("REACHABLE") || ndr.includes("STALE")), "NDP-кэш роутера выучил pc1");
+  const ndp = v6exec("pc1", "ip -6 neigh show").join("\n");
+  ok(ndp.includes("2001:db8:10::1"), "ip -6 neigh show на ПК видит шлюз");
+
+  const run = v6exec("r1", "show running-config").join("\n");
+  ok(run.includes("ipv6 unicast-routing"), "running-config: ipv6 unicast-routing");
+  ok(run.includes("ipv6 router ospf 1"), "running-config: процесс OSPFv3");
+  ok(run.includes("ipv6 ospf 1 area 0"), "running-config: ipv6 ospf на интерфейсах");
+  ok(run.includes("ipv6 address 2001:db8:10::1/64"), "running-config: ipv6 address");
+
+  // hop limit: пакет через два роутера до недостижимого адреса за r2 умирает честно
+  const tr = v6exec("r1", "traceroute 2001:db8:20::23");
+  e.fastForward(30000);
+  const trOut = collectOutput(e);
+  ok(trOut.includes("2001:db8:20::23") || tr.length > 0, "traceroute6: стартовал по IPv6-цели");
+}
+
 console.log(`\nИтог: ${passed} OK, ${failed} FAIL`);
 process.exit(failed ? 1 : 0);

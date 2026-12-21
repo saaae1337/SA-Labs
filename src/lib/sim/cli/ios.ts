@@ -1,7 +1,8 @@
 /* SA Labs — Cisco IOS CLI: дерево команд, префиксное сопоставление (IOS-стиль),
    Tab-автодополнение, контекстная справка «?», ошибки вида % Invalid input.
    v1: + DHCP-пулы, ACL, NAT/PAT, traceroute. */
-import { deepClone, isValidIp, isValidMask, isValidWildcard, AclRule, ip2n, maskFromPrefix, n2ip, networkOf, prefixFromWildcard } from "../core";
+import { deepClone, isValidIp, isValidIp6, isValidMask, isValidWildcard, AclRule, ip2n, maskFromPrefix, n2ip, networkOf, prefixFromWildcard, splitIp6, norm6, fmt6 } from "../core";
+import type { Ospf3Process } from "../protocols/ospf3";
 import { Port } from "../devices/base";
 import type { OspfProcess } from "../protocols/ospf";
 
@@ -21,7 +22,10 @@ export interface IosDev {
   natTable?: Map<string, any>;
   dhcpLeases?: Map<string, { ip: string; mac: string; hostname?: string; expires: number }>;
   ospf?: OspfProcess;
+  ospf3?: Ospf3Process;
   syncOspfCfg?(): void;
+  syncOspf3Cfg?(): void;
+  recomputeConnected6?(): void;
   ospfAvailable?(): boolean;
   setAdminUp(name: string, up: boolean): void;
   portList(): Port[];
@@ -126,11 +130,17 @@ const SLOT_HELP: Record<string, string> = {
   dist: "<1-255>",
   num: ACL_NUM_HELP,
   port: "<0-65535>",
+  dst6: "A.B.C.D | X::Y",
+  addr6: "X::Y[/префикс]",
+  num6: "<1-65535>",
 };
 
 function validateSlot(slot: string, tok: string): boolean {
   switch (slot) {
     case "ip": case "net": case "nexthop": case "dst": return isValidIp(tok);
+    case "dst6": return isValidIp(tok) ? false : isValidIp6(tok);  // только IPv6 — IPv4 ловит <dst>
+    case "addr6": return splitIp6(tok) !== null;
+    case "num6": return /^\d+$/.test(tok) && +tok >= 1 && +tok <= 65535;
     case "mask": return isValidMask(tok);
     case "vlan": return /^\d+$/.test(tok) && +tok >= 1 && +tok <= 4094;
     case "dist": return /^\d+$/.test(tok) && +tok >= 1 && +tok <= 255;
@@ -229,8 +239,10 @@ function matchCmd(def: CmdDef, input: string[]): MatchResult {
 const CMD: CmdDef[] = [
   /* ---- user exec ---- */
   { words: "enable", modes: ["user"], help: "Войти в привилегированный режим", exec: (d) => { d.cli.mode = "priv"; return []; } },
-  { words: "ping <dst>", modes: ["user", "priv"], help: "Отправить ICMP-запросы", exec: execPing },
-  { words: "traceroute <dst>", modes: ["user", "priv"], kinds: ["router", "cloud"], help: "Трассировка пути по TTL", exec: execTraceroute },
+  { words: "ping <dst>", modes: ["user", "priv"], help: "Отправить ICMP-запросы (IPv4)", exec: execPing },
+  { words: "ping <dst6>", modes: ["user", "priv"], help: "ICMPv6-запросы по IPv6-адресу", exec: execPing },
+  { words: "traceroute <dst>", modes: ["user", "priv"], kinds: ["router", "cloud"], help: "Трассировка пути по TTL (IPv4)", exec: execTraceroute },
+  { words: "traceroute <dst6>", modes: ["user", "priv"], kinds: ["router", "cloud"], help: "Трассировка по hop limit (IPv6)", exec: execTraceroute },
   { words: "exit", modes: ["user"], help: "Завершить сессию", exec: () => ["exit"] },
 
   /* ---- privileged exec ---- */
@@ -278,6 +290,16 @@ const CMD: CmdDef[] = [
   { words: "show ip nat statistics", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Статистика NAT", exec: execShowNatStat },
   { words: "show ip dhcp binding", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Аренды DHCP-сервера", exec: execShowDhcpBinding },
   { words: "show ip dhcp pool", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Пулы DHCP-сервера", exec: execShowDhcpPool },
+
+  /* ---- IPv6 / OSPFv3 ---- */
+  { words: "show ipv6 interface brief", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "IPv6-адреса интерфейсов (глобальный + link-local)", exec: execShowIpv6IntBrief },
+  { words: "show ipv6 route [ospf]", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Таблица маршрутизации IPv6", exec: execShowIpv6Route },
+  { words: "show ipv6 ospf", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Состояние OSPFv3-процесса", exec: execShowOspf3 },
+  { words: "show ipv6 ospf neighbor", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Соседи OSPFv3 (link-local, состояния)", exec: execShowOspf3Neighbor },
+  { words: "show ipv6 ospf interface [brief]", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "OSPFv3 на интерфейсах", exec: execShowOspf3Ifaces },
+  { words: "show ipv6 ospf database", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "LSDB OSPFv3", exec: execShowOspf3Db },
+  { words: "show ipv6 protocols", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Активные протоколы маршрутизации IPv6", exec: execShowIpv6Protocols },
+  { words: "show ipv6 neighbors", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "NDP-кэш (аналог show arp для IPv6)", exec: execShowIpv6Neighbors },
   { words: "show version", modes: ["priv", "user"], help: "Версия IOS", exec: execShowVersion },
   { words: "show interfaces trunk", modes: ["priv", "user"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Транковые порты и разрешённые VLAN", exec: execShowTrunk },
   { words: "show inventory", modes: ["priv", "user"], help: "Инвентаризация: платформа и серийник", exec: execShowInventory },
@@ -313,6 +335,10 @@ const CMD: CmdDef[] = [
   { words: "no ip route <net> <mask> <nexthop>", modes: ["conf"], kinds: ["router", "cloud"], help: "Удалить статический маршрут", exec: execNoIpRoute },
   { words: "router ospf <pid>", modes: ["conf"], kinds: ["router", "switch-l3", "cloud"], help: "Запустить процесс OSPF (config-router)", exec: execRouterOspf },
   { words: "no router ospf <pid>", modes: ["conf"], kinds: ["router", "switch-l3", "cloud"], help: "Удалить процесс OSPF", exec: execNoRouterOspf },
+  { words: "ipv6 unicast-routing", modes: ["conf"], kinds: ["router", "cloud"], help: "Разрешить транзитную пересылку IPv6", exec: execIpv6Routing },
+  { words: "no ipv6 unicast-routing", modes: ["conf"], kinds: ["router", "cloud"], help: "Запретить пересылку IPv6", exec: execNoIpv6Routing },
+  { words: "ipv6 router ospf <num6>", modes: ["conf"], kinds: ["router", "cloud"], help: "Запустить процесс OSPFv3 (config-router)", exec: execRouterOspf3 },
+  { words: "no ipv6 router ospf <num6>", modes: ["conf"], kinds: ["router", "cloud"], help: "Удалить процесс OSPFv3", exec: execNoRouterOspf3 },
   { words: "ip routing", modes: ["conf"], kinds: ["switch-l3"], help: "Включить маршрутизацию между SVI", exec: (d) => {
       if (d.cfg.ipRouting) return ["% IP routing уже включена"];
       d.cfg.ipRouting = true;
@@ -416,6 +442,7 @@ const CMD: CmdDef[] = [
   { words: "network <ip> <wc> area <area>", modes: ["ospf"], help: "Анонсировать сеть в область OSPF", exec: execOspfNetwork },
   { words: "no network <ip> <wc>", modes: ["ospf"], help: "Убрать network-стейтмент", exec: execNoOspfNetwork },
   { words: "router-id <ip>", modes: ["ospf"], help: "Задать Router ID процесса", exec: execOspfRid },
+  { words: "router-id <ip>", modes: ["ospf3"], help: "Router ID процесса OSPFv3 (32 бита, обязателен)", exec: execOspf3Rid },
   { words: "passive-interface <sif>", modes: ["ospf"], help: "Пассивный интерфейс (hello не отправляются)", exec: execOspfPassive },
   { words: "no passive-interface <sif>", modes: ["ospf"], help: "Убрать пассивный интерфейс", exec: execNoOspfPassive },
   { words: "description <rest>", modes: ["if"], help: "Описание интерфейса", exec: (d, a) => {
@@ -455,6 +482,10 @@ const CMD: CmdDef[] = [
       d.recomputeConnected?.();
       return [];
     } },
+  { words: "ipv6 address <addr6>", modes: ["if"], kinds: ["router", "cloud"], help: "Назначить IPv6-адрес и префикс (например 2001:DB8:10::1/64)", exec: execIpv6Address },
+  { words: "no ipv6 address", modes: ["if"], kinds: ["router", "cloud"], help: "Удалить IPv6-адрес", exec: execNoIpv6Address },
+  { words: "ipv6 ospf <num6> area <area>", modes: ["if"], kinds: ["router", "cloud"], help: "Включить OSPFv3 на интерфейсе (area ≥ 0)", exec: execIpv6OspfArea },
+  { words: "no ipv6 ospf", modes: ["if"], kinds: ["router", "cloud"], help: "Выключить OSPFv3 на интерфейсе", exec: execNoIpv6Ospf },
   { words: "ip address dhcp", modes: ["if"], kinds: ["router", "cloud"], help: "Получить адрес по DHCP", exec: (d) => {
       const name = d.cli.ifSel!;
       upsertIfaceCfg(d, name, { ip: undefined, prefix: undefined, dhcp: true });
@@ -547,15 +578,15 @@ const CMD: CmdDef[] = [
     } },
 
   /* ---- выход ---- */
-  { words: "exit", modes: ["conf", "if", "vlan", "dhcp", "ospf"], help: "Выйти из режима", exec: (d) => {
-      if (d.cli.mode === "if" || d.cli.mode === "vlan" || d.cli.mode === "dhcp" || d.cli.mode === "ospf") d.cli.mode = "conf";
+  { words: "exit", modes: ["conf", "if", "vlan", "dhcp", "ospf", "ospf3"], help: "Выйти из режима", exec: (d) => {
+      if (d.cli.mode === "if" || d.cli.mode === "vlan" || d.cli.mode === "dhcp" || d.cli.mode === "ospf" || d.cli.mode === "ospf3") d.cli.mode = "conf";
       else if (d.cli.mode === "conf") d.cli.mode = "priv";
       if (d.cli.mode !== "if") d.cli.ifSel = undefined;
       if (d.cli.mode !== "vlan") d.cli.vlanSel = undefined;
       if (d.cli.mode !== "dhcp") d.cli.poolSel = undefined;
       return [];
     } },
-  { words: "end", modes: ["conf", "if", "vlan", "dhcp", "ospf"], help: "Вернуться в privileged exec", exec: (d) => {
+  { words: "end", modes: ["conf", "if", "vlan", "dhcp", "ospf", "ospf3"], help: "Вернуться в privileged exec", exec: (d) => {
       d.cli.mode = "priv"; d.cli.ifSel = undefined; d.cli.vlanSel = undefined; d.cli.poolSel = undefined;
       return [];
     } },
@@ -598,7 +629,16 @@ function fmtClockOf(d: IosDev): string {
 }
 
 function execPing(d: IosDev, a: Record<string, string>): string[] {
-  d.pingStart(a.dst, 5, (s) => {
+  const dst = a.dst || a.dst6 || Object.values(a)[0] || "";
+  if (dst.includes(":")) {
+    // ping по IPv6: hopLimit вместо TTL, тот же ping-станок
+    d.pingStart(norm6(dst) ? dst : dst, 5, (s) => {
+      const raw = /^[.!U]$/.test(s);
+      d.ctx.consoleOut(d.id, s, !raw);
+    }, 1000);
+    return [];
+  }
+  d.pingStart(dst, 5, (s) => {
     const raw = /^[.!U]$/.test(s);
     d.ctx.consoleOut(d.id, s, !raw);
   }, 1000);
@@ -750,6 +790,8 @@ function execNoAcl(d: IosDev, a: Record<string, string>): string[] {
 
 function execTraceroute(d: IosDev, a: Record<string, string>): string[] {
   if (!d.traceStart) return ["% traceroute недоступен на этом устройстве"];
+  const traceDst = a.dst || a.dst6 || "";
+  if (traceDst.includes(":")) { a.dst = traceDst; }
   d.traceStart(a.dst, (s) => d.ctx.consoleOut(d.id, s, true));
   return [];
 }
@@ -1000,6 +1042,224 @@ function execShowDhcpPool(d: IosDev): string[] {
 
 /* ================= вывод show ================= */
 
+function ospf3Of(d: IosDev): Ospf3Process | null {
+  const o = (d as any).ospf3 as Ospf3Process | undefined;
+  return o && typeof o.setPid === "function" ? o : null;
+}
+
+/* ================= IPv6 / OSPFv3 ================= */
+
+function execIpv6Routing(d: IosDev): string[] {
+  if (d.type !== "router") return ["% ipv6 unicast-routing доступен на роутерах"];
+  if (d.cfg.ip6Routing) return ["% IPv6 routing уже включена"];
+  d.cfg.ip6Routing = true;
+  (d as any).ospf3?.syncNow?.();
+  return ["% IPv6 unicast routing включена — роутер пересылает IPv6-трафик"];
+}
+
+function execNoIpv6Routing(d: IosDev): string[] {
+  if (!d.cfg.ip6Routing) return ["% IPv6 routing не включена"];
+  d.cfg.ip6Routing = false;
+  return ["% IPv6 unicast routing выключена — транзитные пакеты отбрасываются"];
+}
+
+function execRouterOspf3(d: IosDev, a: Record<string, string>): string[] {
+  const o = ospf3Of(d);
+  if (!o) return ["% OSPFv3 недоступен на этом устройстве"];
+  const pid = parseInt(Object.values(a)[0], 10);
+  if (!(pid >= 1 && pid <= 65535)) return ["% Process ID must be 1-65535"];
+  o.setPid(pid);
+  d.syncOspf3Cfg?.();
+  d.cli.mode = "ospf3";
+  return [
+    `% OSPFv3 процесс ${pid} запущен`,
+    "% Задайте router-id (<ip>) и включите протокол на интерфейсах: ipv6 ospf " + pid + " area <n>",
+  ];
+}
+
+function execNoRouterOspf3(d: IosDev, _a: Record<string, string>): string[] {
+  const o = ospf3Of(d);
+  if (!o || !o.started) return ["% OSPFv3 process not configured"];
+  o.stopAll();
+  // снять ipv6 ospf с интерфейсов конфига
+  for (const ic of d.cfg.interfaces || []) delete ic.ospf6;
+  for (const p of d.ports.values()) (p as any).ospf6 = undefined;
+  d.syncOspf3Cfg?.();
+  d.recomputeConnected6?.();
+  return ["% OSPFv3 процесс остановлен, IPv6-маршруты O удалены"];
+}
+
+function execOspf3Rid(d: IosDev, a: Record<string, string>): string[] {
+  const o = ospf3Of(d);
+  if (!o || !o.started) return ["% OSPFv3 process not configured — ipv6 router ospf <pid>"];
+  if (!isValidIp(a.ip)) return ["% Invalid Router ID (ожидается 32-битный адрес A.B.C.D)"];
+  o.setRouterId(a.ip);
+  d.syncOspf3Cfg?.();
+  return ["% Router ID изменён — пересчёт LSDB OSPFv3 запущен"];
+}
+
+function execIpv6Address(d: IosDev, a: Record<string, string>): string[] {
+  const p = d.ports.get(d.cli.ifSel!);
+  if (!p) return ["% Interface not selected"];
+  const s = splitIp6(a.addr6);
+  if (!s) return ["% Invalid IPv6 address"];
+  if (d.type === "switch-l3" && !d.cli.ifSel!.startsWith("Vl")) return ["% IPv6 address не назначается на switchport — используйте interface vlan <n>"];
+  const prefix = s.prefix === 128 ? 128 : Math.min(128, Math.max(1, s.prefix || 64));
+  (p as any).ip6 = s.addr;
+  (p as any).prefix6 = prefix;
+  upsertIfaceCfg(d, p.name, { ip6: s.addr, prefix6: prefix });
+  d.recomputeConnected6?.();
+  (d as any).ospf3?.syncNow?.();
+  return [];
+}
+
+function execNoIpv6Address(d: IosDev): string[] {
+  const p = d.ports.get(d.cli.ifSel!);
+  if (!p) return ["% Interface not selected"];
+  (p as any).ip6 = undefined;
+  (p as any).prefix6 = undefined;
+  (p as any).ospf6 = undefined;
+  upsertIfaceCfg(d, p.name, { ip6: undefined, prefix6: undefined, ospf6: undefined });
+  d.recomputeConnected6?.();
+  (d as any).ospf3?.syncNow?.();
+  return [];
+}
+
+function execIpv6OspfArea(d: IosDev, a: Record<string, string>): string[] {
+  const o = ospf3Of(d);
+  if (!o || !o.started) return ["% OSPFv3 process not configured — ipv6 router ospf <pid>"];
+  const p = d.ports.get(d.cli.ifSel!);
+  if (!p) return ["% Interface not selected"];
+  const pid = parseInt(Object.values(a)[0], 10);
+  const area = parseInt(a.area, 10);
+  if (!(area >= 0)) return ["% Invalid area (целое число ≥ 0)"];
+  if (!(p as any).ip6) return ["% Назначьте сначала IPv6-адрес: ipv6 address <X::Y/64>"];
+  if (pid !== (o.pid)) return [`% Процесс OSPFv3 ${pid} не запущен — ipv6 router ospf ${pid}`];
+  (p as any).ospf6 = { pid, area };
+  upsertIfaceCfg(d, p.name, { ospf6: { pid, area } });
+  o.syncNow();
+  return [];
+}
+
+function execNoIpv6Ospf(d: IosDev): string[] {
+  const p = d.ports.get(d.cli.ifSel!);
+  if (!p) return ["% Interface not selected"];
+  delete (p as any).ospf6;
+  upsertIfaceCfg(d, p.name, { ospf6: undefined });
+  (d as any).ospf3?.syncNow?.();
+  return [];
+}
+
+function execShowIpv6IntBrief(d: IosDev): string[] {
+  const out: string[] = [];
+  out.push("Interface              IPv6-address                          Status");
+  for (const p of d.ports.values()) {
+    const ip6 = (p as any).ip6 as string | undefined;
+    const status = !p.adminUp ? "administratively down" : p.operUp ? "up" : "down";
+    if (!ip6) {
+      if (!(d.type === "router")) continue;
+      out.push(`${fullIfName(p.name).padEnd(22)} unassigned                              ${status}`);
+      continue;
+    }
+    const ll = (d as any).linkLocalOfPort?.(p) || "";
+    out.push(`${fullIfName(p.name).padEnd(22)} ${ip6.padEnd(38)}${status}`);
+    if (ll) out.push(`${" ".repeat(22)} ${ll.padEnd(38)}`);
+  }
+  return out;
+}
+
+function execShowIpv6Route(d: IosDev, a: Record<string, string>): string[] {
+  const routes6 = (d as any).routes6 || [];
+  const onlyOspf = Object.values(a).some((v) => v === "ospf");
+  const out: string[] = [];
+  out.push("Codes: L - local, C - connected, O - OSPFv3");
+  out.push("");
+  const sorted = [...routes6].sort((x, y) => y.prefix6 - x.prefix6 || x.net6.localeCompare(y.net6));
+  let shown = 0;
+  for (const r of sorted) {
+    if (onlyOspf && r.type !== "O") continue;
+    if (r.type === "O") out.push(`O   ${r.net6}/${r.prefix6} [${r.ad}/${r.metric}] via ${r.nextHop6}, ${fullIfName(r.iface!)}`);
+    else if (r.type === "C") out.push(`C   ${r.net6}/${r.prefix6} is directly connected, ${fullIfName(r.iface!)}`);
+    else if (r.type === "L") out.push(`L   ${r.net6}/128 is directly connected, ${fullIfName(r.iface!)}`);
+    shown++;
+  }
+  if (!shown) out.push(onlyOspf ? "(OSPFv3-маршрутов нет)" : "(таблица IPv6 пуста)");
+  return out;
+}
+
+function execShowOspf3(d: IosDev): string[] {
+  const o = ospf3Of(d);
+  out: {
+    if (!o) return ["% OSPFv3 недоступен на этом устройстве"];
+    if (!o.started) return ["% OSPFv3 process not configured"];
+    break out;
+  }
+  return [`${d.cfg.hostname}#show ipv6 ospf`, ...o.protocolSummary()];
+}
+
+function execShowOspf3Neighbor(d: IosDev): string[] {
+  const o = ospf3Of(d);
+  if (!o) return ["% OSPFv3 недоступен на этом устройстве"];
+  const out = [`${d.cfg.hostname}#show ipv6 ospf neighbor`, ""];
+  out.push("Neighbor ID     Pri   Dead-Time   State    Interface           Nbr IPv6");
+  const rows = o.neighborRows();
+  if (!rows.length) out.push("(соседей нет — проверьте ipv6 ospf на интерфейсах и router-id)");
+  for (const r of rows) {
+    out.push(`${r.routerId.padEnd(16)}1   ${String(r.deadInSec).padStart(6)} sec   ${r.state.toUpperCase().padEnd(8)} ${fullIfName(r.iface).padEnd(18)} ${r.ip6}`);
+  }
+  return out;
+}
+
+function execShowOspf3Ifaces(d: IosDev): string[] {
+  const o = ospf3Of(d);
+  if (!o) return ["% OSPFv3 недоступен на этом устройстве"];
+  const out = [`${d.cfg.hostname}#show ipv6 ospf interface brief`, ""];
+  out.push("Interface    Area     Cost   Nbrs  State    Address");
+  for (const r of o.ifaceRows()) {
+    out.push(`${fullIfName(r.name).padEnd(13)}${String(r.area).padEnd(9)}${String(r.cost).padEnd(7)}${String(r.neighbors).padEnd(6)}${r.state.padEnd(9)}${r.ip6}`);
+  }
+  if (!o.ifaceRows().length) out.push("(интерфейсов с ipv6 ospf нет)");
+  return out;
+}
+
+function execShowOspf3Db(d: IosDev): string[] {
+  const o = ospf3Of(d);
+  if (!o) return ["% OSPFv3 недоступен на этом устройстве"];
+  const out = [`${d.cfg.hostname}#show ipv6 ospf database`, ""];
+  const rows = o.databaseRows();
+  if (!rows.length) out.push("(база пуста)");
+  for (const r of rows) out.push(`  Router-LSA adv ${r.adv} seq 0x${r.seq.toString(16)} links ${r.links}  ${r.linksText}`);
+  return out;
+}
+
+function execShowIpv6Protocols(d: IosDev): string[] {
+  const o = ospf3Of(d);
+  const out = [`${d.cfg.hostname}#show ipv6 protocols`];
+  if (!o?.started) {
+    out.push('% Routing Protocol is "ospfv3" — не настроен');
+    return out;
+  }
+  out.push(...o.protocolSummary());
+  return out;
+}
+
+function execShowIpv6Neighbors(d: IosDev): string[] {
+  const nd = (d as any).nd as Map<string, { mac: string; port: string; expires: number }> | undefined;
+  const out = [`${d.cfg.hostname}#show ipv6 neighbors`];
+  if (!nd || nd.size === 0) {
+    out.push("(NDP-кэш пуст — соседи ещё не разрешались)");
+    return out;
+  }
+  const now = (d as any).ctx.now() as number;
+  out.push("Address                                     Link-layer     Interface  Age      State");
+  for (const [addr, e] of [...nd.entries()].sort((x, y) => x[0].localeCompare(y[0]))) {
+    const age = Math.max(0, Math.round((240_000 - (e.expires - now)) / 1000));
+    const state = e.expires > now ? "REACHABLE" : "STALE";
+    out.push(`${fmt6(addr).padEnd(44)}${e.mac.padEnd(15)}${fullIfName(e.port).padEnd(11)}${String(age).padEnd(9)}${state}`);
+  }
+  return out;
+}
+
 function execShowRun(d: IosDev): string[] {
   const out: string[] = [];
   out.push("Building configuration...");
@@ -1023,8 +1283,12 @@ function execShowRun(d: IosDev): string[] {
       out.push("!");
     }
   }
+  if (d.cfg.ip6Routing) {
+    out.push("ipv6 unicast-routing");
+    out.push("!");
+  }
   const named = [...d.ports.values()].filter((p) => {
-    if (d.type === "router") return (p as any).ip || !p.adminUp || p.description;
+    if (d.type === "router") return (p as any).ip || (p as any).ip6 || (p as any).ospf6 || !p.adminUp || p.description;
     if (p.name.startsWith("Vl")) return true;
     return p.mode === "trunk" || (p.vlan || 1) !== 1 || p.stpPortfast || !p.adminUp || p.description;
   });
@@ -1034,6 +1298,10 @@ function execShowRun(d: IosDev): string[] {
     if (d.type === "router" || p.name.startsWith("Vl")) {
       const ip = (p as any).ip, pref = (p as any).prefix;
       if (ip) out.push(` ip address ${ip} ${maskOfPrefix(pref)}`);
+      const ip6 = (p as any).ip6, pref6 = (p as any).prefix6;
+      if (ip6) out.push(` ipv6 address ${ip6}/${pref6 ?? 64}`);
+      const o6 = (p as any).ospf6;
+      if (ip6 && o6) out.push(` ipv6 ospf ${o6.pid} area ${o6.area}`);
       if (!p.adminUp) out.push(" shutdown");
     } else {
       if (p.mode === "trunk") {
@@ -1081,6 +1349,13 @@ function execShowRun(d: IosDev): string[] {
       if (pool.leaseMin) out.push(` lease ${pool.leaseMin}`);
       out.push("!");
     }
+    out.push("!");
+  }
+  // OSPFv3 (роутер): процесс + router-id
+  const o3 = (d as any).ospf3;
+  if (o3?.started) {
+    out.push(`ipv6 router ospf ${o3.pid}`);
+    if (o3.routerId) out.push(` router-id ${o3.routerId}`);
     out.push("!");
   }
   // OSPF (роутер и switch-l3)

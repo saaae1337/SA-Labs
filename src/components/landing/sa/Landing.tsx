@@ -162,7 +162,14 @@ const FEATURES = [
 const RELEASES = [
   {
     tag: "Продукт",
-    date: "17 дек 2026",
+    date: "0.1717",
+    title: "IPv6-стек и OSPFv3",
+    desc: "Адресация, NDP вместо ARP, ICMPv6 и hop limit; соседства и маршруты v3 с ping6.",
+    icon: "hub",
+  },
+  {
+    tag: "Гипервизор",
+    date: "0.1716",
     title: "Proxmox VE от входа до noVNC-консоли",
     desc: "Веб-интерфейс на :8006, дерево ресурсов, мастера VM/CT, shell внутри гостя.",
     icon: "dns",

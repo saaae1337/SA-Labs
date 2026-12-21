@@ -492,7 +492,10 @@ function NetDevicePage({ node, tables }: { node: TopoNodeView; tables: NodeTable
               <tr key={p.name}>
                 <td className="mono">{p.name}</td>
                 <td><span className={`pve-dot ${p.operUp ? "run" : ""}`} /> {p.operUp ? "up" : p.adminUp ? "no link" : "down"}</td>
-                <td className="mono dim">{p.ip ? `${p.ip}/${p.prefix ?? 24}` : p.mode === "trunk" ? `trunk` : p.mode === "access" ? `VLAN ${p.vlan}` : "—"}</td>
+                <td className="mono dim">
+                  {p.ip ? `${p.ip}/${p.prefix ?? 24}` : p.mode === "trunk" ? "trunk" : p.mode === "access" ? `VLAN ${p.vlan}` : "—"}
+                  {p.ip6 ? <><br /><span className="mono">{p.ip6}/{p.prefix6 ?? 64}</span></> : null}
+                </td>
                 <td className="mono dim">{fmtSpeed(p.speedMbps)}</td>
               </tr>
             ))}

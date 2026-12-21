@@ -88,6 +88,8 @@ export function createEngineHost(post: (m: WorkerToUi) => void): EngineHost {
         mac: p.mac,
         ip: (p as any).ip,
         prefix: (p as any).prefix,
+        ip6: (p as any).ip6,
+        prefix6: (p as any).prefix6,
         adminUp: p.adminUp,
         operUp: p.operUp,
         mode: p.mode,

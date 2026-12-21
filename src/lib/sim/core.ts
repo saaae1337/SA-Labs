@@ -130,6 +130,9 @@ export interface IfaceCfg {
   nat?: "inside" | "outside";           // роутер: роль интерфейса в NAT
   aclIn?: number;                       // роутер: входящий ACL
   aclOut?: number;                      // роутер: исходящий ACL
+  ip6?: string;                         // IPv6-адрес (краткая запись)
+  prefix6?: number;                     // префикс IPv6 (по умолчанию 64)
+  ospf6?: { pid: number; area: number }; // OSPFv3 на интерфейсе
 }
 
 export interface RouteCfg {
@@ -226,6 +229,8 @@ export interface NodeCfg {
   dhcpPools?: DhcpPoolCfg[];                // роутер
   services?: ServiceCfg;                    // сервер
   ospf?: OspfCfg;                           // роутер / switch-l3
+  ip6Routing?: boolean;                     // роутер: ipv6 unicast-routing
+  ospf3?: { pid: number; routerId?: string }; // роутер: процесс OSPFv3
   ipRouting?: boolean;                      // switch-l3: маршрутизация между SVI
   wlan?: WlanCfg;                           // точка доступа Wi-Fi
   isp?: { records?: Record<string, string> };  // облако провайдера: DNS-записи
@@ -316,7 +321,7 @@ export interface LabDoc {
 
 /* ---------- Пакеты ---------- */
 
-export type EthType = "arp" | "ipv4" | "stp" | "lldp";
+export type EthType = "arp" | "ipv4" | "ipv6" | "stp" | "lldp";
 export type IpProto = "icmp" | "udp" | "tcp" | "ospf";
 
 /* ---------- LLDP (IEEE 802.1AB) — обнаружение соседей ---------- */
@@ -460,8 +465,177 @@ export interface Frame {
   bytes: number;
   arp?: ArpPacket;
   ip?: Ipv4Packet;
+  ip6?: Ipv6Packet;
   lldp?: LldpPayload;
 }
+
+/* ---------- ICMPv6 + NDP + OSPFv3 (RFC 4443/4861/5340, P2P-модель как в v2) ---------- */
+
+export type Ip6Proto = "icmpv6" | "ospfv3";
+
+export interface Icmpv6Packet {
+  type: "echo" | "echo-reply" | "unreachable" | "time-exceeded" | "ns" | "na";
+  code?: "net" | "host" | "port";
+  id: number;
+  seq: number;
+  size: number;
+  target?: string;        // ns/na: адрес, разрешаемый/анонсируемый
+  targetMac?: string;     // na: MAC-ответ владельца адреса
+  solicited?: boolean;    // na: флаг Solicited
+}
+
+export interface Ospf3Hello {
+  kind: "hello";
+  routerId: string;       // 32-бит RID обязателен и в v3
+  ip6: string;            // link-local источника
+  area: number;
+  net6: string;           // сеть интерфейса-источника (/64)
+  prefix6: number;
+  seen: string[];         // RID соседей, видимых источником
+}
+
+export interface Ospf3LsaLink {
+  type: "stub" | "p2p";
+  net6?: string;
+  prefix6?: number;
+  cost: number;
+  toRouter?: string;
+  iface?: string;
+}
+
+export interface Ospf3Lsa {
+  adv: string;            // RID анонсера
+  seq: number;
+  area: number;
+  links: Ospf3LsaLink[];
+}
+
+export interface Ospf3Packet {
+  kind: "hello" | "lsa";
+  routerId: string;
+  area: number;
+  hello?: Ospf3Hello;
+  lsas?: Ospf3Lsa[];
+}
+
+export interface Ipv6Packet {
+  srcIp6: string;
+  dstIp6: string;
+  hopLimit: number;
+  proto6: Ip6Proto;
+  icmpv6?: Icmpv6Packet;
+  ospfv3?: Ospf3Packet;
+}
+
+export const macOspf3 = "3333.0000.0005";          // ff02::5 (AllSPFRouters v3)
+export const macIcmpv6AllNodes = "3333.0000.0001"; // ff02::1 (all nodes)
+
+/* ---------- Утилиты IPv6 (BigInt внутри, детерминированно) ---------- */
+
+const macBytes = (mac: string): number[] =>
+  mac.replace(/[.:\-]/g, "").match(/.{2}/g)?.map((b) => parseInt(b, 16)) || [];
+
+/** нормализованный адрес: 8 групп по 4 hex, lowercase, без сокращений; null — не адрес */
+export function norm6(s: string): string | null {
+  const t = s.trim().toLowerCase();
+  const dc = t.split("::");
+  if (dc.length > 2) return null;
+  let head: string[], tail: string[];
+  if (dc.length === 2) {
+    head = dc[0] ? dc[0].split(":") : [];
+    tail = dc[1] ? dc[1].split(":") : [];
+    if (head.length + tail.length > 7) return null;
+  } else {
+    head = t.split(":");
+    tail = [];
+    if (head.length !== 8) return null;
+  }
+  const mid = Array(8 - head.length - tail.length).fill("0");
+  const groups = [...head, ...mid, ...tail];
+  if (!groups.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return null;
+  return groups.map((g) => g.padStart(4, "0")).join(":");
+}
+
+export const isValidIp6 = (s: string): boolean => {
+  const parts = s.split("/");
+  if (parts.length > 2) return false;
+  if (parts.length === 2 && !(/^\d{1,3}$/.test(parts[1]) && +parts[1] >= 0 && +parts[1] <= 128)) return false;
+  return norm6(parts[0]) !== null;
+};
+
+const ip6Big = (s: string): bigint => BigInt("0x" + norm6(s)!.replace(/:/g, ""));
+
+/** RFC 5952: краткая запись нормализованного адреса */
+export function fmt6(s: string): string {
+  const n = norm6(s);
+  if (!n) return s;
+  const groups = n.split(":");
+  /* самая длинная серия полностью нулевых групп (сжимаем, только если их >= 2) */
+  let bestStart = -1, bestLen = 0, curStart = -1, curLen = 0;
+  groups.forEach((g, i) => {
+    if (g === "0000") {
+      if (curStart < 0) curStart = i;
+      curLen++;
+      if (curLen > bestLen) { bestLen = curLen; bestStart = curStart; }
+    } else { curStart = -1; curLen = 0; }
+  });
+  const short = (g: string) => g.replace(/^0{1,3}/, "");  // 0001→1, 0db8→db8, 0000→0
+  if (bestLen >= 2) {
+    const left = groups.slice(0, bestStart).map(short);
+    const right = groups.slice(bestStart + bestLen).map(short);
+    /* join вставляет разделитель по обе стороны каждого «пустого»: в середине
+       хватает одного (a:b::c), на краю нужно два (::1 или 2001:db8::) */
+    const mid = bestStart === 0 || bestStart + bestLen === 8 ? ["", ""] : [""];
+    return [...left, ...mid, ...right].join(":");
+  }
+  return groups.map(short).join(":");
+}
+
+/** «адрес/префикс» → { addr (краткая запись), prefix } */
+export function splitIp6(s: string): { addr: string; prefix: number } | null {
+  const m = /^([^/]+)(?:\/(\d{1,3}))?$/.exec(s.trim());
+  if (!m || !isValidIp6(m[1])) return null;
+  const prefix = m[2] !== undefined ? parseInt(m[2], 10) : 128;
+  if (prefix < 0 || prefix > 128) return null;
+  return { addr: fmt6(m[1]), prefix };
+}
+
+export const networkOf6 = (addr: string, prefix: number): string => {
+  const v = ip6Big(addr);
+  const mask = prefix === 0 ? 0n : ((1n << BigInt(prefix)) - 1n) << BigInt(128 - prefix);
+  const net = v & mask;
+  const hex = net.toString(16).padStart(32, "0");
+  return fmt6(hex.match(/.{4}/g)!.join(":"));
+};
+
+export const inSubnet6 = (a: string, b: string, prefix: number): boolean => {
+  const sh = BigInt(128 - prefix);
+  return ip6Big(a) >> sh === ip6Big(b) >> sh;
+};
+
+/** link-local fe80::/64 из MAC по EUI-64 (вставка ff:fe + смена бита U/L) */
+export function eui64LinkLocal(mac: string): string {
+  const b = macBytes(mac);
+  while (b.length < 6) b.push(0);
+  const eui = [b[0] ^ 0x02, b[1], b[2], 0xff, 0xfe, b[3], b[4], b[5]];
+  const hex = eui.map((x) => x.toString(16).padStart(2, "0")).join("");
+  return fmt6("fe80:0000:0000:0000:" + hex.match(/.{4}/g)!.join(":"));
+}
+
+/** solicited-node multicast ff02::1:ffXX:XXXX и его Ethernet-MAC 33:33:FF:XX:XX:XX */
+export function solicitedNode6(target: string): { addr6: string; mac: string } {
+  const n = norm6(target)!;
+  const bytes = n.replace(/:/g, "").slice(-6).match(/.{2}/g)!;  // последние 3 байта
+  const addr6 = fmt6(`ff02:0000:0000:0000:0000:0001:ff${bytes[0]}:${bytes[1]}${bytes[2]}`);
+  const mac = ("3333FF" + bytes.join("")).match(/.{4}/g)!.join(".").toUpperCase();
+  return { addr6, mac };
+}
+
+export const isLinkLocal6 = (addr: string): boolean => norm6(addr)?.startsWith("fe80") === true;
+export const isMulticast6 = (addr: string): boolean => {
+  const n = norm6(addr);
+  return !!n && n.startsWith("ff");
+};
 
 /* ---------- Порты приложений ---------- */
 
@@ -665,6 +839,7 @@ export function deepClone<T>(x: T): T { return JSON.parse(JSON.stringify(x)); }
 
 export interface PortView {
   name: string;
+  mac?: string;
   adminUp: boolean;
   operUp: boolean;
   connected: boolean;
@@ -674,6 +849,8 @@ export interface PortView {
   zone?: string;         // WAN/LAN/DMZ файрвола
   ip?: string;
   prefix?: number;
+  ip6?: string;
+  prefix6?: number;
   gateway?: string;
   mode?: "access" | "trunk" | "routed";
   vlan?: number;
@@ -792,6 +969,13 @@ export const OSPF = {
   spfDelay: 120,            // задержка пересчёта SPF, мс
   ad: 110,                  // administrative distance OSPF
   cost: 4,                  // стоимость гигабитного линка
+};
+export const OSPF3 = {
+  helloInterval: 5000,      // те же сжатые таймеры, что и в v2
+  deadInterval: 20000,
+  spfDelay: 120,
+  ad: 110,
+  cost: 4,
 };
 
 /** префикс из wildcard-маски OSPF network-стейтмента */

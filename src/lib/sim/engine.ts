@@ -2195,6 +2195,17 @@ function protoOf(f: Frame): string {
   if (f.ethType === "arp") return "ARP";
   if (f.ethType === "stp") return "STP";
   if (f.ethType === "lldp") return "LLDP";
+  if (f.ethType === "ipv6" && f.ip6) {
+    const c = f.ip6.icmpv6;
+    if (f.ip6.proto6 === "ospfv3") return f.ip6.ospfv3?.kind === "hello" ? "OSPFv3 Hello" : "OSPFv3 LSA";
+    if (c?.type === "echo") return "ICMPv6 Echo";
+    if (c?.type === "echo-reply") return "ICMPv6 Reply";
+    if (c?.type === "ns") return "NDP Solicitation";
+    if (c?.type === "na") return "NDP Advertisement";
+    if (c?.type === "unreachable") return "ICMPv6 Unreachable";
+    if (c?.type === "time-exceeded") return "ICMPv6 TimeExceeded";
+    return "IPv6";
+  }
   const ip = f.ip!;
   if (ip.proto === "udp") {
     if (ip.udp?.dhcp) {
@@ -2217,6 +2228,15 @@ function animKind(f: Frame): string | null {
   if (f.ethType === "arp") return "arp";
   if (f.ethType === "stp") return null;
   if (f.ethType === "lldp") return "lldp";
+  if (f.ethType === "ipv6" && f.ip6) {
+    const c = f.ip6.icmpv6;
+    if (f.ip6.proto6 === "ospfv3") return "ospf3";
+    if (c?.type === "echo") return "icmp6-echo";
+    if (c?.type === "echo-reply") return "icmp6-reply";
+    if (c?.type === "ns" || c?.type === "na") return "ndp";
+    if (c?.type === "unreachable" || c?.type === "time-exceeded") return "icmp-err";
+    return null;
+  }
   const ip = f.ip!;
   if (ip.proto === "udp") {
     if (ip.udp?.dhcp) return "dhcp";
@@ -2241,6 +2261,19 @@ function nodeFxLabel(f: Frame, peer: SimDevice): string {
   }
   if (f.ethType === "stp") return "STP: обработка BPDU";
   if (f.ethType === "lldp") return "LLDP: обновление соседа";
+  if (f.ethType === "ipv6" && f.ip6) {
+    const c = f.ip6.icmpv6;
+    const t6 = c?.type;
+    if (peer.type === "switch-l2" || peer.type === "ap") return "коммутация L2: flooding multicast IPv6";
+    if (t6 === "ns") return "NDP: solicitation — владелец адреса отвечает NA";
+    if (t6 === "na") return "NDP: advertisement — запись в кэш NDP";
+    if (f.ip6.proto6 === "ospfv3") return "OSPFv3: обновление LSDB (IPv6)";
+    if (t6 === "echo") return `ICMPv6 echo → генерация reply (hop ${f.ip6.hopLimit})`;
+    if (t6 === "echo-reply") return "доставка ICMPv6 echo-reply приложению";
+    if (t6 === "unreachable") return "ICMPv6 unreachable: маршрут/хост недоступен";
+    if (t6 === "time-exceeded") return "ICMPv6 time-exceeded: hop limit исчерпан";
+    return `пересылка IPv6: hop ${f.ip6.hopLimit} → ${f.ip6.hopLimit - 1}, поиск маршрута`;
+  }
   const ip = f.ip!;
   const isL2 = peer.type === "switch-l2" || peer.type === "ap";
   const isL3sw = peer.type === "switch-l3" || peer.type === "proxmox";
@@ -2291,6 +2324,18 @@ function summaryOf(f: Frame): string {
   }
   if (f.ethType === "stp") return `STP BPDU`;
   if (f.ethType === "lldp") return `LLDP advertisement: ${f.lldp?.sysName || "?"} (${f.lldp?.portId || "?"})`;
+  if (f.ethType === "ipv6" && f.ip6) {
+    const g = f.ip6;
+    const c = g.icmpv6;
+    if (g.proto6 === "ospfv3") return g.ospfv3?.kind === "hello" ? `OSPFv3 hello RID ${g.ospfv3.routerId} → ff02::5` : `OSPFv3 LSA от RID ${g.ospfv3?.routerId || "?"}`;
+    if (c?.type === "ns") return `Кто имеет ${c.target}? (NS)`;
+    if (c?.type === "na") return `${c.target} is at ${c.targetMac} (NA)`;
+    if (c?.type === "echo") return `${g.srcIp6} → ${g.dstIp6} echo request, hopLimit ${g.hopLimit}`;
+    if (c?.type === "echo-reply") return `${g.srcIp6} → ${g.dstIp6} echo reply, hopLimit ${g.hopLimit}`;
+    if (c?.type === "unreachable") return `ICMPv6 unreachable ${g.srcIp6} → ${g.dstIp6}`;
+    if (c?.type === "time-exceeded") return `ICMPv6 time-exceeded (hop limit истёк)`;
+    return `${g.srcIp6} → ${g.dstIp6} IPv6`;
+  }
   const ip = f.ip!;
   const vlan = f.vlan ? `, VLAN ${f.vlan}` : "";
   if (ip.proto === "udp") {

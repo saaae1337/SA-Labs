@@ -621,6 +621,10 @@ show ip protocols             ! активные протоколы маршру
       </Note>
     </>
   );
+  <Note kind="info" title="IPv6?">
+    Для сетей IPv6 в SA Labs реализован полноценный <b>OSPFv3</b> — соседства, LSDB и SPF поверх
+    IPv6-транспорта. Настройка и проверка — в разделе <Link href="/documentation#ipv6">36 «IPv6 и OSPFv3»</Link>.
+  </Note>
 }
 
 /* ============ 11 L3 ============ */

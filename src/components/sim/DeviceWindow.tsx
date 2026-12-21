@@ -22,6 +22,7 @@ const WindowsDesktop = NextDynamic(() => import("./WindowsDesktop"), {
   loading: () => <div className="dw-lazy">Загрузка рабочего стола…</div>,
 });
 import PhoneScreen from "./PhoneScreen";
+import { eui64LinkLocal as eui64LinkLocalOf } from "@/lib/sim/core";
 
 const TABS: { id: string; title: string }[] = [
   { id: "overview", title: "Обзор" },
@@ -337,6 +338,20 @@ export default function DeviceWindow({ nodeId }: { nodeId: string }) {
                 )}
               </div>
             )}
+            <div className="dw-block">
+              <div className="dw-block-head">Сеть</div>
+              {node.ports.filter((p) => p.ip || p.ip6).map((p) => {
+                const ll = p.ip6 && p.mac ? eui64LinkLocalOf(p.mac) : null;
+                const addr = [p.ip ? `${p.ip}/${p.prefix ?? 24}` : null, p.ip6 ? `${p.ip6}/${p.prefix6 ?? 64}` : null, ll ? `${ll}/64 (link-local)` : null]
+                  .filter(Boolean).join(" · ");
+                return (
+                  <div key={p.name} className="kv"><span>{p.name}</span><code>{addr}</code></div>
+                );
+              })}
+              {!node.ports.some((p) => p.ip || p.ip6) && (
+                <div className="dim dw-note">Адреса не назначены. Задайте их в CLI (ip address / ipv6 address) или через DHCP.</div>
+              )}
+            </div>
             <div className="dw-block">
               <div className="dw-block-head">Питание</div>
               <div className="dw-actions">

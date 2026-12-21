@@ -7,6 +7,7 @@ import {
   PORT_DHCP_CLIENT, PORT_DHCP_SERVER, PORT_DNS, PORT_HTTP, PORT_SSH, PORT_TELNET,
   DNS_TIMEOUT_MS, TCP_TIMEOUT_MS,
   isValidIp, networkOf, inSubnet, isValidHostname,
+  eui64LinkLocal, networkOf6, inSubnet6, isMulticast6, norm6, splitIp6, fmt6, Icmpv6Packet,
 } from "../core";
 import { Port, SimDevice, mkPort } from "./base";
 import { DhcpClient, DhcpLease } from "./dhcp";
@@ -85,6 +86,7 @@ export class Host extends SimDevice {
   user = "user";
   activePing: ActivePing | null = null;
   staticRoutes: { net: string; pref: number; via: string }[] = [];
+  staticRoutes6: { net6: string; pref6: number; via: string }[] = [];
 
   /* DHCP */
   dhcpClient: DhcpClient;
@@ -166,7 +168,9 @@ export class Host extends SimDevice {
   applyLabConfig(cfg: NodeCfg): void {
     this.activePing = null;
     this.staticRoutes = [];
+    this.staticRoutes6 = [];
     this.arp.clear();
+    this.nd.clear();
     this.trace = null;
     this.tcp = null;
     this.remoteCli = null;
@@ -203,6 +207,8 @@ export class Host extends SimDevice {
       (p as any).ip = i.ip || undefined;
       (p as any).prefix = i.prefix || (i.ip ? 24 : undefined);
       (p as any).gateway = i.gateway || undefined;
+      (p as any).ip6 = i.ip6 || undefined;
+      (p as any).prefix6 = i.ip6 ? (i.prefix6 ?? 64) : undefined;
       p.adminUp = i.up !== false;
     }
     this.dnsServers = cfg.dnsServers ? [...cfg.dnsServers] : [];
@@ -511,7 +517,9 @@ export class Host extends SimDevice {
     const t = this.trace;
     if (!t || t.finished) return;
     if (t.ttl > t.maxTtl) { this.traceFinish(); return; }
-    const res = this.routeSend(t.dst, { type: "echo", id: 9, seq: t.ttl, size: 32 }, 32, t.ttl);
+    const res = t.dst.includes(":")
+      ? this.routeSend6(t.dst, { type: "echo", id: 9, seq: t.ttl, size: 32 }, 32, t.ttl)
+      : this.routeSend(t.dst, { type: "echo", id: 9, seq: t.ttl, size: 32 }, 32, t.ttl);
     if (!res.ok) {
       t.out(` ${t.ttl}  ${res.err === "no-route" ? "Network unreachable" : "нет интерфейса/адреса"}`);
       this.traceFinish();
@@ -556,6 +564,46 @@ export class Host extends SimDevice {
 
   /* ---------------- ping ---------------- */
 
+  /** link-local EUI-64 на интерфейсе — есть всегда (RFC 4291) */
+  protected override linkLocalOfPort(p: Port): string | undefined {
+    if (!p.mac || !p.adminUp) return undefined;
+    return eui64LinkLocal(p.mac);
+  }
+
+  protected override ownsIpv6(addr: string, p: Port): boolean {
+    const a = norm6(addr);
+    const g = (p as any).ip6 ? norm6((p as any).ip6) : null;
+    const ll = this.linkLocalOfPort(p);
+    return (!!a && !!g && a === g) || (!!a && !!ll && a === norm6(ll));
+  }
+
+  /** отправка ICMPv6: в сегменте — напрямую (NDP), иначе через шлюз/статический маршрут */
+  routeSend6(dstIp6: string, icmp6: Icmpv6Packet, size: number, hopLimit = 64): { ok: boolean; err?: "no-address" | "no-route" | "down" } {
+    const p = this.mainPort;
+    if (!p || !p.adminUp || !p.operUp) return { ok: false, err: "down" };
+    const dst = norm6(dstIp6);
+    if (!dst) return { ok: false, err: "no-route" };
+    const ip6 = (p as any).ip6 as string | undefined;
+    const pref6 = (p as any).prefix6 as number | undefined;
+    const ll = this.linkLocalOfPort(p);
+    if (!ll) return { ok: false, err: "no-address" };
+    // маршрутизация по связанной сети, затем статика (включая ::/0)
+    let via: string | null = null;
+    if (ip6 && pref6 && inSubnet6(dst, ip6, pref6)) via = dst;
+    else {
+      const def = [...this.staticRoutes6].sort((x, y) => y.pref6 - x.pref6).find((r) => inSubnet6(dst, r.net6, r.pref6));
+      via = def ? def.via : null;
+    }
+    if (!via) return { ok: false, err: "no-route" };
+    const frame: Frame = {
+      srcMac: p.mac, dstMac: "00:00:00:00:00:00", ethType: "ipv6",
+      bytes: 14 + 40 + size,
+      ip6: { srcIp6: ip6 || ll, dstIp6: dst, hopLimit, proto6: "icmpv6", icmpv6: icmp6 },
+    };
+    this.ndSend(p.name, via, frame);
+    return { ok: true };
+  }
+
   routeSend(dstIp: string, icmp: IcmpPacket, size: number, ttl = 64): { ok: boolean; err?: "no-address" | "no-route" | "down" } {
     const p = this.mainPort;
     if (!p || !p.adminUp || !p.operUp) return { ok: false, err: "down" };
@@ -576,7 +624,8 @@ export class Host extends SimDevice {
     if (this.activePing && !this.activePing.finished) return false;
     const p = this.mainPort;
     const ip = p ? (p as any).ip : undefined;
-    if (!ip) {
+    const hasIp6 = p ? !!(p as any).ip6 || dst.includes(":") : false;
+    if (!ip && !hasIp6) {
       out(style === "windows"
         ? `Обмен пакетами с ${dst}: Не удалось определить IP-адрес — нет настроенного интерфейса.`
         : `ping: connect: Network is unreachable`);
@@ -606,7 +655,9 @@ export class Host extends SimDevice {
     ap.seq += 1;
     const seq = ap.seq;
     ap.sentAt.set(seq, this.ctx.now());
-    const res = this.routeSend(ap.dst, { type: "echo", id: 1, seq, size: 56 }, 56);
+    const res = ap.dst.includes(":")
+      ? this.routeSend6(ap.dst, { type: "echo", id: 1, seq, size: 56 }, 56)
+      : this.routeSend(ap.dst, { type: "echo", id: 1, seq, size: 56 }, 56);
     if (!res.ok) {
       ap.sentAt.delete(seq);
       ap.unreachable += 1;
@@ -989,6 +1040,7 @@ export class Host extends SimDevice {
     if (frame.ethType === "arp") { this.handleArp(frame, p); return; }
     // LLDP: хост с lldpd тоже собирает соседей (свич/роутер видны в таблице)
     if (frame.ethType === "lldp" && frame.lldp) { this.lldpRecv(frame.lldp, inPortName); return; }
+    if (frame.ethType === "ipv6" && frame.ip6) { this.handleIpv6(frame, p, inPortName); return; }
     if (frame.ethType !== "ipv4" || !frame.ip) return;
     const pkt = frame.ip;
     const myIp = (p as any).ip;
@@ -1053,6 +1105,41 @@ export class Host extends SimDevice {
       this.onUnreachableNotify(pkt.icmp.seq);
     } else if (pkt.icmp.type === "time-exceeded") {
       this.onTraceTimeExceeded(pkt.srcIp);
+    }
+  }
+
+
+  /** входящий IPv6-кадр: NDP / ICMPv6-эхо / ответы */
+  protected handleIpv6(frame: Frame, p: Port, inPortName: string): void {
+    const ip6 = frame.ip6!;
+    const c = ip6.icmpv6;
+
+    // NDP: NS/NA
+    if (c?.type === "ns" || c?.type === "na") { this.handleNdp(frame, p); return; }
+
+    const myIp6 = (p as any).ip6 ? norm6((p as any).ip6) : null;
+    const myLl = this.linkLocalOfPort(p);
+    const dst = norm6(ip6.dstIp6)!;
+    const forMe = dst === myIp6 || dst === (myLl ? norm6(myLl) : null);
+    if (!forMe) return;
+
+    if (c?.type === "echo") {
+      const rep: Icmpv6Packet = { type: "echo-reply", id: c.id, seq: c.seq, size: c.size };
+      const r = this.routeSend6(ip6.srcIp6, rep, c.size);
+      if (!r.ok) {
+        this.ctx.capture({
+          srcNode: this.id, srcPort: inPortName, dstNode: (frame as any)._srcNode || "?", dstPort: "?",
+          outcome: "dropped", dropReason: "no route", proto: "ICMPv6",
+          summary: `${this.cfg.hostname}: не могу ответить на ICMPv6 echo от ${ip6.srcIp6} — нет маршрута`,
+          length: frame.bytes, frame,
+        });
+      }
+    } else if (c?.type === "echo-reply") {
+      this.onEchoReply(c.seq, ip6.hopLimit, ip6.srcIp6);
+    } else if (c?.type === "unreachable") {
+      this.onUnreachableNotify(c.seq);
+    } else if (c?.type === "time-exceeded") {
+      this.onTraceTimeExceeded(ip6.srcIp6);
     }
   }
 
@@ -1200,17 +1287,18 @@ export class Host extends SimDevice {
 
     if (c === "ip") {
       // глобальные флаги iproute2 до объекта: ip -br a, ip -4 addr, ip -color route…
-      const GLOBAL_FLAGS = new Set(["-br", "-brief", "-brx", "-4", "-6", "-o", "-oneline", "-n", "-stats", "-details", "-json", "-color", "-color=auto", "-color=always", "-color=never"]);
+      const GLOBAL_FLAGS = new Set(["-br", "-brief", "-brx", "-4", "-6", "-inet6", "-o", "-oneline", "-n", "-stats", "-details", "-json", "-color", "-color=auto", "-color=always", "-color=never"]);
       let rest = argv.slice(1);
       const stripped: string[] = [];
       while (rest.length && GLOBAL_FLAGS.has(rest[0])) { stripped.push(rest[0]); rest = rest.slice(1); }
+      const v6 = stripped.includes("-6") || stripped.includes("-inet6");
       const sub = rest[0];
       // -br/-brief применим к addr и link — передаём внутрь, если не потреблён
       const passBrief = (stripped.includes("-br") || stripped.includes("-brief")) ? ["-br"] : [];
-      if (sub === "addr" || sub === "a" || sub === "address") return this.cmdAddr([...passBrief, ...rest.slice(1)]);
+      if (sub === "addr" || sub === "a" || sub === "address") return this.cmdAddr([...passBrief, ...rest.slice(1)], v6);
       if (sub === "link" || sub === "l") return this.cmdLink(rest.slice(1));
-      if (sub === "route" || sub === "r") return this.cmdRoute(rest.slice(1));
-      if (sub === "neigh" || sub === "neighbor") return this.cmdNeigh(rest.slice(1));
+      if (sub === "route" || sub === "r") return this.cmdRoute(rest.slice(1), v6);
+      if (sub === "neigh" || sub === "neighbor") return this.cmdNeigh(rest.slice(1), v6);
       out.push(`Object "${sub || ""}" is unknown, try "ip help".`);
       return out;
     }
@@ -1227,6 +1315,8 @@ export class Host extends SimDevice {
       "  ip route [show|add|del]      — таблица маршрутизации",
       "  ip neigh [show|flush]        — ARP-таблица (соседи)",
       "  ping <ip|имя> [-c N]         — проверка связности (Ctrl+C — стоп)",
+      "  ping -6 <X::Y> · ping6       — IPv6-пинг",
+      "  ip -6 addr|route|neigh …     — IPv6: адреса, маршруты, NDP",
       "  dhclient [-v] [eth0]         — получить адрес по DHCP (DORA)",
       "  dhclient -r                  — освободить аренду",
       "  dig|nslookup <имя> [@сервер] — DNS-запрос",
@@ -1265,13 +1355,23 @@ export class Host extends SimDevice {
     const out: string[] = [];
     let dst: string | null = null;
     let count = 0;
+    let v6 = false;
+    if (argv[0] === "ping6") v6 = true;
     for (let i = 1; i < argv.length; i++) {
+      if (argv[i] === "-6" || argv[i] === "ping6") { v6 = true; continue; }
       if (argv[i] === "-c") {
         count = parseInt(argv[++i], 10);
         if (!(count > 0)) { out.push("ping: bad timing option '-c'"); return out; }
       } else if (!dst) dst = argv[i];
     }
     if (!dst) { out.push("ping: usage error: Destination address required"); return out; }
+    if (v6 || dst.includes(":")) {
+      // IPv6-литерал: DNS не нужен
+      const ok = this.pingStart(dst, count, (s) => this.ctx.consoleOut(this.id, s, true), 1000);
+      if (!ok) out.push("(предыдущий ping ещё выполняется — Ctrl+C)");
+      else this.ctx.consoleOut(this.id, this.cliPrompt(), false);
+      return out;
+    }
     this.resolveDns(dst, (ip, err) => {
       if (!ip) {
         out.push(err === "timeout" ? `ping: ${dst}: Temporary failure in name resolution (таймаут DNS)`
@@ -3062,10 +3162,13 @@ export class Host extends SimDevice {
     return out;
   }
 
-  private cmdAddr(argv: string[]): string[] {
+  private cmdAddr(argv: string[], v6 = false): string[] {
     const out: string[] = [];
     const p = this.mainPort!;
     const ip = (p as any).ip, pref = (p as any).prefix;
+    const ip6 = (p as any).ip6 as string | undefined;
+    const pref6 = (p as any).prefix6 as number | undefined;
+    const ll6 = this.linkLocalOfPort(p);
     // ip -br addr — краткий формат
     if (argv[0] === "-br" || argv[0] === "-brief") {
       out.push(`lo               UNKNOWN        127.0.0.1/8`);
@@ -3089,11 +3192,37 @@ export class Host extends SimDevice {
         out.push(`    inet ${ip}/${pref} brd ${broadcastOf(ip, pref)} scope global ${p.name}${this.hasDhcpLease ? " dynamic" : ""}`);
         out.push("       valid_lft forever preferred_lft forever");
       }
+      if (ip6) {
+        out.push(`    inet6 ${ip6}/${pref6 ?? 64} scope global ${p.name}`);
+        out.push("       valid_lft forever preferred_lft forever");
+      }
+      if (ll6) {
+        out.push(`    inet6 ${ll6}/64 scope link`);
+        out.push("       valid_lft forever preferred_lft forever");
+      }
       return out;
     }
 
     if (sub === "add" || sub === "del") {
       const cidr = argv[1], dev = argv[3];
+      // IPv6: ip -6 addr add 2001:db8:10::23/64 dev eth0
+      if (v6) {
+        const s = cidr ? splitIp6(cidr) : null;
+        if (!s || dev !== p.name) { out.push('Usage: ip -6 addr { add | del } <X::Y/64> dev eth0'); return out; }
+        if (sub === "add") {
+          if (ip6) { out.push("RTNETLINK answers: File exists"); return out; }
+          (p as any).ip6 = s.addr;
+          (p as any).prefix6 = Math.min(128, Math.max(1, s.prefix || 64));
+          upsertIface(this.cfg, p.name, { ip6: s.addr, prefix6: (p as any).prefix6 });
+        } else {
+          if (!ip6) { out.push("RTNETLINK answers: No such process"); return out; }
+          (p as any).ip6 = undefined;
+          (p as any).prefix6 = undefined;
+          upsertIface(this.cfg, p.name, { ip6: undefined, prefix6: undefined });
+        }
+        out.push("");
+        return out;
+      }
       if (!cidr || dev !== p.name || !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(cidr)) {
         out.push('Usage: ip addr { add | del } <ip>/<prefix> dev eth0');
         return out;
@@ -3145,11 +3274,61 @@ export class Host extends SimDevice {
     return out;
   }
 
-  private cmdRoute(argv: string[]): string[] {
+  private cmdRoute(argv: string[], v6 = false): string[] {
     const out: string[] = [];
     const p = this.mainPort!;
     const ip = (p as any).ip, pref = (p as any).prefix, gw = (p as any).gateway;
+    const ip6 = (p as any).ip6 as string | undefined;
+    const pref6 = (p as any).prefix6 as number | undefined;
     const sub = !argv[0] || argv[0] === "show" ? "show" : argv[0];
+
+    if (v6) {
+      if (sub === "show") {
+        for (const r of this.staticRoutes6) out.push(`${r.net6 === "::" && r.pref6 === 0 ? "default" : `${r.net6}/${r.pref6}`} via ${r.via} dev ${p.name}`);
+        if (ip6) out.push(`${networkOf6(ip6, pref6 ?? 64)}/${pref6 ?? 64} dev ${p.name} proto kernel metric 256 src ${ip6}`);
+        if (out.length === 0 || (!ip6 && this.staticRoutes6.length === 0)) out.push("(таблица IPv6 пуста — задайте ip -6 addr …)");
+        return out;
+      }
+      if (sub === "add") {
+        const rest = argv.slice(1);
+        let net6: string | null = null, pl6: number | null = null, via: string | null = null;
+        const isDefault = rest[0] === "default";
+        if (!isDefault) {
+          const s = rest[0] ? splitIp6(rest[0]) : null;
+          if (!s) { out.push('Usage: ip -6 route add [ default | <net>/<prefix> ] via <X::Y>'); return out; }
+          net6 = networkOf6(s.addr, s.prefix);
+          pl6 = s.prefix;
+        }
+        const vi = rest.indexOf("via");
+        if (vi >= 0 && rest[vi + 1]) via = rest[vi + 1];
+        if (!via || !splitIp6(via) || splitIp6(via)!.prefix !== 128) { out.push('Usage: ip -6 route add [ default | <net>/<prefix> ] via <X::Y>'); return out; }
+        if (isDefault) { net6 = "::"; pl6 = 0; }
+        if (this.staticRoutes6.some((r) => r.net6 === net6 && r.pref6 === pl6)) { out.push("RTNETLINK answers: File exists"); return out; }
+        this.staticRoutes6.push({ net6: net6!, pref6: pl6!, via });
+        out.push("");
+        return out;
+      }
+      if (sub === "del" || sub === "delete") {
+        const rest = argv.slice(1);
+        if (rest[0] === "default") {
+          const idx = this.staticRoutes6.findIndex((r) => r.net6 === "::" && r.pref6 === 0);
+          if (idx < 0) { out.push("RTNETLINK answers: No such process"); return out; }
+          this.staticRoutes6.splice(idx, 1);
+          out.push("");
+          return out;
+        }
+        const s = rest[0] ? splitIp6(rest[0]) : null;
+        if (!s) { out.push('Usage: ip -6 route del [ default | <net>/<prefix> ]'); return out; }
+        const net6 = networkOf6(s.addr, s.prefix);
+        const idx = this.staticRoutes6.findIndex((r) => r.net6 === net6 && r.pref6 === s.prefix);
+        if (idx < 0) { out.push("RTNETLINK answers: No such process"); return out; }
+        this.staticRoutes6.splice(idx, 1);
+        out.push("");
+        return out;
+      }
+      out.push('Usage: ip -6 route [ show | add | del ]');
+      return out;
+    }
 
     if (sub === "show") {
       if (gw) out.push(`default via ${gw} dev ${p.name}`);
@@ -3208,12 +3387,22 @@ export class Host extends SimDevice {
     return out;
   }
 
-  private cmdNeigh(argv: string[]): string[] {
+  private cmdNeigh(argv: string[], v6 = false): string[] {
     const out: string[] = [];
     const p = this.mainPort!;
     if (argv.includes("flush")) {
       this.arp.clear();
+      this.nd.clear();
       out.push("");
+      return out;
+    }
+    if (v6) {
+      const now2 = this.ctx.now();
+      for (const [addr, e] of [...this.nd.entries()].sort((x, y) => x[0].localeCompare(y[0]))) {
+        const state = e.expires > now2 ? "REACHABLE" : "STALE";
+        out.push(`${fmt6(addr)} dev ${e.port} lladdr ${e.mac} used ${state}`);
+      }
+      if (out.length === 0) out.push("(NDP-кэш пуст — соседи появятся после первого пакета IPv6)");
       return out;
     }
     const now = this.ctx.now();

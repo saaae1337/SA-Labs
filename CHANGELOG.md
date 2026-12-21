@@ -3,6 +3,39 @@
 Все заметные изменения проекта документируются в этом файле.
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 
+## [0.1717] — 2026-12-21
+
+### Добавлено
+- **IPv6-стек (RFC 8200/4291/4443/4861)**: адресация на интерфейсах (глобальный + link-local EUI-64),
+  NDP вместо ARP — Neighbor Solicitation/Advertisement с solicited-node multicast
+  (`ff02::1:ffXX:XXXX`, MAC `33:33:FF:…`), ICMPv6 echo/reply, unreachable и time-exceeded,
+  hop limit вместо TTL, таблица соседей (`show ipv6 neighbors`, `ip -6 neigh show`).
+- **OSPFv3 (RFC 5340)**: hello-протокол и LSDB поверх IPv6 (ff02::5), включение на интерфейсе
+  (`ipv6 ospf <pid> area <n>`), обязательный 32-битный router-id, SPF с P2P-рёбрами,
+  маршруты O в таблице IPv6 с link-local next-hop. Соседства и маршруты тестируются
+  сквозным ping6 (13 новых автотестов, всего 281).
+- **CLI Cisco IOS**: `ipv6 unicast-routing`, `ipv6 router ospf <pid>` + `router-id`,
+  `ipv6 address <X::Y/64>`, `ipv6 ospf <pid> area <n>`, `show ipv6 interface brief`,
+  `show ipv6 route [ospf]`, `show ipv6 ospf [neighbor|interface|database]`,
+  `show ipv6 protocols/neighbors`, `ping/traceroute` по IPv6-адресам.
+- **CLI Linux (iproute2)**: `ip -6 addr add|del`, `ip -6 route add default via …`,
+  `ip -6 neigh show`, `ping -6` / `ping6`, inet6-строки в `ip addr show`.
+- Документация: разделы 34–36 — «Архитектура сети», «Профессия: админ/инженер/архитектор»,
+  «IPv6 и OSPFv3»; параллакс-герой и полоса прогресса чтения.
+- Панель устройства: блок «Сеть» с IPv4/IPv6/link-local адресами; IPv6 в таблице
+  интерфейсов WebFig/LuCI.
+
+### Изменено
+- **Лендинг**: иконки переведены с шрифта Material Symbols (Google Fonts CDN) на
+  инлайновый SVG-набор — офлайн-рендер, больше не появляется «сырой текст» вместо
+  иконки при медленной сети; «Путь пакета» стал интерактивным (клик по хопу — перемотка,
+  прогресс-бар цикла, параллакс-глубина); скролл-параллакс декора секций; отступы увеличены,
+  тексты сжаты.
+
+### Исправлено
+- Промпт роутера в режиме `router ospf` показывался как `>` вместо `(config-router)#`.
+- `ip -6 neigh show` печатал адреса в развёрнутой форме вместо RFC 5952.
+
 ## [0.1716] — 2026-12-17
 
 ### Изменено

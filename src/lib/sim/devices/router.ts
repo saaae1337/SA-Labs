@@ -3,12 +3,13 @@
 import {
   Frame, IcmpPacket, NodeCfg, inSubnet, ip2n, maskFromPrefix, networkOf, wildcardMatch,
   PORT_DHCP_CLIENT, PORT_DHCP_SERVER, NAT_TIMEOUT_ICMP_MS, NAT_TIMEOUT_TCP_MS, NAT_TIMEOUT_UDP_MS,
-  DhcpMsg, AclRule, OSPF,
+  DhcpMsg, AclRule, OSPF, OSPF3, eui64LinkLocal, networkOf6, inSubnet6, isMulticast6, norm6,
 } from "../core";
 import { IosPingDevice, Port, mkPort } from "./base";
 import { handleIosLine, iosComplete, iosHelp } from "../cli/ios";
 import { DhcpClient, DhcpLease, poolForNetwork, leaseFromPool, existingLease, serverReply, poolPrefix, poolNetwork, ipInPoolNet, poolInRange, LeaseEntry } from "./dhcp";
 import { OspfProcess } from "../protocols/ospf";
+import { Ospf3Process, OspfRoute6 } from "../protocols/ospf3";
 
 export interface RouteEntry {
   net: string;
@@ -18,6 +19,16 @@ export interface RouteEntry {
   ad: number;
   metric: number;
   type: "C" | "L" | "S" | "O";
+}
+
+export interface RouteEntry6 {
+  net6: string;
+  prefix6: number;
+  iface?: string;
+  nextHop6?: string;      // link-local соседа для маршрутов O
+  ad: number;
+  metric: number;
+  type: "C" | "L" | "O";
 }
 
 export interface AclEntry { num: number; rules: AclRule[] }
@@ -41,6 +52,7 @@ interface Ipv4In {
 
 export class Router extends IosPingDevice {
   routes: RouteEntry[] = [];
+  routes6: RouteEntry6[] = [];
   acls = new Map<number, AclRule[]>();
   natStatic: { local: string; global: string }[] = [];
   natOverload: { acl: number; outsideIf: string } | null = null;
@@ -58,9 +70,17 @@ export class Router extends IosPingDevice {
     return this._ospf;
   }
 
+  private _ospf3?: Ospf3Process;
+  get ospf3(): Ospf3Process {
+    if (!this._ospf3) this._ospf3 = new Ospf3Process(this.makeOspf3Api());
+    return this._ospf3;
+  }
+
   applyLabConfig(cfg: NodeCfg): void {
     this.routes = [];
+    this.routes6 = [];
     this.arp.clear();
+    this.nd.clear();
     this.natTable.clear();
     this.trace = null;
     for (const [, c] of this.dhcpClients) c.stop(true);
@@ -85,6 +105,9 @@ export class Router extends IosPingDevice {
         (p as any).ip = ic.ip || undefined;
         (p as any).prefix = ic.prefix || (ic.ip ? 24 : undefined);
       }
+      (p as any).ip6 = ic.ip6 || undefined;
+      (p as any).prefix6 = ic.ip6 ? (ic.prefix6 ?? 64) : undefined;
+      (p as any).ospf6 = ic.ospf6 ? { ...ic.ospf6 } : undefined;
       p.description = ic.description;
       p.adminUp = ic.up !== false;
     }
@@ -122,6 +145,16 @@ export class Router extends IosPingDevice {
       this.ctx.scheduleLocal(100, this.id, () => this.ospf.syncNow(), `ospf-boot:${this.id}`);
     }
     this.syncOspfRoutes();
+    // OSPFv3 из сохранённой конфигурации (router-id на процессе, area — на интерфейсах)
+    this.ospf3.stopAll();
+    if (cfg.ospf3) {
+      this.ospf3.setPid(cfg.ospf3.pid || 1);
+      if (cfg.ospf3.routerId) this.ospf3.setRouterId(cfg.ospf3.routerId);
+      this.recomputeConnected6();
+      this.ctx.scheduleLocal(100, this.id, () => this.ospf3.syncNow(), `ospf3-boot:${this.id}`);
+    } else {
+      this.recomputeConnected6();
+    }
   }
 
   /* ---------------- OSPF ---------------- */
@@ -152,6 +185,17 @@ export class Router extends IosPingDevice {
         ad: OSPF.ad, metric: r.cost, type: "O",
       });
     }
+    this.syncOspf3Routes();
+  }
+
+  private syncOspf3Routes(): void {
+    this.routes6 = this.routes6.filter((r) => r.type !== "O");
+    for (const r of this.ospf3.routes) {
+      this.routes6.push({
+        net6: r.net6, prefix6: r.prefix6, iface: r.iface, nextHop6: r.nextHop6,
+        ad: OSPF3.ad, metric: r.cost, type: "O",
+      });
+    }
   }
 
   /** сохранить текущее состояние OSPF в cfg (для running/startup/export) */
@@ -174,9 +218,26 @@ export class Router extends IosPingDevice {
   prefixOfPort(p: Port): number | undefined { return (p as any).prefix; }
   myIpOnPort(p: Port): string[] { return (p as any).ip ? [(p as any).ip] : []; }
 
+  ip6OfPort(p: Port): string | undefined { return (p as any).ip6; }
+  prefix6OfPort(p: Port): number | undefined { return (p as any).prefix6; }
+
+  /** link-local EUI-64 — есть на любом L3-интерфейсе всегда (RFC 4291) */
+  override linkLocalOfPort(p: Port): string | undefined {
+    if (!p.mac || (!p.adminUp && !this.powered)) return undefined;
+    return eui64LinkLocal(p.mac);
+  }
+
+  protected override ownsIpv6(addr: string, p: Port): boolean {
+    const a = norm6(addr);
+    const g = (p as any).ip6 ? norm6((p as any).ip6) : null;
+    const ll = this.linkLocalOfPort(p);
+    return (!!a && !!g && a === g) || (!!a && !!ll && a === norm6(ll));
+  }
+
   onIfOperChange(_p: Port): void {
     this.recomputeConnected();
     this.ospf.syncNow();
+    this.ospf3.syncNow();
   }
 
   /** хук подклассов (MikroTik: default route от DHCP-клиента) */
@@ -230,6 +291,204 @@ export class Router extends IosPingDevice {
       if (inSubnet(nextHop, ip, pref)) return p;
     }
     return undefined;
+  }
+
+  /* ================= IPv6 (RFC 8200) + OSPFv3 ================= */
+
+  private makeOspf3Api() {
+    return {
+      id: this.id,
+      hostname: this.cfg.hostname,
+      now: () => this.ctx.now(),
+      log: (sev: "info" | "warning" | "success", text: string) => this.ctx.log(sev, text, this.id),
+      schedule: (delay: number, fn: () => void, key?: string) => this.ctx.scheduleLocal(delay, this.id, fn, key),
+      remove: (key: string) => this.ctx.removeLocal(key),
+      send: (frame: Frame, iface: string) => this.ctx.sendFrame(this.id, iface, frame),
+      l3Interfaces6: () => [...this.ports.values()]
+        .filter((p) => (p as any).ip6 && (p as any).ospf6 && (p as any).ospf6.pid === this.ospf3.pid && p.adminUp)
+        .map((p) => ({
+          name: p.name,
+          ip6: (p as any).ip6,
+          prefix6: (p as any).prefix6 ?? 64,
+          linkLocal: this.linkLocalOfPort(p) || eui64LinkLocal(p.mac || "02:00:00:00:00:01"),
+          area: (p as any).ospf6.area,
+          adminUp: p.adminUp,
+          operUp: p.operUp,
+        })),
+      ifaceCost: (_name: string) => OSPF3.cost,
+      onRoutesChanged: () => this.syncOspf3Routes(),
+    } as any;
+  }
+
+  /** сохранить состояние OSPFv3 в cfg (running/startup/export) */
+  syncOspf3Cfg(): void {
+    const o = this.ospf3;
+    if (!o.started) { delete this.cfg.ospf3; return; }
+    this.cfg.ospf3 = { pid: o.pid, routerId: o.routerId || undefined };
+  }
+
+  /** связанные (C) и локальные (L) маршруты IPv6 из портов */
+  recomputeConnected6(): void {
+    this.routes6 = this.routes6.filter((r) => r.type === "O");
+    for (const p of this.ports.values()) {
+      const ip6 = (p as any).ip6, pref6 = (p as any).prefix6;
+      if (!ip6 || !pref6 || !p.adminUp) continue;
+      this.routes6.push({ net6: networkOf6(ip6, pref6), prefix6: pref6, iface: p.name, ad: 0, metric: 0, type: "C" });
+      this.routes6.push({ net6: ip6, prefix6: 128, iface: p.name, ad: 0, metric: 0, type: "L" });
+    }
+    this.syncOspf3Routes();
+  }
+
+  lookup6(dst6: string): RouteEntry6 | undefined {
+    let best: RouteEntry6 | undefined;
+    for (const r of this.routes6) {
+      if (!inSubnet6(dst6, r.net6, r.prefix6)) continue;
+      if (!best || r.prefix6 > best.prefix6 || (r.prefix6 === best.prefix6 && r.ad < best.ad)) best = r;
+    }
+    return best;
+  }
+
+  ifaceForNextHop6(nextHop6: string): Port | undefined {
+    const nh = norm6(nextHop6) || nextHop6;
+    for (const p of this.ports.values()) {
+      const ip6 = (p as any).ip6, pref6 = (p as any).prefix6;
+      if (!ip6 || !pref6 || !p.adminUp) continue;
+      if (inSubnet6(nh, ip6, pref6)) return p;
+      // OSPFv3 next-hop — link-local соседа: интерфейс подсказывает процесс
+      const nb = [...this.ospf3.neighbors.values()].find((n) => n.ip6 === nextHop6);
+      if (nb && nb.iface === p.name) return p;
+    }
+    return undefined;
+  }
+
+  /** входящий IPv6-кадр: OSPFv3 / NDP / локальная доставка / транзитная пересылка */
+  protected handleIpv6(frame: Frame, p: Port): void {
+    const ip6 = frame.ip6!;
+
+    // OSPFv3: multicast-протокол, обрабатывается до остального стека
+    if (ip6.proto6 === "ospfv3" && ip6.ospfv3) {
+      const ll = this.linkLocalOfPort(p);
+      const myIp6 = (p as any).ip6;
+      const myPref6 = (p as any).prefix6 ?? 64;
+      this.ospf3.onPacket(ip6.ospfv3, p.name, ll || eui64LinkLocal(p.mac || ""), myIp6 || "::", myIp6 ? myPref6 : 64);
+      return;
+    }
+
+    // NDP: NS/NA — разрешение адресов
+    const icmp6 = ip6.icmpv6;
+    if (icmp6?.type === "ns" || icmp6?.type === "na") {
+      this.handleNdp(frame, p);
+      return;
+    }
+
+    const myIp6 = (p as any).ip6 ? norm6((p as any).ip6) : null;
+    const myLl = this.linkLocalOfPort(p);
+    const dst = norm6(ip6.dstIp6)!;
+    const forMe = dst === myIp6 || dst === (myLl ? norm6(myLl) : null) || isMulticast6(dst);
+
+    if (forMe) {
+      if (icmp6?.type === "echo") {
+        this.ctx.scheduleLocal(0.6, this.id, () => {
+          if (p.operUp) this.sendIcmp6(p, ip6.srcIp6, { type: "echo-reply", id: icmp6.id, seq: icmp6.seq, size: icmp6.size });
+        });
+      } else if (icmp6?.type === "echo-reply") {
+        if (this.trace && !this.trace.finished) this.onTraceReply6(ip6.srcIp6);
+        this.onPingReply(icmp6.seq, ip6.hopLimit, ip6.srcIp6);
+      } else if (icmp6?.type === "unreachable") {
+        this.onPingUnreachable(icmp6.seq);
+      } else if (icmp6?.type === "time-exceeded") {
+        if (this.trace && !this.trace.finished) this.onTraceTimeExceeded6(ip6.srcIp6);
+      }
+      return;
+    }
+
+    // транзит — только с ipv6 unicast-routing
+    if (!this.cfg.ip6Routing) {
+      this.ctx.capture({
+        srcNode: (frame as any)._srcNode || "?", srcPort: "?",
+        dstNode: this.id, dstPort: p.name,
+        outcome: "dropped", dropReason: "ipv6 routing disabled",
+        proto: protoNameOf(frame), summary: `${this.cfg.hostname}: пересылка IPv6 выключена (ipv6 unicast-routing)`,
+        length: frame.bytes, frame,
+      });
+      return;
+    }
+    if (ip6.hopLimit <= 1) {
+      this.ctx.capture({
+        srcNode: (frame as any)._srcNode || "?", srcPort: "?",
+        dstNode: this.id, dstPort: p.name,
+        outcome: "dropped", dropReason: "Hop limit exceeded",
+        proto: protoNameOf(frame), summary: `Hop limit истёк на ${this.cfg.hostname} (${ip6.srcIp6} → ${ip6.dstIp6})`,
+        length: frame.bytes, frame,
+      });
+      this.sendIcmp6(p, ip6.srcIp6, { type: "time-exceeded", code: "net", id: icmp6?.id ?? 0, seq: icmp6?.seq ?? 0, size: icmp6?.size ?? 0 });
+      return;
+    }
+
+    const route = this.lookup6(dst);
+    if (!route) {
+      this.ctx.capture({
+        srcNode: (frame as any)._srcNode || "?", srcPort: "?",
+        dstNode: this.id, dstPort: p.name,
+        outcome: "dropped", dropReason: "no route",
+        proto: protoNameOf(frame), summary: `${this.cfg.hostname}: нет маршрута IPv6 к ${ip6.dstIp6} — отправлен ICMPv6 unreachable`,
+        length: frame.bytes, frame,
+      });
+      this.sendIcmp6(p, ip6.srcIp6, { type: "unreachable", code: "net", id: icmp6?.id ?? 0, seq: icmp6?.seq ?? 0, size: icmp6?.size ?? 0 });
+      return;
+    }
+
+    let egress: Port | undefined;
+    let nextHop6: string | undefined;
+    if (route.type === "C" || route.type === "L") {
+      egress = this.ports.get(route.iface!);
+      nextHop6 = ip6.dstIp6;
+    } else if (route.nextHop6) {
+      egress = this.ifaceForNextHop6(route.nextHop6);
+      nextHop6 = route.nextHop6;
+    }
+    if (!egress || !nextHop6 || !egress.adminUp || !egress.operUp) {
+      this.ctx.capture({
+        srcNode: (frame as any)._srcNode || "?", srcPort: "?",
+        dstNode: this.id, dstPort: p.name,
+        outcome: "dropped", dropReason: "egress down",
+        proto: protoNameOf(frame), summary: `${this.cfg.hostname}: исходящий интерфейс IPv6 недоступен (${route.net6}/${route.prefix6})`,
+        length: frame.bytes, frame,
+      });
+      return;
+    }
+
+    const fwd: Frame = {
+      srcMac: egress.mac, dstMac: "00:00:00:00:00:00", ethType: "ipv6",
+      bytes: frame.bytes,
+      ip6: { ...ip6, hopLimit: ip6.hopLimit - 1 },
+    };
+    this.ndSend(egress.name, nextHop6, fwd);
+  }
+
+  private sendIcmp6(from: Port, dstIp6: string, icmp6: any): void {
+    const ll = this.linkLocalOfPort(from);
+    if (!ll || !from.operUp) return;
+    const frame: Frame = {
+      srcMac: from.mac, dstMac: "00:00:00:00:00:00", ethType: "ipv6",
+      bytes: 14 + 40 + 8 + (icmp6.size ?? 0),
+      ip6: { srcIp6: ll, dstIp6, hopLimit: 64, proto6: "icmpv6", icmpv6: icmp6 },
+    };
+    this.ndSend(from.name, dstIp6, frame);
+  }
+
+  private onTraceReply6(src6: string): void {
+    // завершение IPv6-трассировки: эхо-ответ дошёл до источника
+    if (!this.trace || this.trace.finished || !this.trace.dst.includes(":")) return;
+    this.onTraceReply(src6);
+  }
+  private onTraceTimeExceeded6(from6: string): void {
+    const t = this.trace;
+    if (!t || t.finished) return;
+    const dt = Math.max(1, this.ctx.now() - t.sentAt);
+    t.out(`  ${t.ttl}  ${from6}  ${dt} ms`);
+    t.ttl += 1;
+    this.ctx.scheduleLocal(50, this.id, () => this.traceProbe());
   }
 
   /* ---------------- DHCP ---------------- */
@@ -550,6 +809,7 @@ export class Router extends IosPingDevice {
     if (frame.ethType === "arp") { this.handleArp(frame, p); return; }
     // LLDP: сосед только по прямому линку, не ретранслируется
     if (frame.ethType === "lldp" && frame.lldp) { this.lldpRecv(frame.lldp, inPortName); return; }
+    if (frame.ethType === "ipv6" && frame.ip6) { this.handleIpv6(frame, p); return; }
     if (frame.ethType !== "ipv4" || !frame.ip) return;
     let ip = frame.ip;
 
@@ -713,6 +973,7 @@ export class Router extends IosPingDevice {
   /* ---------------- IOS ping ---------------- */
 
   protected sendEcho(dst: string, seq: number): boolean {
+    if (dst.includes(":")) return this.sendEcho6(dst, seq);
     const r = this.lookup(dst);
     if (!r) return false;
     let p: Port | undefined;
@@ -733,6 +994,35 @@ export class Router extends IosPingDevice {
       ip: { srcIp: ip, dstIp: dst, ttl: 255, proto: "icmp", icmp: { type: "echo", id: 1, seq, size: 56 } },
     };
     this.arpSend(p.name, nextHop, frame, ip);
+    return true;
+  }
+
+  /** ICMPv6 echo (ping по IPv6-адресу): маршрут → NDP → кадр */
+  private sendEcho6(dst6: string, seq: number): boolean {
+    const dst = norm6(dst6);
+    if (!dst) return false;
+    const r = this.lookup6(dst);
+    if (!r) return false;
+    let p: Port | undefined;
+    let nextHop6: string | undefined;
+    if (r.type === "C" || r.type === "L") {
+      p = this.ports.get(r.iface!);
+      nextHop6 = dst;
+    } else {
+      p = r.nextHop6 ? this.ifaceForNextHop6(r.nextHop6) : undefined;
+      nextHop6 = r.nextHop6;
+    }
+    if (!p || !nextHop6 || !p.adminUp || !p.operUp) return false;
+    const ll = this.linkLocalOfPort(p);
+    if (!ll) return false;
+    // для C-маршрута к глобальному адресу источником удобнее глобальный адрес порта
+    const srcIp6 = (p as any).ip6 || ll;
+    const frame: Frame = {
+      srcMac: p.mac, dstMac: "00:00:00:00:00:00", ethType: "ipv6",
+      bytes: 118,
+      ip6: { srcIp6, dstIp6: dst, hopLimit: 255, proto6: "icmpv6", icmpv6: { type: "echo", id: 1, seq, size: 56 } },
+    };
+    this.ndSend(p.name, nextHop6, frame);
     return true;
   }
 
@@ -767,12 +1057,49 @@ export class Router extends IosPingDevice {
     }
     const sentAt = this.ctx.now();
     t.sentAt = sentAt;
-    const frame: Frame = {
-      srcMac: p.mac, dstMac: "FFFF.FFFF.FFFF", ethType: "ipv4",
-      bytes: 90,
-      ip: { srcIp: (p as any).ip, dstIp: t.dst, ttl: t.ttl, proto: "icmp", icmp: { type: "echo", id: 9, seq: t.ttl, size: 32 } },
-    };
-    this.arpSend(p.name, nextHop, frame, (p as any).ip);
+    if (t.dst.includes(":")) {
+      // IPv6-трассировка
+      const dst = norm6(t.dst);
+      const r = dst ? this.lookup6(dst) : undefined;
+      let p: Port | undefined;
+      let nextHop6: string | undefined;
+      if (r && (r.type === "C" || r.type === "L") && dst) { p = this.ports.get(r.iface!); nextHop6 = dst; }
+      else { p = r?.nextHop6 ? this.ifaceForNextHop6(r.nextHop6) : undefined; nextHop6 = r?.nextHop6; }
+      const ll = p ? this.linkLocalOfPort(p) : undefined;
+      if (!p || !nextHop6 || !ll || !dst) {
+        t.out(`  ${t.ttl}  * * *`);
+        t.ttl += 1;
+        this.ctx.scheduleLocal(50, this.id, () => this.traceProbe());
+        return;
+      }
+      const frame: Frame = {
+        srcMac: p.mac, dstMac: "00:00:00:00:00:00", ethType: "ipv6",
+        bytes: 94,
+        ip6: {
+          srcIp6: (p as any).ip6 || ll, dstIp6: dst, hopLimit: t.ttl, proto6: "icmpv6",
+          icmpv6: { type: "echo", id: 9, seq: t.ttl, size: 32 },
+        },
+      };
+      this.ndSend(p.name, nextHop6, frame);
+    } else {
+      const r = this.lookup(t.dst);
+      let p: Port | undefined;
+      let nextHop: string | undefined;
+      if (r && (r.type === "C" || r.type === "L")) { p = this.ports.get(r.iface!); nextHop = t.dst; }
+      else { p = r?.nextHop ? this.ifaceForNextHop(r.nextHop) : undefined; nextHop = r?.nextHop; }
+      if (!p || !nextHop || !(p as any).ip) {
+        t.out(`  ${t.ttl}  * * *`);
+        t.ttl += 1;
+        this.ctx.scheduleLocal(50, this.id, () => this.traceProbe());
+        return;
+      }
+      const frame: Frame = {
+        srcMac: p.mac, dstMac: "FFFF.FFFF.FFFF", ethType: "ipv4",
+        bytes: 90,
+        ip: { srcIp: (p as any).ip, dstIp: t.dst, ttl: t.ttl, proto: "icmp", icmp: { type: "echo", id: 9, seq: t.ttl, size: 32 } },
+      };
+      this.arpSend(p.name, nextHop, frame, (p as any).ip);
+    }
     this.ctx.scheduleLocal(2000, this.id, () => {
       const t2 = this.trace;
       if (!t2 || t2.finished || t2.ttl !== t.ttl) return;
@@ -812,6 +1139,8 @@ export class Router extends IosPingDevice {
       case "conf": return `${h}(config)#`;
       case "if": return `${h}(config-if)#`;
       case "dhcp": return `${h}(config-dhcp)#`;
+      case "ospf": return `${h}(config-router)#`;
+      case "ospf3": return `${h}(config-router)#`;
       default: return `${h}>`;
     }
   }
