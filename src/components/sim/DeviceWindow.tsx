@@ -9,8 +9,18 @@ import { NodeTables } from "@/lib/protocol";
 import { OS_CATALOG } from "@/lib/sim/core";
 import { CONNECTOR_LABEL, CPU_MODELS, RAM_KITS, DISK_KITS, GPU_MODELS } from "@/lib/sim/hardware";
 import { deviceIcon, ConnectorGlyph, IconTerminal, IconCog } from "./icons";
-import PveApp from "./PveWebUI";
-import WindowsDesktop from "./WindowsDesktop";
+import NextDynamic from "next/dynamic";
+
+/* Proxmox UI (134 КБ) и Windows-десктоп грузятся при первом открытии
+   соответствующей вкладки, а не вместе с окном устройства */
+const PveApp = NextDynamic(() => import("./PveWebUI"), {
+  ssr: false,
+  loading: () => <div className="dw-lazy">Загрузка интерфейса…</div>,
+});
+const WindowsDesktop = NextDynamic(() => import("./WindowsDesktop"), {
+  ssr: false,
+  loading: () => <div className="dw-lazy">Загрузка рабочего стола…</div>,
+});
 import PhoneScreen from "./PhoneScreen";
 
 const TABS: { id: string; title: string }[] = [

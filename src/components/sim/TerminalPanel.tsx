@@ -58,7 +58,7 @@ function TerminalView({ nodeId }: { nodeId: string }) {
       if (disposedRef.current || !boxRef.current) return;
       term = new Terminal({
         fontSize: termFont,
-        fontFamily: "var(--font-mono), 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace",
+        fontFamily: "var(--mono), ui-monospace, Menlo, Consolas, monospace",
         theme: TERM_THEME,
         cursorBlink: true,
         scrollback: 3000,

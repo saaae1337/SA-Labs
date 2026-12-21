@@ -8,26 +8,35 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [{ source: "/docs", destination: "/documentation", permanent: false }];
   },
-  /* критично: HTML не должен кешироваться — иначе после деплоя новой версии
-     браузер держит старый HTML, который ссылается на несуществующие чанки
-     (старый бандл → падение страницы).
-     В PRODUCTION статика _next/static имеет хешированные имена файлов и
-     кешируется навсегда (immutable). В DEV имена чанков БЕЗ хешей
-     (app/page.js) — immutable-кеширование «на год» навсегда запирает у
-     пользователя старый бандл: правки кода не попадают в браузер даже
-     после перезапуска сервера. Поэтому в dev — no-store. */
+  /* Стратегия кеша.
+     HTML: раньше был no-store на всё — каждый визит ходил в сеть за HTML и
+     ждал SSR. Теперь в production короткое свежее окно (60 с) +
+     stale-while-revalidate: повторные переходы мгновенны, после деплоя
+     устаревший HTML живёт максимум 60 секунд — окно с «чужими» чанками
+     ограничено, а Next сам перевалидирует страницу по ETag (304).
+     В DEV HTML — no-store, статики _next/static — тоже: имена чанков без
+     хешей, immutable-кеш «запирал» старый бандл навсегда.
+     sw.js — no-cache, чтобы браузер сразу видел обновление service worker. */
   async headers() {
-    const staticCache = process.env.NODE_ENV === "production"
+    const isProd = process.env.NODE_ENV === "production";
+    const htmlCache = isProd
+      ? "public, max-age=60, stale-while-revalidate=86400"
+      : "no-store, must-revalidate";
+    const staticCache = isProd
       ? "public, max-age=31536000, immutable"
       : "no-store, must-revalidate";
     return [
       {
         source: "/:path*",
-        headers: [{ key: "Cache-Control", value: "no-store, must-revalidate" }, { key: "X-Salabs-Html", value: "fresh" }],
+        headers: [{ key: "Cache-Control", value: htmlCache }, { key: "X-Salabs-Html", value: "fresh" }],
       },
       {
         source: "/_next/static/:path*",
         headers: [{ key: "Cache-Control", value: staticCache }],
+      },
+      {
+        source: "/sw.js",
+        headers: [{ key: "Cache-Control", value: "no-cache" }],
       },
     ];
   },

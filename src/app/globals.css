@@ -1045,6 +1045,19 @@ select.input { cursor: pointer; }
 }
 /* режим прокладки кабеля: окна устройств становятся клик-прозрачными и притухают,
    чтобы клик по «устройству под окном» дошёл до канваса */
+.dw-lazy {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  min-height: 200px;
+  color: var(--ink-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  animation: pv-act-blink 1.2s ease-in-out infinite;
+}
+
 .sim-root.cable-mode .dw,
 .sim-root.cable-mode .term-win {
   pointer-events: none;

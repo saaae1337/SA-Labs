@@ -1,19 +1,28 @@
 /* SA Labs — композиция симулятора + командная палитра (Ctrl+K) */
 "use client";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import NextDynamic from "next/dynamic";
 import { useSim, sendRaw } from "@/lib/store";
 import Toolbar from "./Toolbar";
 import Sidebar from "./Sidebar";
 import TopologyCanvas from "./TopologyCanvas";
-import PhysicalView from "./PhysicalView";
 import RightPanel from "./RightPanel";
 import TerminalWindows from "./TerminalPanel";
 import ContextMenu from "./ContextMenu";
 import DeviceWindow from "./DeviceWindow";
-import WebWindow from "./WebWindow";
-import RdpWindow from "./RdpWindow";
-import LabJsonWindow from "./LabJsonWindow";
 import TraceReport from "./TraceReport";
+
+/* тяжёлые вью грузятся по требованию: PhysicalView (50 КБ) нужен только в
+   режиме «Физика», RDP-клиент с Windows-десктопом, веб-окно с Proxmox-UI
+   (134 КБ) и JSON-редактор открываются из действий пользователя — их код
+   не должен лежать в основном чанке симулятора */
+const PhysicalView = NextDynamic(() => import("./PhysicalView"), {
+  ssr: false,
+  loading: () => <div className="canvas-wrap" />,
+});
+const RdpWindow = NextDynamic(() => import("./RdpWindow"), { ssr: false });
+const WebWindow = NextDynamic(() => import("./WebWindow"), { ssr: false });
+const LabJsonWindow = NextDynamic(() => import("./LabJsonWindow"), { ssr: false });
 import { IconCommand, IconTerminal, IconCable, IconBolt } from "./icons";
 import { fmtClock } from "@/lib/sim/core";
 

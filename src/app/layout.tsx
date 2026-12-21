@@ -1,24 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Manrope, IBM_Plex_Sans, IBM_Plex_Mono, Onest, JetBrains_Mono } from "next/font/google";
+import { Onest, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import PwaRegister from "@/components/sim/PwaRegister";
 
-const display = Manrope({
-  subsets: ["latin", "cyrillic"],
-  weight: ["500", "700", "800"],
-  variable: "--font-display",
-});
-const sans = IBM_Plex_Sans({
-  subsets: ["latin", "cyrillic"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-sans",
-});
-const mono = IBM_Plex_Mono({
-  subsets: ["latin", "cyrillic"],
-  weight: ["400", "500", "600"],
-  variable: "--font-mono",
-});
-/* Шрифты лендинга: Onest — геометрический гротеск с кириллицей */
+/* Единственные две семьи на всём сайте: UI — Onest, данные — JetBrains Mono.
+   Раньше здесь жили ещё Manrope и IBM Plex Sans/Mono (10+ woff2-файлов,
+   ~150 КБ на каждую холодную загрузку), но ни одна из них нигде не
+   использовалась — CSS ссылается только на --font-landing-*. */
 const landingSans = Onest({
   subsets: ["latin", "cyrillic"],
   variable: "--font-landing-sans",
@@ -50,7 +38,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html
       lang="ru"
       data-scroll-behavior="smooth"
-      className={`${display.variable} ${sans.variable} ${mono.variable} ${landingSans.variable} ${landingMono.variable}`}
+      className={`${landingSans.variable} ${landingMono.variable}`}
     >
       <body>
         {children}

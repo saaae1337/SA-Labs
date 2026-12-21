@@ -7,7 +7,12 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSim, requestTables } from "@/lib/store";
 import type { NodeTables } from "@/lib/protocol";
 import type { TopoNodeView, NodeType } from "@/lib/sim/core";
-import PveApp from "./PveWebUI";
+import NextDynamic from "next/dynamic";
+
+const PveApp = NextDynamic(() => import("./PveWebUI"), {
+  ssr: false,
+  loading: () => <div className="dw-lazy">Загрузка интерфейса…</div>,
+});
 
 interface Resolved {
   node: TopoNodeView;
