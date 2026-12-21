@@ -2,8 +2,9 @@
 
 /* Лендинг SA Labs — фирменная структура «Workbench»,
    адаптированная под системных администраторов:
-   hero-частицы → демо-стенд → волна иконок → возможности → кейсы →
-   морф-блоки → релизы → follow → download → футер. */
+   герой с трёхплоскостным параллаксом → путь пакета (обработка на хопах) →
+   волна иконок → возможности → роли → морф-блоки → релизы → follow →
+   download → футер. */
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -11,8 +12,8 @@ import Header from "./Header";
 import ParticleField from "./ParticleField";
 import Typed from "./Typed";
 import Bouncers from "./Bouncers";
-import TopologyDemo from "./TopologyDemo";
-import UseCaseSlider from "./UseCaseSlider";
+import PacketJourney from "./PacketJourney";
+import Personas from "./Personas";
 import Reveal from "./Reveal";
 import Footer from "./Footer";
 import { TerminalDemo, TraceDemo, MissionDemo, RackDemo } from "./MediaDemos";
@@ -190,21 +191,69 @@ const RELEASES = [
 const FOLLOW_CHIPS = ["Все обновления", "Ядро", "Лаборатории", "CLI"];
 
 export default function Landing() {
-  const heroRef = useRef<HTMLDivElement>(null);
+  const heroRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const nearRef = useRef<HTMLDivElement>(null);
+  const particlesRef = useRef<HTMLDivElement>(null);
   const [followChip, setFollowChip] = useState(FOLLOW_CHIPS[0]);
 
-  /* параллакс логотипа героя — лёгкий */
+  /* трёхплоскостной параллакс героя (по мотивам multi-plane 2.5D):
+     частицы (дальняя) едут вверх медленно, контент (средняя) — быстрее,
+     передний план с кабелями — вниз, навстречу. Плюс лёгкий сдвиг всех
+     трёх плоскостей за указателем в противофазе. Скролл и указатель —
+     чистые функции прогресса; на таче и reduced-motion — только скролл. */
   useEffect(() => {
-    const el = heroRef.current;
-    if (!el) return;
+    const hero = heroRef.current;
+    const content = contentRef.current;
+    const near = nearRef.current;
+    const particles = particlesRef.current;
+    if (!hero || !content) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const onScroll = () => {
-      const y = Math.min(window.scrollY, 800);
-      el.style.transform = `translateY(${y * -0.12}px)`;
-      el.style.opacity = String(Math.max(0, 1 - y / 620));
+    const coarse = window.matchMedia("(pointer: coarse)").matches;
+    let raf = 0;
+    let tick = 0;
+    let sy = window.scrollY;
+    let tx = 0, ty = 0;
+    let px = 0, py = 0;
+
+    const apply = () => {
+      raf = 0;
+      const y = Math.min(sy, 900);
+      content.style.transform = `translate3d(${(px * 6).toFixed(2)}px, ${(y * -0.12 + py * 4).toFixed(2)}px, 0)`;
+      content.style.opacity = String(Math.max(0, 1 - y / 620));
+      if (near) near.style.transform = `translate3d(${(px * -18).toFixed(2)}px, ${(y * 0.16 + py * -8).toFixed(2)}px, 0)`;
+      if (particles) particles.style.transform = `translate3d(0, ${(y * 0.05).toFixed(2)}px, 0) scale(1.05)`;
     };
+    const kick = () => {
+      if (!raf) raf = requestAnimationFrame(apply);
+    };
+    const onScroll = () => {
+      sy = window.scrollY;
+      kick();
+    };
+    const onMove = (e: PointerEvent) => {
+      if (coarse || e.pointerType !== "mouse") return;
+      const r = hero.getBoundingClientRect();
+      tx = ((e.clientX - r.left) / r.width) * 2 - 1;
+      ty = ((e.clientY - r.top) / r.height) * 2 - 1;
+    };
+    /* плавное догоняние указателя — без рывков */
+    const loop = () => {
+      px += (tx - px) * 0.07;
+      py += (ty - py) * 0.07;
+      if (Math.abs(tx - px) > 0.001 || Math.abs(ty - py) > 0.001) kick();
+      tick = requestAnimationFrame(loop);
+    };
+    apply();
+    tick = requestAnimationFrame(loop);
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    hero.addEventListener("pointermove", onMove, { passive: true });
+    return () => {
+      cancelAnimationFrame(tick);
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", onScroll);
+      hero.removeEventListener("pointermove", onMove);
+    };
   }, []);
 
   return (
@@ -216,8 +265,8 @@ export default function Landing() {
       <Header />
 
       {/* ================= HERO ================= */}
-      <section className="sa-hero" id="top">
-        <div className="sa-hero-particles">
+      <section className="sa-hero" id="top" ref={heroRef}>
+        <div className="sa-hero-particles" ref={particlesRef}>
           <ParticleField
             density={11}
             particleScale={1.5}
@@ -227,7 +276,23 @@ export default function Landing() {
             ringDisplacement={0.55}
           />
         </div>
-        <div className="sa-hero-content" ref={heroRef}>
+        {/* передний план: кабели и джеки — третья плоскость глубины */}
+        <div className="sa-hero-near" ref={nearRef} aria-hidden="true">
+          <svg viewBox="0 0 1440 560" preserveAspectRatio="xMidYMax slice" fill="none">
+            <path d="M-80,470 C 260,420 460,505 760,462 S 1200,395 1520,455" stroke="rgba(11,125,103,0.14)" strokeWidth="2.5" />
+            <path d="M-80,515 C 320,478 600,545 900,505 S 1280,455 1520,515" stroke="rgba(19,24,32,0.08)" strokeWidth="2" />
+            <path d="M-80,425 C 240,368 540,455 840,415 S 1250,352 1520,412" stroke="rgba(83,199,174,0.18)" strokeWidth="1.6" strokeDasharray="3 12" />
+            <g stroke="rgba(19,24,32,0.12)" strokeWidth="1.5">
+              <rect x="200" y="440" width="30" height="20" rx="5" />
+              <rect x="1150" y="402" width="30" height="20" rx="5" />
+              <rect x="640" y="480" width="24" height="16" rx="4" />
+            </g>
+            <circle cx="470" cy="470" r="4.5" fill="rgba(11,125,103,0.22)" />
+            <circle cx="1010" cy="428" r="4.5" fill="rgba(229,72,77,0.18)" />
+            <circle cx="820" cy="487" r="3.5" fill="rgba(19,24,32,0.15)" />
+          </svg>
+        </div>
+        <div className="sa-hero-content" ref={contentRef}>
           <LogoContextMenu />
           <Typed
             as="h1"
@@ -272,10 +337,10 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* ================= DEMO (видео-секция) ================= */}
+      {/* ================= ПУТЬ ПАКЕТА (живой разбор обработки) ================= */}
       <section className="sa-demo">
         <div className="sa-container">
-          <TopologyDemo />
+          <PacketJourney />
         </div>
       </section>
 
@@ -332,8 +397,8 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* ================= USE CASES ================= */}
-      <UseCaseSlider />
+      {/* ================= ДЛЯ КОГО (карточки ролей) ================= */}
+      <Personas />
 
       {/* ================= SOLUTIONS (морф-частицы) ================= */}
       <section className="sa-solutions">
