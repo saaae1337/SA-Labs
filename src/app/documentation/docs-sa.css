@@ -26,7 +26,7 @@
 .sa-docs-crumbs:hover { background: var(--sa-surface-2); border-color: var(--sa-line-2); }
 .sa-docs-crumbs a { color: var(--sa-ink-2); display: inline-flex; align-items: center; gap: 4px; }
 .sa-docs-crumbs a:hover { color: var(--sa-ink); }
-.sa-docs-crumbs .material-symbols-rounded { font-size: 17px; color: var(--sa-ink-3); }
+.sa-docs-crumbs .sa-ico { font-size: 17px; color: var(--sa-ink-3); }
 
 .sa-docs-title {
   font-size: clamp(44px, 7.2vw, 104px);
@@ -79,7 +79,7 @@
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 .sa-docs-search:focus-within { border-color: var(--sa-accent); box-shadow: 0 0 0 3px rgba(11, 125, 103, 0.12); }
-.sa-docs-search .material-symbols-rounded { font-size: 19px; color: var(--sa-ink-3); }
+.sa-docs-search .sa-ico { font-size: 19px; color: var(--sa-ink-3); }
 .sa-docs-search input {
   border: none;
   outline: none;
@@ -149,7 +149,7 @@
 }
 .sa-docs-nav-btn:hover:not(:disabled) { background: var(--sa-surface-2); color: var(--sa-ink); border-color: var(--sa-ink-3); }
 .sa-docs-nav-btn:disabled { opacity: 0.45; cursor: default; }
-.sa-docs-nav-btn .material-symbols-rounded { font-size: 15px; }
+.sa-docs-nav-btn .sa-ico { font-size: 15px; }
 .sa-docs-nav-note {
   font-size: 11px;
   line-height: 1.45;
@@ -393,7 +393,7 @@
   transition: background 0.2s, color 0.2s, transform 0.25s;
 }
 .sa-doc-code-copy:hover { background: rgba(228, 233, 241, 0.14); color: var(--sa-white); transform: translateY(-1px); }
-.sa-doc-code-copy .material-symbols-rounded { font-size: 15px; }
+.sa-doc-code-copy .sa-ico { font-size: 15px; }
 .sa-doc-code pre {
   margin: 0;
   padding: 16px 20px 20px;
@@ -534,7 +534,7 @@
     list-style: none;
   }
   .sa-docs-toc-mobile summary::-webkit-details-marker { display: none; }
-  .sa-docs-toc-mobile summary .material-symbols-rounded { font-size: 20px; color: var(--sa-accent); }
+  .sa-docs-toc-mobile summary .sa-ico { font-size: 20px; color: var(--sa-accent); }
   .sa-docs-toc-mobile nav { display: flex; flex-direction: column; padding: 4px 10px 12px; }
   .sa-docs-toc-mobile nav a {
     display: flex;

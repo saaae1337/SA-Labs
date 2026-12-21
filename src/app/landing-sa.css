@@ -113,8 +113,8 @@
   white-space: nowrap;
 }
 .sa-btn:hover { transform: translateY(-2px); }
-.sa-btn:hover .material-symbols-rounded { transform: translateX(2px); }
-.sa-btn .material-symbols-rounded { font-size: 20px; transition: transform 0.3s cubic-bezier(0.34, 1.4, 0.5, 1); }
+.sa-btn:hover .sa-ico { transform: translateX(2px); }
+.sa-btn .sa-ico { font-size: 20px; transition: transform 0.3s cubic-bezier(0.34, 1.4, 0.5, 1); }
 .sa-btn:active { transform: scale(0.98); transition-duration: 0.1s; }
 
 .sa-btn--primary { background: var(--sa-dark); color: var(--sa-white); }
@@ -152,7 +152,7 @@
   transition: opacity 0.2s;
 }
 .sa-link:hover { opacity: 0.75; }
-.sa-link .material-symbols-rounded { font-size: 18px; }
+.sa-link .sa-ico { font-size: 18px; }
 
 /* ---------- чипы ---------- */
 .sa-chip {
@@ -173,11 +173,19 @@
 .sa-chip--accent { border-color: rgba(11, 125, 103, 0.4); color: var(--sa-accent); background: rgba(11, 125, 103, 0.06); }
 
 /* ---------- иконки ---------- */
-.sa .material-symbols-rounded {
-  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+.sa .sa-ico {
+  width: 1em;
+  height: 1em;
   font-size: 22px;
-  line-height: 1;
+  flex: none;
+  display: inline-block;
+  vertical-align: -0.14em;
   user-select: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* ============================================================
@@ -214,7 +222,7 @@
   font-weight: 500;
   white-space: nowrap;
 }
-.sa-announce-badge .material-symbols-rounded { font-size: 14px; color: var(--sa-yellow); }
+.sa-announce-badge .sa-ico { font-size: 14px; color: var(--sa-yellow); }
 .sa-announce-text { font-size: 14px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sa-announce-div { width: 1px; height: 16px; background: var(--sa-line-2); }
 .sa-announce-cta {
@@ -226,7 +234,7 @@
   white-space: nowrap;
 }
 .sa-announce-cta:hover { text-decoration: underline; text-underline-offset: 3px; }
-.sa-announce-cta .material-symbols-rounded { font-size: 16px; }
+.sa-announce-cta .sa-ico { font-size: 16px; }
 .sa-announce-close {
   position: absolute;
   right: 10px;
@@ -240,7 +248,7 @@
   color: var(--sa-ink-2);
 }
 .sa-announce-close:hover { background: var(--sa-surface-2); color: var(--sa-ink); }
-.sa-announce-close .material-symbols-rounded { font-size: 18px; }
+.sa-announce-close .sa-ico { font-size: 18px; }
 
 .sa-nav {
   position: relative;
@@ -267,7 +275,7 @@
   font-weight: 700;
   letter-spacing: 0.01em;
 }
-.sa-logo-mark .material-symbols-rounded { font-size: 19px; }
+.sa-logo-mark .sa-ico { font-size: 19px; }
 
 .sa-menu { display: flex; align-items: center; gap: 4px; margin-left: 14px; }
 .sa-menu-btn {
@@ -285,8 +293,8 @@
   transition: background 0.2s, color 0.2s;
 }
 .sa-menu-btn:hover, .sa-menu-btn.open { color: var(--sa-ink); background: rgba(176, 186, 204, 0.12); }
-.sa-menu-btn .material-symbols-rounded { font-size: 19px; transition: transform 0.25s; }
-.sa-menu-btn.open .material-symbols-rounded { transform: rotate(180deg); }
+.sa-menu-btn .sa-ico { font-size: 19px; transition: transform 0.25s; }
+.sa-menu-btn.open .sa-ico { transform: rotate(180deg); }
 
 .sa-nav-cta { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .sa-burger { display: none; place-items: center; width: 38px; height: 38px; border: none; border-radius: 50%; background: transparent; color: var(--sa-ink); }
@@ -419,7 +427,7 @@
   font-weight: 700;
   letter-spacing: 0.01em;
 }
-.sa-hero-logo-mark .material-symbols-rounded { font-size: 24px; }
+.sa-hero-logo-mark .sa-ico { font-size: 24px; }
 
 .sa-logo-ctx {
   position: absolute;
@@ -450,7 +458,7 @@
   color: var(--sa-ink);
 }
 .sa-logo-ctx button:hover, .sa-logo-ctx a:hover { background: var(--sa-surface); }
-.sa-logo-ctx .material-symbols-rounded { font-size: 17px; color: var(--sa-ink-2); }
+.sa-logo-ctx .sa-ico { font-size: 17px; color: var(--sa-ink-2); }
 .sa-logo-ctx-status { margin-left: auto; color: var(--sa-green); opacity: 0; font-size: 12.5px; }
 .sa-logo-ctx-status.show { opacity: 1; }
 .sa-logo-ctx-divider { height: 1px; background: var(--sa-line); margin: 5px 8px; }
@@ -489,7 +497,7 @@
 }
 .sa-hero-banner:hover { background: var(--sa-surface); border-color: var(--sa-ink-3); box-shadow: 0 8px 26px rgba(19, 24, 32, 0.08); }
 .sa-hero-banner-icos { display: inline-flex; align-items: center; gap: 8px; }
-.sa-hero-banner-icos .material-symbols-rounded { font-size: 21px; }
+.sa-hero-banner-icos .sa-ico { font-size: 21px; }
 .sa-hero-banner-icos .ico-blue { color: var(--sa-accent); }
 .sa-hero-banner-icos .ico-green { color: var(--sa-green); }
 .sa-hero-banner-text { font-size: 15px; font-weight: 500; color: var(--sa-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -525,14 +533,14 @@
     font-weight: 500;
   }
   .sa-share:hover { background: var(--sa-surface); color: var(--sa-ink); }
-  .sa-share .material-symbols-rounded { font-size: 17px; }
+  .sa-share .sa-ico { font-size: 17px; }
   .sa-hero-banner-text { white-space: normal; font-size: 13.5px; line-height: 1.3; }
 }
 
 /* ============================================================
    ПУТЬ ПАКЕТА (тёмный плеер: обработка на каждом хопе)
    ============================================================ */
-.sa-demo { padding: clamp(40px, 6vw, 96px) 0 clamp(90px, 11vw, 180px); }
+.sa-demo { padding: clamp(56px, 7vw, 110px) 0 clamp(100px, 12vw, 200px); }
 .sa-demo .sa-container { max-width: 1400px; margin-inline: auto; }
 
 .sa-journey {
@@ -592,7 +600,7 @@
   color: rgba(228, 233, 241, 0.92);
   white-space: nowrap;
 }
-.sa-j-node .material-symbols-rounded { font-size: 18px; color: rgba(228, 233, 241, 0.6); }
+.sa-j-node .sa-ico { font-size: 18px; color: rgba(228, 233, 241, 0.6); }
 .sa-j-led { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
 .sa-j-cable { position: relative; flex: 0 0 clamp(18px, 4.2vw, 78px); height: 44px; }
 .sa-j-cable::before {
@@ -685,7 +693,44 @@
   transition: background 0.2s, transform 0.2s;
 }
 .sa-journey-pause:hover { background: rgba(228, 233, 241, 0.16); transform: scale(1.05); }
-.sa-journey-pause .material-symbols-rounded { font-size: 20px; }
+.sa-journey-pause .sa-ico { font-size: 20px; }
+
+/* дальняя плоскость пути пакета: тусклая сетка, уезжает за указателем навстречу цепочке */
+.sa-journey-grid {
+  position: absolute;
+  inset: -8% -4%;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(83, 199, 174, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(83, 199, 174, 0.05) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 75% 85% at 50% 45%, black 30%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 85% at 50% 45%, black 30%, transparent 78%);
+  will-change: transform;
+}
+
+/* тонкий прогресс цикла под сценой */
+.sa-journey-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 44px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.sa-journey-progress i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, rgba(83, 199, 174, 0.05), rgba(83, 199, 174, 0.7), rgba(124, 226, 167, 0.9));
+  border-radius: 2px;
+}
+
+/* хоп кликабелен: перемотка к его шагам */
+.sa-j-hop { cursor: pointer; }
+.sa-j-hop:hover .sa-j-node { border-color: rgba(83, 199, 174, 0.55); transform: translateY(-2px); }
+.sa-j-hop:hover .sa-j-step:not(.on) { color: rgba(228, 233, 241, 0.5); }
 .sa-journey-hint {
   position: absolute;
   right: clamp(16px, 3vw, 40px);
@@ -723,7 +768,7 @@
   cursor: default;
 }
 .sa-bouncer:hover { background: var(--sa-surface-3); box-shadow: 0 10px 26px rgba(19, 24, 32, 0.08); }
-.sa-bouncer .material-symbols-rounded {
+.sa-bouncer .sa-ico {
   font-size: clamp(24px, 2.5vw, 34px);
   color: var(--sa-ink);
 }
@@ -733,7 +778,7 @@
 /* ============================================================
    FEATURES
    ============================================================ */
-.sa-features { padding: clamp(50px, 7vw, 110px) 0 clamp(100px, 12vw, 200px); }
+.sa-features { padding: clamp(64px, 8vw, 130px) 0 clamp(110px, 13vw, 220px); }
 
 /* общий заголовок секции: mono-eyebrow + большой h2 */
 .sa-eyebrow {
@@ -934,6 +979,11 @@
    ДЛЯ КОГО (карточки ролей)
    ============================================================ */
 .sa-personas { padding: clamp(100px, 12vw, 200px) 0; background: var(--sa-surface); border-block: 1px solid var(--sa-line); }
+
+/* лёгкий 3D-tilt медиа-карточки при наведении на возможность */
+.sa-feature-media { transition: transform 0.45s cubic-bezier(0.22, 0.61, 0.21, 1); }
+.sa-feature:hover .sa-feature-media { transform: perspective(1100px) rotateX(1.4deg) rotateY(-2deg) translateY(-4px); }
+.sa-feature[data-side="right"]:hover .sa-feature-media { transform: perspective(1100px) rotateX(1.4deg) rotateY(2deg) translateY(-4px); }
 .sa-personas-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -963,7 +1013,7 @@
   border-radius: 16px;
   background: var(--sa-surface-2);
 }
-.sa-persona-ico .material-symbols-rounded { font-size: 26px; color: var(--sa-accent); }
+.sa-persona-ico .sa-ico { font-size: 26px; color: var(--sa-accent); }
 .sa-persona-role { font-size: clamp(21px, 2vw, 26px); font-weight: 520; letter-spacing: -0.012em; }
 .sa-persona-copy { font-size: 15px; line-height: 1.55; color: var(--sa-ink-2); flex: 1 1 auto; }
 .sa-persona-tags { display: flex; flex-wrap: wrap; gap: 7px; }
@@ -976,14 +1026,14 @@
   font-weight: 500;
   color: var(--sa-accent);
 }
-.sa-persona-cta .material-symbols-rounded { font-size: 17px; transition: transform 0.3s cubic-bezier(0.34, 1.4, 0.5, 1); }
-.sa-persona-cta:hover .material-symbols-rounded { transform: translateX(3px); }
+.sa-persona-cta .sa-ico { font-size: 17px; transition: transform 0.3s cubic-bezier(0.34, 1.4, 0.5, 1); }
+.sa-persona-cta:hover .sa-ico { transform: translateX(3px); }
 
 
 /* ============================================================
    SOLUTIONS (морф-частицы)
    ============================================================ */
-.sa-solutions { padding: clamp(90px, 11vw, 180px) 0; }
+.sa-solutions { padding: clamp(104px, 12vw, 200px) 0; }
 .sa-solutions .sa-container { display: flex; flex-direction: column; gap: clamp(20px, 3vw, 36px); }
 .sa-solution {
   position: relative;
@@ -1047,10 +1097,21 @@
   place-items: center;
 }
 .sa-release-card:hover .sa-release-cover { background-position: 85% 50%; }
+.sa-release-cover::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(228, 233, 241, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(228, 233, 241, 0.05) 1px, transparent 1px);
+  background-size: 30px 30px;
+  mask-image: radial-gradient(ellipse 90% 90% at 50% 50%, black 40%, transparent 85%);
+  -webkit-mask-image: radial-gradient(ellipse 90% 90% at 50% 50%, black 40%, transparent 85%);
+}
 .sa-release-cover-ico {
-  font-size: 40px !important;
-  color: rgba(228, 233, 241, 0.94);
-  text-shadow: 0 0 22px rgba(83, 199, 174, 0.4);
+  font-size: 42px !important;
+  color: rgba(228, 233, 241, 0.95);
+  filter: drop-shadow(0 0 16px rgba(83, 199, 174, 0.45));
 }
 .sa-release-cover::after {
   content: "";
@@ -1075,7 +1136,7 @@
    FOLLOW — блок подписки:
    светлая скруглённая карточка, чипы тем, пилюля с чёрной кнопкой
    ============================================================ */
-.sa-follow { padding: 0 0 clamp(70px, 9vw, 140px); }
+.sa-follow { padding: 0 0 clamp(90px, 10vw, 170px); }
 .sa-follow-box {
   display: flex;
   flex-direction: column;
@@ -1105,7 +1166,7 @@
 }
 .sa-follow-chip:hover { border-color: var(--sa-ink-3); color: var(--sa-ink); }
 .sa-follow-chip.on { background: var(--sa-dark); border-color: var(--sa-dark); color: var(--sa-white); }
-.sa-follow-chip .material-symbols-rounded { font-size: 17px; }
+.sa-follow-chip .sa-ico { font-size: 17px; }
 .sa-follow-input {
   display: flex;
   align-items: center;
@@ -1142,7 +1203,7 @@
   font-size: 16.5px;
   font-weight: 500;
 }
-.sa-follow-btn .material-symbols-rounded { font-size: 19px; }
+.sa-follow-btn .sa-ico { font-size: 19px; }
 
 /* ============================================================
    DOWNLOAD (тёмная финальная секция: слева — заголовок и CTA,
@@ -1209,7 +1270,7 @@
   transition: background 0.2s, color 0.2s;
 }
 .sa-install-head .sa-install-copy:hover { background: rgba(228, 233, 241, 0.14); color: var(--sa-white); }
-.sa-install-head .sa-install-copy .material-symbols-rounded { font-size: 14px; }
+.sa-install-head .sa-install-copy .sa-ico { font-size: 14px; }
 .sa-install-line {
   display: flex;
   align-items: baseline;
@@ -1313,7 +1374,7 @@
   transition: background 0.2s, color 0.2s, transform 0.35s cubic-bezier(0.34, 1.4, 0.5, 1), border-color 0.2s;
 }
 .sa-footer-social a:hover { background: var(--sa-surface-2); color: var(--sa-ink); transform: translateY(-3px); border-color: var(--sa-ink-3); }
-.sa-footer-social .material-symbols-rounded { font-size: 19px; }
+.sa-footer-social .sa-ico { font-size: 19px; }
 
 /* ============================================================
    SCROLL-REVEAL — секции «всплывают» при прокрутке
@@ -1356,13 +1417,13 @@
 .sa-release-card:hover .sa-release-cover-ico { transform: scale(1.14) rotate(-4deg); }
 
 /* микро-анимации «на всё»: стрелки-подсказки едут, логотип отзывается */
-.sa-announce-cta .material-symbols-rounded,
-.sa-link .material-symbols-rounded,
+.sa-announce-cta .sa-ico,
+.sa-link .sa-ico,
 .sa-logo-mark {
   transition: transform 0.35s cubic-bezier(0.34, 1.3, 0.5, 1);
 }
-.sa-announce-cta:hover .material-symbols-rounded { transform: translateX(3px); }
-.sa-link:hover .material-symbols-rounded { transform: translate(2px, -2px); }
+.sa-announce-cta:hover .sa-ico { transform: translateX(3px); }
+.sa-link:hover .sa-ico { transform: translate(2px, -2px); }
 .sa-logo:hover .sa-logo-mark { transform: rotate(-10deg) scale(1.07); }
 
 /* якоря не прячутся под фиксированной шапкой */
@@ -1462,4 +1523,45 @@
     opacity: 1 !important;
     transform: none !important;
   }
+}
+
+
+/* ============================================================
+   ПАРАЛЛАКС-ДЕКОР секций (data-para в Landing.tsx):
+   слои дрейфуют по вертикали со своими скоростями при скролле
+   ============================================================ */
+.sa-deco { position: absolute; pointer-events: none; will-change: transform; z-index: 0; }
+.sa-features, .sa-personas, .sa-releases { position: relative; }
+.sa-features > .sa-container, .sa-personas > .sa-container, .sa-releases > .sa-container { position: relative; z-index: 1; }
+
+.sa-features-wire { inset: 10% 0 auto 0; height: 200px; }
+.sa-features-wire svg { width: 100%; height: 100%; }
+.sa-features-glow {
+  inset: auto -12% 4% auto;
+  width: 560px;
+  height: 430px;
+  background: radial-gradient(closest-side, rgba(83, 199, 174, 0.1), transparent 72%);
+}
+.sa-personas-dots {
+  inset: 0;
+  background-image: radial-gradient(rgba(19, 24, 32, 0.06) 1.2px, transparent 1.2px);
+  background-size: 26px 26px;
+  mask-image: linear-gradient(180deg, transparent 0%, black 16%, black 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, black 16%, black 84%, transparent 100%);
+}
+.sa-releases-glow-l {
+  inset: 20% auto auto -8%;
+  width: 480px;
+  height: 380px;
+  background: radial-gradient(closest-side, rgba(83, 199, 174, 0.09), transparent 72%);
+}
+.sa-releases-glow-r {
+  inset: 4% -12% auto auto;
+  width: 520px;
+  height: 420px;
+  background: radial-gradient(closest-side, rgba(245, 184, 28, 0.08), transparent 72%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sa-deco { transform: none !important; }
 }

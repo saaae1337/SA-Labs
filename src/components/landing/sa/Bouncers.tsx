@@ -5,6 +5,7 @@
    ряд медленно уплывает влево при скролле, стартует при входе в вьюпорт. */
 
 import { useEffect, useRef } from "react";
+import Ico from "./Ico";
 
 const ICONS = [
   "router",
@@ -92,7 +93,7 @@ export default function Bouncers() {
     <ul className="sa-bouncers" ref={listRef} aria-hidden="true">
       {ICONS.map((icon) => (
         <li key={icon} className="sa-bouncer">
-          <span className="material-symbols-rounded">{icon}</span>
+          <Ico n={icon} />
         </li>
       ))}
     </ul>

@@ -7,6 +7,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import Ico from "./Ico";
 
 const PILL_KEY = "sa_pill_dismissed_v3";
 
@@ -107,7 +108,7 @@ export default function Header() {
               aria-expanded={openMenu === "product"}
             >
               Продукт
-              <span className="material-symbols-rounded">expand_more</span>
+              <Ico n="expand_more" />
             </button>
             <button
               type="button"
@@ -118,7 +119,7 @@ export default function Header() {
               aria-expanded={openMenu === "cases"}
             >
               Кейсы
-              <span className="material-symbols-rounded">expand_more</span>
+              <Ico n="expand_more" />
             </button>
             <Link href="/documentation" className="sa-menu-btn" onMouseEnter={hoverClose}>
               Документация
@@ -132,7 +133,7 @@ export default function Header() {
               aria-expanded={openMenu === "resources"}
             >
               Ресурсы
-              <span className="material-symbols-rounded">expand_more</span>
+              <Ico n="expand_more" />
             </button>
           </nav>
 
@@ -155,7 +156,7 @@ export default function Header() {
               aria-expanded={mobileOpen}
               onClick={() => setMobileOpen(!mobileOpen)}
             >
-              <span className="material-symbols-rounded">{mobileOpen ? "close" : "menu"}</span>
+              <Ico n={mobileOpen ? "close" : "menu"} />
             </button>
           </div>
         </div>
@@ -194,17 +195,17 @@ export default function Header() {
       {barOpen && (
         <div className="sa-announce" role="region" aria-label="Новый анонс">
           <span className="sa-announce-badge">
-            <span className="material-symbols-rounded">auto_awesome</span>
+            <Ico n="auto_awesome" />
             Новое
           </span>
           <p className="sa-announce-text">Proxmox VE 8.2, Windows Server 2022 и RDP — теперь в SA Labs</p>
           <span className="sa-announce-div" aria-hidden="true" />
           <Link href="/documentation" className="sa-announce-cta">
             Читать
-            <span className="material-symbols-rounded">arrow_forward</span>
+            <Ico n="arrow_forward" />
           </Link>
           <button type="button" className="sa-announce-close" aria-label="Скрыть анонс" onClick={dismissBar}>
-            <span className="material-symbols-rounded">close</span>
+            <Ico n="close" />
           </button>
         </div>
       )}

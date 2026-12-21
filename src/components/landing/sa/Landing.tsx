@@ -17,6 +17,7 @@ import Personas from "./Personas";
 import Reveal from "./Reveal";
 import Footer from "./Footer";
 import { TerminalDemo, TraceDemo, MissionDemo, RackDemo } from "./MediaDemos";
+import Ico from "./Ico";
 
 /* ---------- карточка установки в download-секции ---------- */
 const INSTALL_LINES: Array<[string, string]> = [
@@ -43,7 +44,7 @@ function InstallCard() {
       <div className="sa-install-head">
         <span>bash · установка за минуту</span>
         <button type="button" className="sa-install-copy" onClick={copy}>
-          <span className="material-symbols-rounded">{copied ? "check" : "content_copy"}</span>
+          <Ico n={copied ? "check" : "content_copy"} />
           {copied ? "Скопировано" : "Копировать"}
         </button>
       </div>
@@ -91,13 +92,13 @@ function LogoContextMenu() {
       {open && (
         <div className="sa-logo-ctx" role="menu">
           <button type="button" role="menuitem" onClick={copy}>
-            <span className="material-symbols-rounded">content_copy</span>
+            <Ico n="content_copy" />
             <span>Скопировать SVG</span>
             <span className={`sa-logo-ctx-status${copied ? " show" : ""}`}>Готово!</span>
           </button>
           <div className="sa-logo-ctx-divider" />
           <a role="menuitem" href="https://github.com/saaae1337/SA-Labs" target="_blank" rel="noopener noreferrer">
-            <span className="material-symbols-rounded">code</span>
+            <Ico n="code" />
             <span>Исходный код</span>
           </a>
         </div>
@@ -134,25 +135,25 @@ const FEATURES = [
   {
     id: "physical",
     title: "Физическая топология",
-    desc: "Города → здания → помещения → стойки 42U → передние панели устройств. Кликните стойку — чертёж с юнитами и LED портов; кликните порт — куда воткнут кабель и где дальний конец.",
+    desc: "Города → здания → стойки 42U → передние панели с LED. Клик по порту показывает, куда воткнут кабель и где его дальний конец.",
     media: "rack",
   },
   {
     id: "cli",
     title: "Живой CLI",
-    desc: "Cisco IOS 15.x с режимами и сокращениями, дерево меню RouterOS 7, iproute2 в Linux, PowerShell, Proxmox qm/pct — история, Tab-дополнение и честные ошибки. Команда напечатана — значит, выполнена.",
+    desc: "Cisco IOS 15.x с режимами и сокращениями, RouterOS 7, iproute2, PowerShell, Proxmox qm/pct. Команда напечатана — значит, выполнена.",
     media: "term",
   },
   {
     id: "trace",
     title: "Трассировка пакета от и до",
-    desc: "Путь пакета анимируется по настоящим кабелям: dwell-обработка на каждом хопе — ARP-запрос, решение L2/L3, NAT-трансляция, проверка ACL. Отчёт показывает вердикт «пакет прошёл от и до».",
+    desc: "Пакет летит по настоящим кабелям: ARP, решение L2/L3, NAT, ACL — с обработкой на каждом хопе и вердиктом «прошёл от и до».",
     media: "trace",
   },
   {
     id: "labs",
     title: "Лаборатории с автопроверкой",
-    desc: "34 миссии в 13 лабораториях: автогрейдер сверяет конечное состояние сети, есть режим экзамена с таймером, генератор случайных неисправностей и снимки состояния с диффом — как git для вашей сети.",
+    desc: "34 миссии в 13 лабораториях: автогрейдер по конечному состоянию, экзамен с таймером, снимки с диффом и откатом.",
     media: "mission",
   },
 ];
@@ -256,6 +257,45 @@ export default function Landing() {
     };
   }, []);
 
+  /* скролл-параллакс всей страницы: элементы с data-para="±0.06…0.18"
+     дрейфуют по вертикали со своей скоростью относительно центра экрана.
+     Позиции меряются один раз (без пересчёта на каждый кадр), transform
+     пишется только в rAF. Тач не отключаем — эффект безобиден и на таче. */
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const els = Array.from(document.querySelectorAll<HTMLElement>(".sa [data-para]"));
+    if (!els.length) return;
+    let raf = 0;
+    let metas: { el: HTMLElement; speed: number; center: number }[] = [];
+    const apply = () => {
+      raf = 0;
+      const mid = window.scrollY + window.innerHeight / 2;
+      for (const m of metas) {
+        const d = (mid - m.center) * m.speed;
+        m.el.style.transform = `translate3d(0, ${d.toFixed(1)}px, 0)`;
+      }
+    };
+    const measure = () => {
+      for (const el of els) el.style.transform = "";
+      metas = els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { el, speed: parseFloat(el.dataset.para || "0.1"), center: r.top + window.scrollY + r.height / 2 };
+      });
+      if (!raf) raf = requestAnimationFrame(apply);
+    };
+    const kick = () => { if (!raf) raf = requestAnimationFrame(apply); };
+    measure();
+    const t = window.setTimeout(measure, 500);
+    window.addEventListener("scroll", kick, { passive: true });
+    window.addEventListener("resize", measure);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(t);
+      window.removeEventListener("scroll", kick);
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+
   return (
     <div className="sa">
       {/* без JS reveal-блоки не прячем */}
@@ -311,20 +351,18 @@ export default function Landing() {
               className="sa-btn sa-btn--primary"
             >
               GitHub
-              <span className="material-symbols-rounded">arrow_outward</span>
+              <Ico n="arrow_outward" />
             </a>
           </div>
           <Link href="/documentation" className="sa-hero-banner">
             <span className="sa-hero-banner-icos" aria-hidden="true">
-              <span className="material-symbols-rounded ico-blue">terminal</span>
-              <span className="material-symbols-rounded ico-green">lan</span>
+              <Ico n="terminal" className="ico-blue" />
+              <Ico n="lan" className="ico-green" />
             </span>
             <span className="sa-hero-banner-text">
               <b>Готовые лаборатории</b> с автопроверкой
             </span>
-            <span className="sa-hero-banner-go material-symbols-rounded" aria-hidden="true">
-              arrow_forward
-            </span>
+            <Ico n="arrow_forward" className="sa-hero-banner-go" />
           </Link>
           <div className="sa-hero-stats" aria-label="SA Labs в цифрах">
             {HERO_STATS.map((s) => (
@@ -351,7 +389,7 @@ export default function Landing() {
           <Typed
             as="p"
             className="sa-h3 sa-agentfirst-text"
-            text="SA Labs — инженерный тренажёр для сисадминов: вы строите сеть руками и отвечаете за каждый пакет."
+            text="Инженерный тренажёр: вы собираете сеть руками — и отвечаете за каждый пакет."
             speed={17}
             cursorPersists
           />
@@ -360,6 +398,13 @@ export default function Landing() {
 
       {/* ================= FEATURES ================= */}
       <section className="sa-features" id="features">
+        {/* параллакс-декор: пунктирный «кабель» и тёплое свечение */}
+        <div className="sa-deco sa-features-wire" data-para="-0.08" aria-hidden="true">
+          <svg viewBox="0 0 1200 200" fill="none" preserveAspectRatio="none">
+            <path d="M-40,150 C 200,60 420,190 640,110 S 1000,40 1240,120" stroke="rgba(11,125,103,0.1)" strokeWidth="1.6" strokeDasharray="2 14" />
+          </svg>
+        </div>
+        <div className="sa-deco sa-features-glow" data-para="0.12" aria-hidden="true" />
         <div className="sa-container">
           <div className="sa-section-head">
             <p className="sa-eyebrow">Возможности</p>
@@ -398,6 +443,7 @@ export default function Landing() {
       </section>
 
       {/* ================= ДЛЯ КОГО (карточки ролей) ================= */}
+      {/* декор ролей: точечная сетка на параллаксе */}
       <Personas />
 
       {/* ================= SOLUTIONS (морф-частицы) ================= */}
@@ -456,6 +502,8 @@ export default function Landing() {
 
       {/* ================= RELEASES (блог-карточки) ================= */}
       <section className="sa-releases" id="releases">
+        <div className="sa-deco sa-releases-glow-l" data-para="-0.1" aria-hidden="true" />
+        <div className="sa-deco sa-releases-glow-r" data-para="0.14" aria-hidden="true" />
         <div className="sa-container">
           <div className="sa-section-head-row">
             <div className="sa-section-head">
@@ -469,7 +517,7 @@ export default function Landing() {
               rel="noopener noreferrer"
             >
               Весь changelog
-              <span className="material-symbols-rounded">arrow_outward</span>
+              <Ico n="arrow_outward" />
             </a>
           </div>
           <div className="sa-release-grid">
@@ -482,7 +530,7 @@ export default function Landing() {
                 rel="noopener noreferrer"
               >
                 <span className="sa-release-cover" data-tag={r.tag} aria-hidden="true">
-                  <span className="sa-release-cover-ico material-symbols-rounded">{r.icon}</span>
+                  <Ico n={r.icon} className="sa-release-cover-ico" />
                 </span>
                 <span className="sa-release-meta">
                   <span className="sa-chip">{r.tag}</span>
@@ -512,7 +560,7 @@ export default function Landing() {
                   className={`sa-follow-chip${followChip === c ? " on" : ""}`}
                   onClick={() => setFollowChip(c)}
                 >
-                  {followChip === c && <span className="material-symbols-rounded">check</span>}
+                  {followChip === c && <Ico n="check" />}
                   {c}
                 </button>
               ))}
@@ -526,7 +574,7 @@ export default function Landing() {
               <span className="sa-follow-url">github.com/saaae1337/SA-Labs/releases</span>
               <span className="sa-follow-btn">
                 Watch
-                <span className="material-symbols-rounded">notifications</span>
+                <Ico n="notifications" />
               </span>
             </a>
           </div>

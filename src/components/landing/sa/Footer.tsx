@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 import Reveal from "./Reveal";
+import Ico from "./Ico";
 
 export default function Footer() {
   return (
@@ -60,13 +61,13 @@ export default function Footer() {
           </nav>
           <nav className="sa-footer-social" aria-label="SA Labs на GitHub">
             <a href="https://github.com/saaae1337/SA-Labs" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
-              <span className="material-symbols-rounded">code</span>
+              <Ico n="code" />
             </a>
             <a href="https://github.com/saaae1337/SA-Labs/issues" target="_blank" rel="noopener noreferrer" aria-label="Issues">
-              <span className="material-symbols-rounded">bug_report</span>
+              <Ico n="bug_report" />
             </a>
             <a href="https://github.com/saaae1337/SA-Labs/releases" target="_blank" rel="noopener noreferrer" aria-label="Releases">
-              <span className="material-symbols-rounded">notifications</span>
+              <Ico n="notifications" />
             </a>
           </nav>
         </div>

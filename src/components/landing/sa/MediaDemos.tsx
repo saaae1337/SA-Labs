@@ -5,6 +5,7 @@
    трассировка по хопам, чек-лист миссии, стойка с LED. */
 
 import { useEffect, useRef, useState, type RefObject } from "react";
+import Ico from "./Ico";
 
 /* Хук «карточка действительно видна»: таймеры демо стартуют только когда
    карточка хотя бы на 35% вошла в экран, а не при монтировании (иначе
@@ -224,7 +225,7 @@ export function MissionDemo() {
       <ul className="sa-mission-list">
         {CHECKS.map((c, i) => (
           <li key={c} className={i < shown ? "done" : ""}>
-            <span className="sa-check material-symbols-rounded">{i < shown ? "check_circle" : "radio_button_unchecked"}</span>
+            <Ico n={i < shown ? "check_circle" : "radio_button_unchecked"} className="sa-check" />
             {c}
           </li>
         ))}

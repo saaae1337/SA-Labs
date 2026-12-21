@@ -3,9 +3,13 @@
 /* «Путь пакета» — разбор обработки пакета на каждом устройстве:
    pc-01 → sw-office → gw-01 → inet и обратно. На каждом хопе
    подсвечиваются реальные шаги (ARP, MAC-таблица, маршрут, NAT/PAT, TTL),
-   в терминальной полосе копится журнал. Клик по плееру — повтор. */
+   в терминальной полосе копится журнал.
+   Интерактив: клик по плееру — повтор пути; клик по конкретному хопу —
+   «перемотка» к моменту его обработки. Параллакс-глубина: цепочка узлов
+   и фоновая сетка чуть разъезжаются за указателем (мышь, без reduce-motion). */
 
 import { useEffect, useRef, useState } from "react";
+import Ico from "./Ico";
 
 interface HopStep { at: number; text: string }
 interface Hop { id: string; label: string; icon: string; led: string; steps: HopStep[] }
@@ -73,6 +77,9 @@ const STEP_AT = HOPS.flatMap((h) => h.steps.map((s) => s.at)).sort((a, b) => a -
 
 export default function PacketJourney() {
   const stageRef = useRef<HTMLDivElement>(null);
+  const chainRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const progressRef = useRef<HTMLSpanElement>(null);
   const nodeRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const reqRef = useRef<HTMLDivElement>(null);
   const repRef = useRef<HTMLDivElement>(null);
@@ -91,6 +98,8 @@ export default function PacketJourney() {
     if (!stage) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const centers: Record<string, { x: number; y: number }> = {};
+    /* цель и текущее значение параллакса за указателем (нормированные -1..1) */
+    let ptx = 0, pty = 0, ppx = 0, ppy = 0;
 
     const measure = () => {
       const sr = stage.getBoundingClientRect();
@@ -98,7 +107,11 @@ export default function PacketJourney() {
         const el = nodeRefs.current[h.id];
         if (!el) continue;
         const r = el.getBoundingClientRect();
-        centers[h.id] = { x: r.left - sr.left + r.width / 2, y: r.top - sr.top + r.height / 2 };
+        /* компенсируем текущий сдвиг цепочки, чтобы центры не «поплыли» */
+        centers[h.id] = {
+          x: r.left - sr.left + r.width / 2 - ppx * 7,
+          y: r.top - sr.top + r.height / 2 - ppy * 5,
+        };
       }
     };
 
@@ -117,6 +130,7 @@ export default function PacketJourney() {
       measure();
       place(reqRef.current, "inet");
       place(repRef.current, "pc-01");
+      if (progressRef.current) progressRef.current.style.width = "100%";
       return;
     }
 
@@ -150,6 +164,17 @@ export default function PacketJourney() {
       last = now;
       if (!pausedRef.current) timeRef.current = (timeRef.current + dt) % CYCLE;
       const t = timeRef.current;
+
+      /* параллакс: цепочка следует за указателем, фоновая сетка — навстречу */
+      ppx += (ptx - ppx) * 0.06;
+      ppy += (pty - ppy) * 0.06;
+      if (chainRef.current) {
+        chainRef.current.style.transform = `translate3d(${(ppx * 7).toFixed(2)}px, ${(ppy * 5).toFixed(2)}px, 0)`;
+      }
+      if (gridRef.current) {
+        gridRef.current.style.transform = `translate3d(${(ppx * -14).toFixed(2)}px, ${(ppy * -9).toFixed(2)}px, 0)`;
+      }
+      if (progressRef.current) progressRef.current.style.width = `${((t / CYCLE) * 100).toFixed(2)}%`;
 
       const req = reqRef.current;
       if (req) {
@@ -187,6 +212,14 @@ export default function PacketJourney() {
       cancelAnimationFrame(raf);
     };
 
+    /* параллакс за указателем — только мышь */
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      const r = stage.getBoundingClientRect();
+      ptx = ((e.clientX - r.left) / r.width) * 2 - 1;
+      pty = ((e.clientY - r.top) / r.height) * 2 - 1;
+    };
+
     measure();
     /* шрифты догружаются после первого кадра — перемеряем узлы */
     const t1 = window.setTimeout(measure, 350);
@@ -204,6 +237,7 @@ export default function PacketJourney() {
     io.observe(stage);
     const onVis = () => (document.hidden ? stop() : start());
     document.addEventListener("visibilitychange", onVis);
+    stage.addEventListener("pointermove", onMove, { passive: true });
 
     return () => {
       disposed = true;
@@ -213,6 +247,7 @@ export default function PacketJourney() {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       document.removeEventListener("visibilitychange", onVis);
+      stage.removeEventListener("pointermove", onMove);
     };
   }, []);
 
@@ -224,6 +259,19 @@ export default function PacketJourney() {
     setPaused(false);
     setLitCount(0);
     setLogCount(0);
+  };
+
+  /* клик по хопу: перемотка к началу его обработки */
+  const seekHop = (hop: Hop) => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const at = hop.steps[0].at;
+    timeRef.current = Math.max(0, at - 0.12);
+    const nlit = STEP_AT.filter((a) => a <= timeRef.current).length;
+    const nlogs = LOG.filter((l) => l.at <= timeRef.current).length;
+    litRef.current = nlit;
+    logsRef.current = nlogs;
+    setLitCount(nlit);
+    setLogCount(nlogs);
   };
 
   const togglePause = (e: React.MouseEvent) => {
@@ -239,7 +287,7 @@ export default function PacketJourney() {
       onClick={restart}
       role="button"
       tabIndex={0}
-      aria-label="Путь пакета: клик — повторить анимацию"
+      aria-label="Путь пакета: клик по плееру — повтор, клик по хопу — перемотка"
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
@@ -259,18 +307,20 @@ export default function PacketJourney() {
           title={paused ? "Продолжить" : "Пауза"}
           onClick={togglePause}
         >
-          <span className="material-symbols-rounded">{paused ? "play_arrow" : "pause"}</span>
+          <Ico n={paused ? "play_arrow" : "pause"} />
         </button>
       </div>
 
       <div className="sa-journey-stage">
-        <div className="sa-journey-chain">
+        {/* дальняя плоскость: светящаяся сетка уходит за указателем навстречу цепочке */}
+        <div className="sa-journey-grid" ref={gridRef} aria-hidden="true" />
+        <div className="sa-journey-chain" ref={chainRef}>
           {HOPS.map((h, i) => (
             <div className="sa-j-hop-wrap" key={h.id}>
-              <div className="sa-j-hop">
+              <div className="sa-j-hop" onClick={seekHop(h)} title={`Перемотать к обработке на ${h.label}`}>
                 <div className="sa-j-node" ref={(el) => { nodeRefs.current[h.id] = el; }}>
                   <i className="sa-j-led" style={{ background: h.led, boxShadow: `0 0 8px ${h.led}` }} />
-                  <span className="material-symbols-rounded">{h.icon}</span>
+                  <Ico n={h.icon} />
                   {h.label}
                 </div>
                 <div className="sa-j-steps">
@@ -292,6 +342,11 @@ export default function PacketJourney() {
         <div className="sa-j-packet rep" ref={repRef} aria-hidden="true" />
       </div>
 
+      {/* прогресс цикла — обновляется в rAF, без ре-рендеров */}
+      <span className="sa-journey-progress" aria-hidden="true">
+        <i ref={progressRef} />
+      </span>
+
       <div className="sa-journey-log">
         {LOG.map((l, i) => (
           <div key={l.text} className={`sa-j-log-line${i < logCount ? " on" : ""}${l.ok ? " ok" : ""}`}>
@@ -301,7 +356,7 @@ export default function PacketJourney() {
         ))}
       </div>
 
-      <span className="sa-journey-hint">клик по плееру — повторить путь</span>
+      <span className="sa-journey-hint">клик по хопу — перемотка · клик по плееру — повтор</span>
     </div>
   );
 }

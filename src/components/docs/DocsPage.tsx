@@ -14,6 +14,7 @@ import Footer from "@/components/landing/sa/Footer";
 import Reveal from "@/components/landing/sa/Reveal";
 import Typed from "@/components/landing/sa/Typed";
 import { DocSection } from "./ui";
+import Ico from "@/components/landing/sa/Ico";
 import {
   SecStart,
   SecDevices,
@@ -278,7 +279,7 @@ export default function DocsPage() {
         <div className="sa-container">
           <nav className="sa-docs-crumbs" aria-label="Хлебные крошки">
             <Link href="/">Главная</Link>
-            <span className="material-symbols-rounded">chevron_right</span>
+            <Ico n="chevron_right" />
             <span>Документация</span>
           </nav>
           <Typed as="h1" className="sa-docs-title" text="Документация SA Labs" speed={24} />
@@ -300,7 +301,7 @@ export default function DocsPage() {
         <aside className="sa-docs-side" aria-label="Оглавление">
           <div className="sa-docs-side-sticky" ref={navRef}>
             <label className="sa-docs-search">
-              <span className="material-symbols-rounded">search</span>
+              <Ico n="search" />
               <input
                 type="search"
                 placeholder="Поиск по разделам"
@@ -321,7 +322,7 @@ export default function DocsPage() {
                   disabled={allOpen}
                   title="Развернуть все разделы"
                 >
-                  <span className="material-symbols-rounded">unfold_more</span>
+                  <Ico n="unfold_more" />
                   всё
                 </button>
                 <button
@@ -331,7 +332,7 @@ export default function DocsPage() {
                   disabled={openCount === 0}
                   title="Свернуть все разделы"
                 >
-                  <span className="material-symbols-rounded">unfold_less</span>
+                  <Ico n="unfold_less" />
                   ничего
                 </button>
               </div>
@@ -359,7 +360,7 @@ export default function DocsPage() {
           {/* мобильное оглавление */}
           <details className="sa-docs-toc-mobile">
             <summary>
-              <span className="material-symbols-rounded">list</span> Содержание · 33 раздела
+              <Ico n="list" /> Содержание · 33 раздела
             </summary>
             <nav>
               {SECTIONS.map((s) => (
@@ -409,7 +410,7 @@ export default function DocsPage() {
                   className="sa-btn sa-btn--secondary-inverse"
                 >
                   GitHub
-                  <span className="material-symbols-rounded">arrow_outward</span>
+                  <Ico n="arrow_outward" />
                 </a>
               </div>
             </section>
@@ -426,7 +427,7 @@ export default function DocsPage() {
         aria-label="Наверх"
         onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
       >
-        <span className="material-symbols-rounded">arrow_upward</span>
+        <Ico n="arrow_upward" />
       </button>
     </div>
   );

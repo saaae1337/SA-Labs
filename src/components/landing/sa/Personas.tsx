@@ -6,13 +6,14 @@
 
 import Link from "next/link";
 import Reveal from "./Reveal";
+import Ico from "./Ico";
 
 const PERSONAS = [
   {
     icon: "desktop_windows",
     role: "Сисадмин",
     tags: ["VLAN", "DHCP", "NAT"],
-    copy: "Домашняя и офисная сеть как в жизни: VLAN на доступных коммутаторах, DHCP-аренды, masquerade на gw-01 и честный «порт закрыт», когда служба не слушает.",
+    copy: "Офис как в жизни: VLAN на доступных коммутаторах, DHCP-аренды, masquerade на gw-01 и честный «порт закрыт».",
     cta: "Открыть симулятор",
     href: "/app",
   },
@@ -20,7 +21,7 @@ const PERSONAS = [
     icon: "hub",
     role: "Сетевой инженер",
     tags: ["OSPF", "STP", "ACL"],
-    copy: "OSPF: hello-пакеты, смежности, лавина LSDB и SPF-Дейкстра — с show ip ospf neighbor. STP с таймерами и ACL standard/extended на реальном потоке кадров.",
+    copy: "OSPF: hello, смежности, LSDB и SPF по-настоящему. STP с таймерами, ACL на живом потоке кадров.",
     cta: "Смотреть лаборатории",
     href: "/app",
   },
@@ -28,7 +29,7 @@ const PERSONAS = [
     icon: "co_present",
     role: "Преподаватель",
     tags: ["34 миссии", "экзамен", "автогрейдер"],
-    copy: "34 миссии в 13 лабораториях с автопроверкой конечного состояния: режим экзамена с таймером, генератор неисправностей, снимки с диффом и откатом.",
+    copy: "34 миссии с автопроверкой, режим экзамена, генератор неисправностей и снимки с откатом.",
     cta: "Методика в документации",
     href: "/documentation",
   },
@@ -37,13 +38,14 @@ const PERSONAS = [
 export default function Personas() {
   return (
     <section className="sa-personas" id="cases">
+      <div className="sa-deco sa-personas-dots" data-para="-0.06" aria-hidden="true" />
       <div className="sa-container">
         <Reveal>
           <div className="sa-personas-head">
             <h2 className="sa-h2">Построен для практиков</h2>
             <p className="sa-body muted">
-              SA Labs доверяют там, где важна правда о сети: каждый работает в своём сценарии,
-              а пакет всегда считается по-настоящему — по таблицам, TTL и таймерам.
+              Три роли — три честных сценария. Пакет всегда считается по-настоящему:
+              по таблицам, TTL и таймерам.
             </p>
           </div>
         </Reveal>
@@ -52,7 +54,7 @@ export default function Personas() {
             <Reveal key={p.role} delay={i * 90}>
               <article className="sa-persona">
                 <span className="sa-persona-ico" aria-hidden="true">
-                  <span className="material-symbols-rounded">{p.icon}</span>
+                  <Ico n={p.icon} />
                 </span>
                 <h3 className="sa-persona-role">{p.role}</h3>
                 <p className="sa-persona-copy">{p.copy}</p>
@@ -65,7 +67,7 @@ export default function Personas() {
                 </div>
                 <Link href={p.href} className="sa-persona-cta">
                   {p.cta}
-                  <span className="material-symbols-rounded">arrow_forward</span>
+                  <Ico n="arrow_forward" />
                 </Link>
               </article>
             </Reveal>

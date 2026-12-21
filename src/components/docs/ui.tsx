@@ -6,6 +6,7 @@
    T — карточка-таблица, DocSection — сворачиваемый раздел (первый уровень). */
 
 import { useState, type ReactNode } from "react";
+import Ico from "@/components/landing/sa/Ico";
 
 /* ---------- kbd ---------- */
 export const K = ({ children }: { children: ReactNode }) => <span className="kbd">{children}</span>;
@@ -48,7 +49,7 @@ export function Code({ title, children }: { title?: string; children: string }) 
         </span>
         <span className="sa-doc-code-title">{title ?? "terminal"}</span>
         <button type="button" className="sa-doc-code-copy" onClick={copy}>
-          <span className="material-symbols-rounded">{copied ? "check" : "content_copy"}</span>
+          <Ico n={copied ? "check" : "content_copy"} />
           {copied ? "Скопировано" : "Копировать"}
         </button>
       </div>
@@ -70,9 +71,7 @@ export function Note({
   const icon = kind === "ok" ? "check_circle" : kind === "warn" ? "warning" : kind === "info" ? "info" : "lightbulb";
   return (
     <div className={`sa-doc-note kind-${kind}`}>
-      <span className="sa-doc-note-ico material-symbols-rounded" aria-hidden="true">
-        {icon}
-      </span>
+      <Ico n={icon} className="sa-doc-note-ico" />
       <p>
         <b>{title}</b> {children}
       </p>
@@ -93,9 +92,7 @@ export function Fold({
   return (
     <details className="sa-doc-fold" open={open}>
       <summary>
-        <span className="chev material-symbols-rounded" aria-hidden="true">
-          chevron_right
-        </span>
+        <Ico n="chevron_right" className="chev" />
         <span className="t">{title}</span>
       </summary>
       <div className="sa-doc-fold-body">{children}</div>
@@ -161,9 +158,7 @@ export function DocSection({
         <span className="no">{no}</span>
         <span className="t">{title}</span>
         {hint && <span className="hint">{hint}</span>}
-        <span className="chev material-symbols-rounded" aria-hidden="true">
-          expand_more
-        </span>
+        <Ico n="expand_more" className="chev" />
       </summary>
       <div className="sa-doc-sec-body">{children}</div>
     </details>
