@@ -39,6 +39,12 @@ export default function TraceReport() {
     return () => window.removeEventListener("salabs-reflow", onReflow);
   }, []);
 
+  /* закрыли отчёт — забываем позицию: при повторном открытии каскад считается
+     заново относительно текущих окон, а не тех, что были в прошлый раз */
+  useEffect(() => {
+    if (!open) posRef.current = null;
+  }, [open]);
+
   if (!open) return null;
 
   // первое открытие — каскад в безопасной зоне (не поверх палитры и других окон)

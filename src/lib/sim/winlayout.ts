@@ -119,9 +119,32 @@ export function suggestWinPos(w: number, h: number): { x: number; y: number } {
   const occ = occupiedWins();
   const spot = scanFree(w, h, occ, b);
   if (spot) return spot;
-  // всё занято — плотный каскад вдоль правого нижнего края зоны
+  // свободных мест нет (канвас плотно занят) — открываем «как настоящий ОС»:
+  // поверх существующих, но в точке с МИНИМАЛЬНЫМ суммарным перекрытием,
+  // чтобы закрыть как можно меньше чужой площади и заголовков.
+  const stepX = 56, stepY = 44;
   const maxX = Math.max(b.left, b.right - w);
   const maxY = Math.max(b.top, b.bottom - h);
+  const cols = 14;
+  const rows = Math.min(26, Math.max(2, Math.ceil((maxY - b.top) / stepY) + 1));
+  const TITLE = 36; // полоса заголовка чужого окна: её прятать нельзя — ×3 к весу
+  let best: { x: number; y: number; area: number } | null = null;
+  for (let i = 0; i < cols * rows; i++) {
+    const x = Math.min(b.left + 4 + (i % cols) * stepX, maxX);
+    const y = Math.min(b.top + 4 + Math.floor(i / cols) * stepY, maxY);
+    let area = 0;
+    for (const o of occ) {
+      const ix = Math.max(0, Math.min(x + w, o.x + o.w) - Math.max(x, o.x));
+      const iy = Math.max(0, Math.min(y + h, o.y + o.h) - Math.max(y, o.y));
+      area += ix * iy;
+      const ty = Math.max(0, Math.min(y + h, o.y + Math.min(TITLE, o.h)) - Math.max(y, o.y));
+      if (ix > 0 && ty > 0) area += ix * ty * 2; // штраф за закрытый заголовок
+    }
+    // при равном перекрытии предпочитаем позицию ближе к началу каскада
+    if (!best || area < best.area - 0.5) best = { x, y, area };
+  }
+  if (best) return { x: Math.round(best.x), y: Math.round(best.y) };
+  // совсем нет вариантов (зона меньше окна) — плотный каскад у правого края
   const x = Math.max(b.left, Math.min(maxX - 12 + (occ.length % 4) * 16, maxX));
   const y = Math.max(b.top, Math.min(maxY - 10 + (occ.length % 4) * 14, maxY));
   return { x: Math.round(x), y: Math.round(y) };

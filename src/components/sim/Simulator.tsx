@@ -303,6 +303,33 @@ export default function Simulator() {
     boot();
   }, [boot]);
 
+  /* зона уведомлений не должна наезжать на кнопки «вписать/удалить» (canvas-hud):
+     кнопки живут внутри канваса, а тосты — на уровне canvas-area, и высота
+     HUD-режимов между ними варьируется. Поэтому верх стека уведомлений
+     вычисляем по фактической геометрии DOM, а не по константе. */
+  const [toastTop, setToastTop] = useState(56);
+  useEffect(() => {
+    const measure = () => {
+      const area = document.querySelector(".canvas-area");
+      const hud = area?.querySelector(".canvas-hud");
+      if (area && hud) {
+        const top = Math.round(hud.getBoundingClientRect().bottom - area.getBoundingClientRect().top + 8);
+        setToastTop((p) => (Math.abs(p - top) < 2 ? p : Math.max(20, top)));
+      } else {
+        setToastTop((p) => (p === 56 ? p : 56));
+      }
+    };
+    measure();
+    const t = window.setTimeout(measure, 220);
+    window.addEventListener("salabs-reflow", measure);
+    window.addEventListener("resize", measure);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("salabs-reflow", measure);
+      window.removeEventListener("resize", measure);
+    };
+  }, [canvasModePhys]);
+
   /* изменение размера окна: (1) плавающие окна возвращаются на экран,
      (2) на узких экранах панели сворачиваются сами — канвасу нужен воздух.
      Ручные действия пользователя не перетираем: авто-сворачивание запоминается
@@ -408,7 +435,7 @@ export default function Simulator() {
           {canvasModePhys ? <PhysicalView /> : <TopologyCanvas />}
           {/* обратная связь инструментов живёт внутри канваса и не наезжает на панели */}
           <PingResultCard />
-          <div className="toast-stack">
+          <div className="toast-stack" style={{ top: toastTop }}>
             {toasts.map((t) => (
               <div key={t.id} className={`toast toast-${t.kind}`}>{t.text}</div>
             ))}

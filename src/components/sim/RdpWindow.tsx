@@ -24,18 +24,31 @@ export default function RdpWindow() {
   const [err, setErr] = useState<string | null>(null);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  /* позиция открытия вычисляется ОДИН РАЗ (при первом рендере открытого окна):
+     на повторных рендерах suggestWinPos видел бы собственный элемент .rdp в DOM,
+     считал бы место занятым самим собой и скакал бы по экрану */
+  const openPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const target = win?.connectedTo ? nodes.find((n) => n.id === win.connectedTo) : undefined;
 
-  // при изменении размера экрана окно возвращается в пределы видимости
+  /* при изменении размера экрана окно возвращается в пределы видимости.
+     ВАЖНО: до первого открытия окна позицию не занимаем — salabs-reflow
+     срабатывает и при загрузке страницы, и позиция, вычисленная «впустую»
+     (когда других окон ещё нет), запомнилась бы и открылась поверх них. */
   useEffect(() => {
-    const onReflow = () => setPos((p) => {
-      const base = p ?? suggestWinPos(720, 500);
-      return clampWinRect(base.x, base.y, 720, 500);
-    });
+    const onReflow = () => setPos((p) => (p ? clampWinRect(p.x, p.y, 720, 500) : p));
     window.addEventListener("salabs-reflow", onReflow);
     return () => window.removeEventListener("salabs-reflow", onReflow);
   }, []);
+
+  /* закрыли окно — забываем позицию: при повторном открытии свежий каскад
+     относительно текущей раскладки, а не той, что была при прошлом сеансе */
+  useEffect(() => {
+    if (!win) {
+      openPosRef.current = null;
+      setPos(null);
+    }
+  }, [win]);
 
   useEffect(() => {
     if (!target) return;
@@ -76,7 +89,7 @@ export default function RdpWindow() {
 
   // первое открытие — каскад в безопасной зоне; ширина подгоняется под неё же
   const boxW = Math.min(720, safeWidth() - 12);
-  const p = pos || suggestWinPos(boxW, 500);
+  const p = pos || openPosRef.current || (openPosRef.current = suggestWinPos(boxW, 500));
   const geom = { left: p.x, top: p.y, width: boxW, height: 500 };
 
   const onDragStart = (e: React.PointerEvent) => {
