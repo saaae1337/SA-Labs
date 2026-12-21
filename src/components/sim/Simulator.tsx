@@ -206,12 +206,30 @@ function CommandPalette() {
   );
 }
 
-/* плавающая карточка результата быстрого ping (ПКМ → «Ping отсюда» → ЛКМ по цели) */
+/* плавающая карточка результата быстрого ping (ПКМ → «Ping отсюда» → ЛКМ по цели).
+   Карточку можно перетащить за заголовок — если она встала поверх окна устройства. */
 function PingResultCard() {
   const pingResult = useSim((s) => s.pingResult);
   const clearPingResult = useSim((s) => s.clearPingResult);
   const runPingNodes = useSim((s) => s.runPingNodes);
+  const dragRef = useRef<{ dx: number; dy: number } | null>(null);
+  const [off, setOff] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const onReflow = () => setOff((p) => p ? { x: Math.max(-innerWidth / 2 + 60, Math.min(innerWidth / 2 - 60, p.x)), y: Math.max(-innerHeight / 2 + 40, Math.min(innerHeight / 2 - 40, p.y)) } : p);
+    window.addEventListener("salabs-reflow", onReflow);
+    return () => window.removeEventListener("salabs-reflow", onReflow);
+  }, []);
   if (!pingResult) return null;
+  const onHeadDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest("button")) return;
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    const base = off || { x: 0, y: 0 };
+    dragRef.current = { dx: e.clientX - base.x, dy: e.clientY - base.y };
+  };
+  const onHeadMove = (e: React.PointerEvent) => {
+    if (!dragRef.current) return;
+    setOff({ x: e.clientX - dragRef.current.dx, y: e.clientY - dragRef.current.dy });
+  };
   const done = !pingResult.running;
   const sent = pingResult.sent ?? 0;
   const recv = pingResult.received ?? 0;
@@ -221,8 +239,18 @@ function PingResultCard() {
   const total = 4;
   const steps = Array.from({ length: total }, (_, i) => i < Math.max(sent, done ? sent : 0) ? (i < recv ? "ok" : "fail") : "wait");
   return (
-    <div className={`ping-card ${done ? (ok ? "ok" : "err") : "run"}`}>
-      <div className="ping-card-head">
+    <div
+      className={`ping-card ${done ? (ok ? "ok" : "err") : "run"}`}
+      style={off ? { transform: `translate(${off.x}px, ${off.y}px)` } : undefined}
+    >
+      <div
+        className="ping-card-head"
+        onPointerDown={onHeadDown}
+        onPointerMove={onHeadMove}
+        onPointerUp={() => { dragRef.current = null; }}
+        style={{ cursor: "grab", touchAction: "none" }}
+        title="Перетащить карточку"
+      >
         <span className="ping-card-title">Ping-инструмент</span>
         <span className="tb-spacer" />
         {done && (
@@ -265,7 +293,6 @@ export default function Simulator() {
   const boot = useSim((s) => s.boot);
   const booted = useSim((s) => s.booted);
   const toasts = useSim((s) => s.toasts);
-  const lab = useSim((s) => s.lab);
   const rightCollapsed = useSim((s) => s.rightCollapsed);
   const deviceWindows = useSim((s) => s.deviceWindows);
   const canvasModePhys = useSim((s) => s.canvasMode === "phys");
@@ -275,6 +302,46 @@ export default function Simulator() {
   useEffect(() => {
     boot();
   }, [boot]);
+
+  /* изменение размера окна: (1) плавающие окна возвращаются на экран,
+     (2) на узких экранах панели сворачиваются сами — канвасу нужен воздух.
+     Ручные действия пользователя не перетираем: авто-сворачивание запоминается
+     и отменяется при возврате к широкому экрану.
+     Reflow запускается дважды: сразу и после ре-рендера React — панели
+     монтируются асинхронно, а safeBounds читает их геометрию из DOM. */
+  useEffect(() => {
+    let raf = 0;
+    let late = 0;
+    let autoCollapsedRight = false;
+    let autoRailedSidebar = false;
+    const apply = () => {
+      const st = useSim.getState();
+      const w = window.innerWidth;
+      if (w < 1120 && !st.rightCollapsed) {
+        st.setRightCollapsed(true); autoCollapsedRight = true;
+      } else if (w >= 1120 && autoCollapsedRight && st.rightCollapsed) {
+        st.setRightCollapsed(false); autoCollapsedRight = false;
+      }
+      if (w < 940 && !st.sidebarRail) {
+        st.setSidebarRail(true); autoRailedSidebar = true;
+      } else if (w >= 940 && autoRailedSidebar && st.sidebarRail) {
+        st.setSidebarRail(false); autoRailedSidebar = false;
+      }
+      st.reflowWindows();
+    };
+    const runTwice = () => {
+      apply();
+      late = window.setTimeout(apply, 160);
+    };
+    const onResize = () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(late);
+      raf = requestAnimationFrame(runTwice);
+    };
+    runTwice();
+    window.addEventListener("resize", onResize);
+    return () => { cancelAnimationFrame(raf); clearTimeout(late); window.removeEventListener("resize", onResize); };
+  }, []);
 
   // горячие клавиши
   useEffect(() => {
@@ -339,28 +406,24 @@ export default function Simulator() {
           {!booted && <div className="boot-overlay">Инициализация DES-ядра…</div>}
           <ModeHud />
           {canvasModePhys ? <PhysicalView /> : <TopologyCanvas />}
+          {/* обратная связь инструментов живёт внутри канваса и не наезжает на панели */}
+          <PingResultCard />
+          <div className="toast-stack">
+            {toasts.map((t) => (
+              <div key={t.id} className={`toast toast-${t.kind}`}>{t.text}</div>
+            ))}
+          </div>
         </div>
         {!rightCollapsed && <RightPanel />}
       </div>
       <TerminalWindows />
       <CommandPalette />
       <ContextMenu />
-      <PingResultCard />
       {deviceWindows.map((w) => <DeviceWindow key={w.nodeId} nodeId={w.nodeId} />)}
       <TraceReport />
       <WebWindow />
       <RdpWindow />
       <LabJsonWindow />
-      <div className="toast-stack">
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast toast-${t.kind}`}>{t.text}</div>
-        ))}
-      </div>
-      {lab && (
-        <div className="sim-footer-hint">
-          открытый JSON v{lab.version} · seed {lab.simulation.seed} · детерминированная симуляция
-        </div>
-      )}
     </div>
   );
 }

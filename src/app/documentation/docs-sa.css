@@ -97,6 +97,9 @@
   flex-direction: column;
   gap: 2px;
   scrollbar-width: thin;
+  /* затухание снизу — видно, что список прокручивается, а не обрывается */
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 18px), rgba(0, 0, 0, 0.35) 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 18px), rgba(0, 0, 0, 0.35) 100%);
 }
 .sa-docs-nav a {
   display: flex;

@@ -2,8 +2,9 @@
    Полный путь пакета от источника до назначения: каждый хоп с деталями
    обработки (ARP, решение L2/L3, NAT, ACL) и вердиктом трассировки. */
 "use client";
-import React, { useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import { useSim } from "@/lib/store";
+import { suggestWinPos, clampWinRect } from "@/lib/sim/winlayout";
 
 const TYPE_RU: Record<string, string> = {
   pc: "ПК", server: "сервер", laptop: "ноутбук", phone: "телефон",
@@ -25,20 +26,32 @@ export default function TraceReport() {
   const zWin = useSim((s) => s.winZ["trace"]);
   const zTop = useSim((s) => s.winZTop);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
-  const posRef = useRef({ x: 0, y: 0 });
+  const posRef = useRef<{ x: number; y: number } | null>(null);
   const [, force] = React.useReducer((x) => x + 1, 0);
+
+  // при изменении размера экрана окно возвращается в пределы видимости
+  useEffect(() => {
+    const onReflow = () => {
+      if (posRef.current) posRef.current = clampWinRect(posRef.current.x, posRef.current.y, 430, 380);
+      force();
+    };
+    window.addEventListener("salabs-reflow", onReflow);
+    return () => window.removeEventListener("salabs-reflow", onReflow);
+  }, []);
 
   if (!open) return null;
 
+  // первое открытие — каскад в безопасной зоне (не поверх палитры и других окон)
+  const pos = posRef.current || (posRef.current = suggestWinPos(430, 380));
   const srcName = nodes.find((n) => n.id === pathFrom)?.hostname || "—";
   const onPointerDown = (e: React.PointerEvent) => {
     (e.target as Element).setPointerCapture?.(e.pointerId);
-    dragRef.current = { dx: e.clientX - posRef.current.x, dy: e.clientY - posRef.current.y };
+    dragRef.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y };
   };
   const onPointerMove = (e: React.PointerEvent) => {
     const d = dragRef.current;
     if (!d) return;
-    posRef.current = { x: Math.max(0, e.clientX - d.dx), y: Math.max(0, e.clientY - d.dy) };
+    posRef.current = clampWinRect(e.clientX - d.dx, e.clientY - d.dy, 430, 380);
     force();
   };
   const onPointerUp = () => { dragRef.current = null; };
@@ -47,7 +60,7 @@ export default function TraceReport() {
   const ipHops = hops.filter((h) => h.iface || h.via).length;
 
   return (
-    <div className={`term-win trace-win ${zWin != null && zWin === zTop ? "ontop" : ""}`} style={{ left: posRef.current.x + 40, top: posRef.current.y + 90, zIndex: zWin ?? 420 }}
+    <div className={`term-win trace-win ${zWin != null && zWin === zTop ? "ontop" : ""}`} style={{ left: pos.x, top: pos.y, zIndex: zWin ?? 420 }}
       onPointerDownCapture={() => focusWin("trace")}>
       <div className="term-win-head" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
         style={{ cursor: "grab" }} title="Перетащить">

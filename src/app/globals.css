@@ -164,6 +164,28 @@ select.input { cursor: pointer; }
   flex-wrap: nowrap;
   box-shadow: 0 1px 0 rgba(19, 24, 32, 0.04);
 }
+/* адаптив тулбара: на средних экранах прячем текст второстепенных кнопок,
+   на узких оставляем только иконки — панель не должна обрезаться */
+@media (max-width: 1420px) {
+  .toolbar { gap: 8px; padding: 0 10px; }
+  .lab-title { width: 190px; }
+  .toolbar .tb-lg-hide { display: none; }
+}
+@media (max-width: 1320px) {
+  .lab-title { width: 150px; }
+  .toolbar .tb-md-hide { display: none; }
+}
+@media (max-width: 1150px) {
+  .lab-title { width: 126px; }
+  .toolbar .btn.small { padding: 5px 8px; }
+  .toolbar .tb-group { gap: 5px; }
+  .sim-clock { padding: 3px 8px; }
+}
+@media (max-width: 1120px) {
+  .toolbar .tb-sm-hide { display: none; }
+  .toolbar .speed-btn { padding: 5px 7px; }
+  .lab-title { width: 110px; }
+}
 .logo-mini {
   display: inline-flex; align-items: center; gap: 9px;
   font-family: var(--disp); font-weight: 700; font-size: 14.5px;
@@ -298,7 +320,16 @@ select.input { cursor: pointer; }
 }
 .hud-mode:hover { color: var(--ink); background: var(--panel); border-color: var(--line-2); }
 .hud-mode.active { color: #FFFFFF; background: var(--accent); border-color: var(--accent); font-weight: 600; box-shadow: var(--sh-1); }
-.mode-hud .hud-clock { margin-left: auto; }
+.mode-hud .hud-clock {
+  margin-left: auto; min-width: 0; max-width: 40%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* узкий экран — кнопки режимов компактнее, чтобы не вылезали на панели */
+@media (max-width: 900px) {
+  .hud-mode { padding: 0 7px; font-size: 11px; min-width: 24px; }
+  .hud-modes { gap: 2px; }
+  .mode-hud { gap: 8px; padding: 6px 8px; }
+}
 
 .node-plate {
   fill: #FFFFFF; stroke: var(--line-2); stroke-width: 1;
@@ -560,6 +591,7 @@ select.input { cursor: pointer; }
   position: absolute; bottom: 14px; right: 14px;
   font-family: var(--mono); font-size: 9.5px; color: var(--ink-faint); letter-spacing: 0.05em;
   pointer-events: none; text-align: right; line-height: 1.7;
+  max-width: min(560px, 60%);
 }
 
 /* ============ Легенда сети (цвета кабелей + типы пакетов) ============ */
@@ -595,12 +627,16 @@ select.input { cursor: pointer; }
   background: var(--bg-deep); color: var(--ink-faint); z-index: 10;
   font-family: var(--mono); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase;
 }
-.canvas-hud, .canvas-zoom, .canvas-banner, .canvas-hint { z-index: 2; }
+.canvas-hud, .canvas-zoom, .canvas-hint { z-index: 2; }
+/* баннеры режимов (ping/кабель) — поверх плавающих окон: подсказка
+   инструмента и кнопка «Отмена» всегда доступны */
+.canvas-banner { z-index: 448; }
 
-/* панель построения маршрута: ниже кнопок зума (та стопка слева — 78px высотой) */
+/* панель построения маршрута: ниже кнопок зума (та стопка слева — 78px высотой);
+   снизу оставляем место легенде канваса, чтобы панели не наползали друг на друга */
 .canvas-path-panel {
   position: absolute; left: 12px; top: 86px; width: 340px; z-index: 3;
-  max-height: calc(100% - 260px); overflow-y: auto;
+  max-height: calc(100% - 330px); overflow-y: auto;
   background: rgba(255, 255, 255, 0.95); border: 1px solid var(--line-2); padding: 8px 10px;
   font-size: 12px; border-radius: var(--r); backdrop-filter: blur(8px); box-shadow: var(--sh-2);
 }
@@ -616,10 +652,12 @@ select.input { cursor: pointer; }
 .path-result.err { color: var(--err); }
 .path-hop small { color: var(--ink-faint); }
 
-/* ---------- карточка результата ping-инструмента ---------- */
+/* ---------- карточка результата ping-инструмента ----------
+   правый нижний угол канваса, над строкой горячих клавиш: не наезжает
+   на легенду слева и не попадает под свежеоткрытые окна (каскад сверху) */
 .ping-card {
-  position: fixed; bottom: 56px; left: 50%; transform: translateX(-50%); z-index: 900;
-  min-width: 320px; max-width: 460px;
+  position: absolute; right: 14px; bottom: 92px; z-index: 450;
+  min-width: 320px; max-width: min(460px, calc(100% - 28px));
   background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px;
   box-shadow: var(--sh-3); overflow: hidden;
   animation: layer-in 0.16s ease;
@@ -720,6 +758,13 @@ select.input { cursor: pointer; }
 .right-panel {
   width: 430px; min-width: 430px; border-left: 1px solid var(--line);
   background: var(--panel); display: flex; flex-direction: column; min-height: 0;
+}
+/* средние экраны: панель уже, чтобы канвасу оставалось место */
+@media (max-width: 1460px) {
+  .right-panel { width: 384px; min-width: 384px; }
+}
+@media (max-width: 1280px) {
+  .right-panel { width: 350px; min-width: 350px; }
 }
 .panel-tabs, .subtabs { display: flex; border-bottom: 1px solid var(--line); }
 .subtabs { background: var(--bg-deep); }
@@ -1169,9 +1214,17 @@ select.input { cursor: pointer; }
   background: linear-gradient(135deg, transparent 50%, var(--accent) 50% 62%, transparent 62% 74%, var(--accent) 74% 86%, transparent 86%);
 }
 
-/* ---------- тосты, палитра, подсказка ---------- */
-.toast-stack { position: fixed; top: 56px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 1200; pointer-events: none; }
-.toast-stack .toast { pointer-events: auto; }
+/* ---------- тосты, палитра, подсказка ----------
+   стек тостов — правый верхний угол канваса, под кнопками «вписать/удалить».
+   Стек ВСЕГДА держит свою площадь (min-width/height), даже пустой: раскладка
+   окон (winlayout) видит эту зону как занятую и не открывает окна под
+   уведомлениями. Сами тосты прозрачны для кликов. */
+.toast-stack {
+  position: absolute; top: 56px; right: 14px;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  z-index: 1250; pointer-events: none; width: max-content; max-width: min(420px, calc(100% - 28px));
+  min-width: 300px; min-height: 96px; justify-content: flex-start;
+}
 .toast {
   background: var(--panel); border: 1px solid var(--line-2); color: var(--ink);
   border-left: 3px solid var(--cool); padding: 8px 14px; border-radius: var(--r);
@@ -1181,10 +1234,7 @@ select.input { cursor: pointer; }
 .toast-success { border-left-color: var(--ok); }
 .toast-warning { border-left-color: var(--warn); }
 .toast-error { border-left-color: var(--err); }
-.sim-footer-hint {
-  position: fixed; bottom: 4px; left: 258px; font-size: 9px; color: var(--ink-faint);
-  font-family: var(--mono); letter-spacing: 0.06em; pointer-events: none; z-index: 1;
-}
+.canvas-hint .hint-seed { margin-top: 3px; opacity: 0.75; }
 .palette-overlay {
   position: fixed; inset: 0; background: rgba(42, 36, 24, 0.35); z-index: 1150;
   backdrop-filter: blur(2px);
@@ -2550,7 +2600,7 @@ select.input { cursor: pointer; }
 .labjson-dirty { font-size: 10.5px; color: #d9a441; }
 
 /* ================= окно JSON лаборатории ================= */
-.labjson { position: absolute; left: 50%; top: 46px; transform: translateX(-50%); width: min(760px, calc(100vw - 40px)); height: min(600px, calc(100vh - 100px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 16px 44px rgba(12, 8, 2, 0.45); }
+.labjson { position: absolute; left: 50%; top: 62px; transform: translateX(-50%); width: min(760px, calc(100vw - 40px)); height: min(600px, calc(100vh - 110px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 16px 44px rgba(12, 8, 2, 0.45); z-index: 430; }
 .labjson.ontop { border-color: var(--accent); }
 .labjson-head { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
 .labjson-select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--text); font-size: 11.5px; padding: 4px 6px; max-width: 220px; }

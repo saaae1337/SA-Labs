@@ -66,7 +66,7 @@ export default function Toolbar() {
     <header className="toolbar">
       <Link href="/" className="logo-mini">
         <span className="logo-mark">SA</span>
-        SA Labs
+        <span className="tb-sm-hide">SA Labs</span>
       </Link>
       <input
         className="lab-title"
@@ -79,7 +79,7 @@ export default function Toolbar() {
         <button className="btn small primary" onClick={saveCurrent} title="Ctrl+S — сохранить в облако браузера">Сохранить</button>
         <button className="btn small ghost" onClick={resetLab} title="Вернуть исходное состояние лаборатории">Сброс</button>
         <button className="btn small ghost" onClick={exportConfigsTxt} title="Running-config всех устройств одним файлом">
-          <IconFile /> Конфиги
+          <IconFile /> <span className="tb-lg-hide">Конфиги</span>
         </button>
       </div>
       <div className="tb-sep" />
@@ -87,7 +87,7 @@ export default function Toolbar() {
         <button className={`btn small ${paused ? "success" : "ghost"}`} onClick={togglePause} title="Пробел">
           {paused ? "▶ Пуск" : "⏸ Пауза"}
         </button>
-        <button className="btn small ghost" onClick={step} title="Шаг вперёд (200 мс)">Шаг</button>
+        <button className="btn small ghost tb-lg-hide" onClick={step} title="Шаг вперёд (200 мс)">Шаг</button>
         <div className="speed-group">
           {[1, 5, 10].map((s) => (
             <button key={s} className={`speed-btn ${speed === s ? "active" : ""}`} onClick={() => setSpeed(s)}>{s}x</button>
@@ -97,27 +97,27 @@ export default function Toolbar() {
       </div>
       <div className="tb-spacer" />
       <div className="tb-group layout-toggles">
-        <button className="btn small ghost" onClick={() => useSim.getState().openRdp("")} title="RDP-подключение к Windows-узлам (mstsc)">
+        <button className="btn small ghost tb-md-hide" onClick={() => useSim.getState().openRdp("")} title="RDP-подключение к Windows-узлам (mstsc)">
           RDP
         </button>
         <button className={`btn small ${sidebarRail ? "" : "ghost"} ${sidebarRail ? "primary" : ""}`} onClick={() => setSidebarRail(!sidebarRail)} title="Панель устройств: рельса / полная">
-          {sidebarRail ? "▸" : "◂"} Устройства
+          {sidebarRail ? "▸" : "◂"} <span className="tb-sm-hide">Устройства</span>
         </button>
         <button className={`btn small ${rightCollapsed ? "" : "ghost"} ${rightCollapsed ? "primary" : ""}`} onClick={() => setRightCollapsed(!rightCollapsed)} title="Правая панель (пакеты, таблицы, миссии)">
-          {rightCollapsed ? "◂ Пакеты" : "Пакеты ▸"}
+          {rightCollapsed ? "◂" : "▸"} <span className="tb-sm-hide">Пакеты</span>
         </button>
       </div>
       <div className="tb-sep" />
       <button className="btn small ghost" onClick={() => setPalette(true)} title="Ctrl+K — командная палитра">
-        <IconCommand /> Палитра
+        <IconCommand /> <span className="tb-lg-hide">Палитра</span>
       </button>
       <div style={{ position: "relative" }}>
         <button className="btn small ghost" onClick={() => setShowSettings((x) => !x)} title="Настройки интерфейса">
-          <IconCog /> Настройки
+          <IconCog /> <span className="tb-lg-hide">Настройки</span>
         </button>
         {showSettings && <SettingsPopover onClose={() => setShowSettings(false)} />}
       </div>
-      <Link href="/documentation" className="btn small ghost">Документация</Link>
+      <Link href="/documentation" className="btn small ghost tb-lg-hide">Документация</Link>
     </header>
   );
 }

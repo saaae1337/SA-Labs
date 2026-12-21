@@ -9,6 +9,7 @@ import { useSim, sendRaw, LinkStat } from "@/lib/store";
 import { deviceIcon, ConnectorGlyph, CableGlyph } from "./icons";
 import { TopoNodeView, TopoLinkView, SiteCfg, siteKindLabel, siteKindLevel, SITE_KINDS } from "@/lib/sim/core";
 import { CABLES, CABLE_CATEGORIES, cableById, cableShort, checkConnector, CONNECTOR_LABEL } from "@/lib/sim/hardware";
+import { dodgeTop } from "@/lib/sim/winlayout";
 
 const NODE_W = 96, NODE_H = 92;
 const PX_PER_M = 12;              // масштаб канваса: 12 px = 1 м (как в lengthFromCanvas)
@@ -181,6 +182,7 @@ export default function TopologyCanvas() {
   const pingResult = useSim((s) => s.pingResult);
   const linkStats = useSim((s) => s.linkStats);
   const pathAt = useSim((s) => s.pathAt);
+  const lab = useSim((s) => s.lab);
 
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
   const [view, setView] = useState<View>({ x: 40, y: 30, k: 1 });
@@ -192,6 +194,23 @@ export default function TopologyCanvas() {
   const dragRef = useRef<{ id: string; dx: number; dy: number } | null>(null);
   const panRef = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
   const siteDragRef = useRef<{ id: string; grabX: number; grabY: number; dx: number; dy: number } | null>(null);
+
+  /* панели режимов не должны прятаться за окнами: при входе в режим
+     считается отступ сверху, обходящий открытые окна устройств/терминалов */
+  const [panelTops, setPanelTops] = useState<{ path: number; traffic: number; geo: number; legend: number }>({
+    path: 86, traffic: 52, geo: 12, legend: 12,
+  });
+  useEffect(() => {
+    const wrap = svgRef.current?.parentElement?.getBoundingClientRect();
+    const W = wrap?.width ?? 900, H = wrap?.height ?? 600;
+    const canvasLeft = wrap?.left ?? 260;
+    setPanelTops({
+      path: dodgeTop(86, canvasLeft, canvasLeft + 364, 300, H - 220),
+      traffic: dodgeTop(52, canvasLeft + W - 350, canvasLeft + W, 280, H - 200),
+      geo: dodgeTop(12, canvasLeft + 48, canvasLeft + 330, 420, H - 160),
+      legend: dodgeTop(12, canvasLeft + 48, canvasLeft + 300, 240, H - 140),
+    });
+  }, [canvasMode]);
 
   /* гости Proxmox не рисуются на канвасе */
   const visibleNodes = nodes.filter((n) => !n.guestOf);
@@ -1417,7 +1436,7 @@ export default function TopologyCanvas() {
       )}
 
       {canvasMode === "routes" && (
-        <div className="canvas-path-panel">
+        <div className="canvas-path-panel" style={{ top: panelTops.path, maxHeight: `calc(100% - ${panelTops.path + 244}px)` }}>
           <div className="path-row">
             <span className="path-from">{pathFrom ? nodes.find((n) => n.id === pathFrom)?.hostname || "выбрано" : (nodes.find((n) => n.id === selectedNodeId)?.hostname || "клик по устройству")}</span>
             <span className="path-arrow">→</span>
@@ -1458,7 +1477,7 @@ export default function TopologyCanvas() {
       )}
       {/* панель карты сети: иерархия площадок (режим «К») */}
       {canvasMode === "geo" && (
-        <div className={`geo-panel ${geoPanelCollapsed ? "collapsed" : ""}`}>
+        <div className={`geo-panel ${geoPanelCollapsed ? "collapsed" : ""}`} style={{ top: panelTops.geo, maxHeight: `calc(100% - ${panelTops.geo + 40}px)` }}>
           <div className="geo-panel-head">
             <span className="microlabel">Карта сети</span>
             {!geoPanelCollapsed && <span className="geo-count">{sites.length} площадок · {visibleNodes.length} устройств</span>}
@@ -1512,7 +1531,7 @@ export default function TopologyCanvas() {
 
       {/* легенда физического режима */}
       {canvasMode === "phys" && (
-        <div className="phys-legend">
+        <div className="phys-legend" style={{ top: panelTops.legend }}>
           <span className="microlabel">Физика каналов</span>
           <div className="phys-legend-row"><span className="lg-sag" /> запас кабеля — провис</div>
           <div className="phys-legend-row"><span className="lg-taut" /> натянут — не хватает длины</div>
@@ -1525,7 +1544,7 @@ export default function TopologyCanvas() {
 
       {/* легенда рентгена: VLAN-домены, корневой мост, блокировки */}
       {canvasMode === "xray" && xrayData && (
-        <div className="phys-legend xray-legend">
+        <div className="phys-legend xray-legend" style={{ top: panelTops.legend }}>
           <span className="microlabel">Рентген: протоколы и домены</span>
           {[...xrayData.vlanColor.entries()].slice(0, 6).map(([v, c]) => (
             <div key={v} className="phys-legend-row"><span className="lg-swatch" style={{ background: c }} /> VLAN {v} — широковещательный домен</div>
@@ -1554,7 +1573,7 @@ export default function TopologyCanvas() {
         const totMbps = rows.reduce((s, r) => s + r.st.mbps, 0);
         const endName = (l: TopoLinkView) => `${nodes.find((n) => n.id === l.fromNode)?.hostname || "?"}:${l.fromPort} ⇄ ${nodes.find((n) => n.id === l.toNode)?.hostname || "?"}:${l.toPort}`;
         return (
-          <div className="traffic-panel">
+          <div className="traffic-panel" style={{ top: panelTops.traffic }}>
             <span className="microlabel">Трафик · окно 5 с</span>
             <div className="tp-total mono">
               Σ {fmtMbps(totMbps)} · {Math.round(totFps)} кадр/с · активных каналов {rows.length} из {links.length}
@@ -1616,6 +1635,7 @@ export default function TopologyCanvas() {
       {!linkMode && !pingMode && (
         <div className="canvas-hint">
           колесо — масштаб · перетаскивание фона — панорама · правый клик — меню · двойной клик — панель устройства · F — вписать · P — ping из выбранного · 1–6 — режимы (физика — вид «стойки и здания»)
+          {lab && <div className="hint-seed">открытый JSON v{lab.version} · seed {lab.simulation.seed} · детерминированная симуляция</div>}
         </div>
       )}
     </div>

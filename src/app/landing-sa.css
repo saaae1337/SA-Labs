@@ -1430,6 +1430,12 @@
   .sa-announce-div { display: none; }
 }
 
+@media (max-width: 560px) {
+  /* тесный экран: бейдж «Новое» убираем — тексту и кнопке нужен воздух */
+  .sa-announce { gap: 8px; padding: 8px 46px 8px 12px; }
+  .sa-announce-badge { display: none; }
+}
+
 @media (max-width: 760px) {
   .sa { font-size: 16px; }
   .sa-usecases-head { grid-template-columns: 1fr; align-items: start; }

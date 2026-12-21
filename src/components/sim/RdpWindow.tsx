@@ -6,6 +6,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { requestTables, useSim } from "@/lib/store";
 import type { NodeTables } from "@/lib/protocol";
 import WindowsDesktop from "./WindowsDesktop";
+import { suggestWinPos, clampWinRect, safeWidth } from "@/lib/sim/winlayout";
 
 type Phase = "login" | "connecting" | "session" | "error";
 
@@ -22,9 +23,19 @@ export default function RdpWindow() {
   const [phase, setPhase] = useState<Phase>("login");
   const [err, setErr] = useState<string | null>(null);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
-  const [pos, setPos] = useState({ x: 150, y: 90 });
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
 
   const target = win?.connectedTo ? nodes.find((n) => n.id === win.connectedTo) : undefined;
+
+  // при изменении размера экрана окно возвращается в пределы видимости
+  useEffect(() => {
+    const onReflow = () => setPos((p) => {
+      const base = p ?? suggestWinPos(720, 500);
+      return clampWinRect(base.x, base.y, 720, 500);
+    });
+    window.addEventListener("salabs-reflow", onReflow);
+    return () => window.removeEventListener("salabs-reflow", onReflow);
+  }, []);
 
   useEffect(() => {
     if (!target) return;
@@ -63,15 +74,18 @@ export default function RdpWindow() {
 
   if (!win) return null;
 
-  const geom = { left: pos.x, top: pos.y, width: 720, height: 500 };
+  // первое открытие — каскад в безопасной зоне; ширина подгоняется под неё же
+  const boxW = Math.min(720, safeWidth() - 12);
+  const p = pos || suggestWinPos(boxW, 500);
+  const geom = { left: p.x, top: p.y, width: boxW, height: 500 };
 
   const onDragStart = (e: React.PointerEvent) => {
     (e.target as Element).setPointerCapture?.(e.pointerId);
-    dragRef.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y };
+    dragRef.current = { dx: e.clientX - p.x, dy: e.clientY - p.y };
   };
   const onDragMove = (e: React.PointerEvent) => {
     if (!dragRef.current) return;
-    setPos({ x: Math.max(0, e.clientX - dragRef.current.dx), y: Math.max(0, e.clientY - dragRef.current.dy) });
+    setPos(clampWinRect(e.clientX - dragRef.current.dx, e.clientY - dragRef.current.dy, boxW, 500));
   };
   const onDragUp = () => { dragRef.current = null; };
 

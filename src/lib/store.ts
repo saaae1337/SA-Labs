@@ -7,6 +7,7 @@ import {
 import type { NodeTables, UiToWorker, WorkerToUi, GuestPatch } from "./protocol";
 import { terminalBus } from "./terminal-bus";
 import { ensureDemoLabs, getLab, listLabs, saveLab, uid } from "./db";
+import { suggestWinPos, clampWinRect, safeWidth, settleWindows, toastZone, type WinBox } from "./sim/winlayout";
 
 export interface MissionResult {
   id: string; title: string; allPass: boolean;
@@ -250,6 +251,8 @@ interface SimState {
   toggleTermMin(nodeId: string): void;
   toggleTermMax(nodeId: string): void;
   focusTerminal(nodeId: string): void;
+  /* пересобрать позиции всех плавающих окон под текущий размер экрана */
+  reflowWindows(): void;
 
   /* веб-интерфейсы */
   openWebUi(nodeId: string, url?: string): void;
@@ -703,8 +706,9 @@ export const useSim = create<SimState>((set, get) => {
       set((s) => {
         const geom = { ...s.termGeom };
         if (!geom[id]) {
-          const idx = s.terminals.length;
-          geom[id] = { x: 120 + (idx % 5) * 44, y: 96 + (idx % 5) * 40, w: 560, h: 320, min: false, max: false };
+          // каскад в безопасной зоне: не поверх палитры, HUD и других окон
+          const p = suggestWinPos(560, 320);
+          geom[id] = { x: p.x, y: p.y, w: 560, h: 320, min: false, max: false };
         }
         // переносим в конец списка — окно поверх остальных
         const terminals = s.terminals.includes(id) ? [...s.terminals.filter((t) => t !== id), id] : [...s.terminals, id];
@@ -721,9 +725,13 @@ export const useSim = create<SimState>((set, get) => {
     },
 
     setTermGeom(nodeId, rect) {
-      set((s) => ({
-        termGeom: { ...s.termGeom, [nodeId]: { ...(s.termGeom[nodeId] || { x: 120, y: 96, w: 560, h: 320, min: false, max: false }), ...rect } },
-      }));
+      set((s) => {
+        const base = s.termGeom[nodeId] || { x: 120, y: 96, w: 560, h: 320, min: false, max: false };
+        const next = { ...base, ...rect };
+        // окно не должно уезжать за экран так, чтобы заголовок стал недоступен
+        const c = clampWinRect(next.x, next.y, next.w, next.h);
+        return { termGeom: { ...s.termGeom, [nodeId]: { ...next, x: c.x, y: c.y } } };
+      });
     },
 
     toggleTermMin(nodeId) {
@@ -742,7 +750,8 @@ export const useSim = create<SimState>((set, get) => {
       const st = get();
       const n = st.nodes.find((x) => x.id === nodeId);
       if (!n) return;
-      set({ webWin: st.webWin ? { ...st.webWin, targetId: nodeId, url: url || st.webWin.url } : { targetId: nodeId, url: url || "", x: 170, y: 110, w: 760, h: 520 } });
+      const fresh = { targetId: nodeId, url: url || "", ...suggestWinPos(760, 520), w: Math.min(760, safeWidth() - 12), h: Math.min(520, window.innerHeight - 130) };
+      set({ webWin: st.webWin ? { ...st.webWin, targetId: nodeId, url: url || st.webWin.url } : fresh });
       get().focusWin("web");
     },
 
@@ -799,7 +808,12 @@ export const useSim = create<SimState>((set, get) => {
     },
 
     setWebWinRect(rect) {
-      set((s) => ({ webWin: s.webWin ? { ...s.webWin, ...rect } : null }));
+      set((s) => {
+        if (!s.webWin) return { webWin: null };
+        const next = { ...s.webWin, ...rect };
+        const c = clampWinRect(next.x, next.y, next.w, next.h);
+        return { webWin: { ...next, x: c.x, y: c.y } };
+      });
     },
 
     setWebWinUrl(url) {
@@ -1166,7 +1180,6 @@ export const useSim = create<SimState>((set, get) => {
 
     openDeviceWindow(nodeId, tab) {
       const st = get();
-      const idx = st.deviceWindows.length;
       const existing = st.deviceWindows.find((w) => w.nodeId === nodeId);
       const isPve = st.nodes.find((n) => n.id === nodeId)?.type === "proxmox";
       if (existing) {
@@ -1176,10 +1189,9 @@ export const useSim = create<SimState>((set, get) => {
       }
       const w: DeviceWindow = {
         nodeId,
-        x: 140 + idx * 36,
-        y: 90 + idx * 32,
-        w: isPve ? 920 : 460,
-        h: isPve ? 620 : 380,
+        ...suggestWinPos(isPve ? 920 : 460, isPve ? 620 : 380),
+        w: isPve ? Math.min(920, safeWidth() - 12) : 460,
+        h: isPve ? Math.min(620, window.innerHeight - 130) : 380,
         tab: tab || (isPve ? "proxmox" : "overview"),
         maximized: false,
       };
@@ -1192,7 +1204,14 @@ export const useSim = create<SimState>((set, get) => {
     },
 
     setDeviceWindowRect(nodeId, rect) {
-      set((s) => ({ deviceWindows: s.deviceWindows.map((w) => w.nodeId === nodeId ? { ...w, ...rect } : w) }));
+      set((s) => ({
+        deviceWindows: s.deviceWindows.map((w) => {
+          if (w.nodeId !== nodeId) return w;
+          const next = { ...w, ...rect };
+          const c = clampWinRect(next.x, next.y, next.w, next.h);
+          return { ...next, x: c.x, y: c.y };
+        }),
+      }));
     },
 
     setDeviceWindowTab(nodeId, tab) {
@@ -1206,6 +1225,46 @@ export const useSim = create<SimState>((set, get) => {
     setSidebarRail(v) {
       set({ sidebarRail: v });
       try { localStorage.setItem("salabs-layout", JSON.stringify({ sidebarRail: v, rightCollapsed: get().rightCollapsed })); } catch {}
+    },
+
+    /* размер окна браузера изменился — удерживаем все окна в пределах экрана
+       и оповещаем компоненты с локальными координатами (RDP/LabJSON/трейс) */
+    reflowWindows() {
+      set((s) => {
+        // собираем все открытые окна и «расселяем» их: без наложений друг на друга
+        const boxes: WinBox[] = [];
+        for (const w of s.deviceWindows) if (!w.maximized) boxes.push({ key: `dw:${w.nodeId}`, x: w.x, y: w.y, w: w.w, h: w.h, z: s.winZ[`dw:${w.nodeId}`] ?? 400 });
+        for (const id of s.terminals) {
+          const g = s.termGeom[id];
+          if (g && !g.max && !g.min) boxes.push({ key: `term:${id}`, x: g.x, y: g.y, w: g.w, h: g.h, z: s.winZ[`term:${id}`] ?? 400 });
+        }
+        if (s.webWin) boxes.push({ key: "web", x: s.webWin.x, y: s.webWin.y, w: s.webWin.w, h: s.webWin.h, z: s.winZ["web"] ?? 400 });
+        // зона уведомлений — тоже занятая территория (окна не должны прятаться под тостами)
+        const tz = toastZone();
+        if (tz) boxes.push(tz);
+        const settled = new Map(settleWindows(boxes).map((b) => [b.key, b]));
+        const deviceWindows = s.deviceWindows.map((w) => {
+          if (w.maximized) return w;
+          const b = settled.get(`dw:${w.nodeId}`);
+          return b ? { ...w, x: b.x, y: b.y } : w;
+        });
+        const termGeom = { ...s.termGeom };
+        for (const id of s.terminals) {
+          const g = termGeom[id];
+          const b = settled.get(`term:${id}`);
+          if (g && b && !g.max && !g.min) termGeom[id] = { ...g, x: b.x, y: b.y };
+          else if (g) {
+            const c = clampWinRect(g.x, g.y, g.w, g.h);
+            termGeom[id] = { ...g, x: c.x, y: c.y };
+          }
+        }
+        const webWin = s.webWin ? (() => {
+          const b = settled.get("web");
+          return b ? { ...s.webWin!, x: b.x, y: b.y } : s.webWin!;
+        })() : null;
+        return { termGeom, deviceWindows, webWin };
+      });
+      try { window.dispatchEvent(new Event("salabs-reflow")); } catch {}
     },
 
     setRightCollapsed(v) {
@@ -1397,7 +1456,7 @@ export const useSim = create<SimState>((set, get) => {
 
     toast(text, kind = "info") {
       const id = toastSeq++;
-      set((s) => ({ toasts: [...s.toasts, { id, text, kind }].slice(-4) }));
+      set((s) => ({ toasts: [...s.toasts, { id, text, kind }].slice(-3) }));
       setTimeout(() => {
         set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
       }, 3200);

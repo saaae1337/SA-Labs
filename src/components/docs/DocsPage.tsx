@@ -289,8 +289,7 @@ export default function DocsPage() {
           <div className="sa-docs-meta">
             <span className="sa-chip">Симулятор сетей</span>
             <span className="sa-chip">Формат лаборатории JSON v1.2</span>
-            <span className="sa-chip">33 раздела</span>
-            <span className="sa-chip sa-chip--accent">разделы сворачиваются</span>
+            <span className="sa-chip">33 раздела · сворачиваются</span>
           </div>
         </div>
       </section>
@@ -373,9 +372,8 @@ export default function DocsPage() {
           </details>
 
           <p className="sa-docs-intro">
-            Разделы свёрнуты до заголовков — разворачивайте по клику то, что нужно сейчас. Внутри разделов
-            вложенные блоки «▸» прячут подробности, команды и таблицы. Кнопки «всё / ничего» в оглавлении
-            управляют всеми разделами сразу.
+            Разделы свёрнуты до заголовков: клик разворачивает нужный, вложенные блоки «▸» прячут
+            подробности и команды. Кнопки «всё / ничего» в оглавлении управляют всеми сразу.
           </p>
 
           {SECTIONS.map((s) => {
