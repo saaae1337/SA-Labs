@@ -15,6 +15,7 @@ import Bouncers from "./Bouncers";
 import PacketJourney from "./PacketJourney";
 import Personas from "./Personas";
 import Reveal from "./Reveal";
+import usePageParallax from "./usePageParallax";
 import Footer from "./Footer";
 import { TerminalDemo, TraceDemo, MissionDemo, RackDemo } from "./MediaDemos";
 import Ico from "./Ico";
@@ -257,44 +258,8 @@ export default function Landing() {
     };
   }, []);
 
-  /* скролл-параллакс всей страницы: элементы с data-para="±0.06…0.18"
-     дрейфуют по вертикали со своей скоростью относительно центра экрана.
-     Позиции меряются один раз (без пересчёта на каждый кадр), transform
-     пишется только в rAF. Тач не отключаем — эффект безобиден и на таче. */
-  useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const els = Array.from(document.querySelectorAll<HTMLElement>(".sa [data-para]"));
-    if (!els.length) return;
-    let raf = 0;
-    let metas: { el: HTMLElement; speed: number; center: number }[] = [];
-    const apply = () => {
-      raf = 0;
-      const mid = window.scrollY + window.innerHeight / 2;
-      for (const m of metas) {
-        const d = (mid - m.center) * m.speed;
-        m.el.style.transform = `translate3d(0, ${d.toFixed(1)}px, 0)`;
-      }
-    };
-    const measure = () => {
-      for (const el of els) el.style.transform = "";
-      metas = els.map((el) => {
-        const r = el.getBoundingClientRect();
-        return { el, speed: parseFloat(el.dataset.para || "0.1"), center: r.top + window.scrollY + r.height / 2 };
-      });
-      if (!raf) raf = requestAnimationFrame(apply);
-    };
-    const kick = () => { if (!raf) raf = requestAnimationFrame(apply); };
-    measure();
-    const t = window.setTimeout(measure, 500);
-    window.addEventListener("scroll", kick, { passive: true });
-    window.addEventListener("resize", measure);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.clearTimeout(t);
-      window.removeEventListener("scroll", kick);
-      window.removeEventListener("resize", measure);
-    };
-  }, []);
+  /* скролл-параллакс секций — общий хук лендинга и документации */
+  usePageParallax();
 
   return (
     <div className="sa">

@@ -54,6 +54,8 @@ import {
   SecFaq,
   SecDev,
 } from "./sections-extra";
+import { SecArchitecture, SecRoles, SecIpv6 } from "./sections-net";
+import usePageParallax from "@/components/landing/sa/usePageParallax";
 
 /* ---------- оглавление ---------- */
 const SECTIONS = [
@@ -90,6 +92,9 @@ const SECTIONS = [
   { id: "scale", no: "31", title: "Крупные топологии", hint: "кампус и ЦОД" },
   { id: "faq", no: "32", title: "FAQ: устранение неполадок", hint: "чеклисты" },
   { id: "dev", no: "33", title: "Разработка и вклад", hint: "стек, тесты, CI" },
+  { id: "architecture", no: "34", title: "Архитектура сети", hint: "участки и домены" },
+  { id: "roles", no: "35", title: "Профессия: админ, инженер, архитектор", hint: "роли и чеклисты" },
+  { id: "ipv6", no: "36", title: "IPv6 и OSPFv3", hint: "адресация, NDP, v3-соседства" },
 ];
 
 const STORE_KEY = "sa_docs_open_v2";
@@ -128,9 +133,14 @@ const SECTION_CONTENT: Record<string, () => React.ReactNode> = {
   scale: SecScale,
   faq: SecFaq,
   dev: SecDev,
+  architecture: SecArchitecture,
+  roles: SecRoles,
+  ipv6: SecIpv6,
 };
 
 export default function DocsPage() {
+  usePageParallax();
+  const [progress, setProgress] = useState(0);
   const [active, setActive] = useState("start");
   const [filter, setFilter] = useState("");
   const [showTop, setShowTop] = useState(false);
@@ -240,9 +250,15 @@ export default function DocsPage() {
     return () => io.disconnect();
   }, []);
 
-  /* кнопка «наверх» */
+  /* кнопка «наверх» + полоса прогресса чтения */
   useEffect(() => {
-    const onScroll = () => setShowTop(window.scrollY > 900);
+    const onScroll = () => {
+      setShowTop(window.scrollY > 900);
+      const h = document.documentElement;
+      const max = h.scrollHeight - h.clientHeight;
+      setProgress(max > 0 ? Math.min(1, window.scrollY / max) : 0);
+    };
+    onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
@@ -275,7 +291,14 @@ export default function DocsPage() {
       <Header />
 
       {/* ================= HERO ================= */}
+      <span className="sa-docs-progress" aria-hidden="true">
+        <i style={{ transform: `scaleX(${progress})` }} />
+      </span>
+
       <section className="sa-docs-hero">
+        {/* параллакс-декор героя: сетка уезжает, свечение плывёт навстречу */}
+        <div className="sa-deco sa-docs-hero-grid" data-para="-0.07" aria-hidden="true" />
+        <div className="sa-deco sa-docs-hero-glow" data-para="0.12" aria-hidden="true" />
         <div className="sa-container">
           <nav className="sa-docs-crumbs" aria-label="Хлебные крошки">
             <Link href="/">Главная</Link>
@@ -290,7 +313,7 @@ export default function DocsPage() {
           <div className="sa-docs-meta">
             <span className="sa-chip">Симулятор сетей</span>
             <span className="sa-chip">Формат лаборатории JSON v1.2</span>
-            <span className="sa-chip">33 раздела · сворачиваются</span>
+            <span className="sa-chip">36 разделов · сворачиваются</span>
           </div>
         </div>
       </section>
@@ -360,7 +383,7 @@ export default function DocsPage() {
           {/* мобильное оглавление */}
           <details className="sa-docs-toc-mobile">
             <summary>
-              <Ico n="list" /> Содержание · 33 раздела
+              <Ico n="list" /> Содержание · 36 разделов
             </summary>
             <nav>
               {SECTIONS.map((s) => (

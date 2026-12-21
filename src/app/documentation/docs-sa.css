@@ -576,3 +576,43 @@
   .sa-doc-code-copy { display: none; }
   .sa-footer-mark { display: none; }
 }
+
+
+/* ============================================================
+   ПАРАЛЛАКС-ГЕРОЙ И ПРОГРЕСС ЧТЕНИЯ
+   ============================================================ */
+.sa-docs-hero { position: relative; overflow: clip; }
+.sa-docs-hero > .sa-container { position: relative; z-index: 1; }
+
+.sa-docs-hero-grid {
+  inset: -20% 0 0 0;
+  background-image:
+    linear-gradient(rgba(11, 125, 103, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(11, 125, 103, 0.055) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: linear-gradient(180deg, black 0%, transparent 92%);
+  -webkit-mask-image: linear-gradient(180deg, black 0%, transparent 92%);
+}
+.sa-docs-hero-glow {
+  inset: 10% auto auto 55%;
+  width: 560px;
+  height: 420px;
+  background: radial-gradient(closest-side, rgba(83, 199, 174, 0.13), transparent 72%);
+}
+
+/* полоса прогресса чтения — фиксированная, поверх шапки */
+.sa-docs-progress {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 3px;
+  z-index: 70;
+  pointer-events: none;
+  background: transparent;
+}
+.sa-docs-progress i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--sa-accent, #0b7d67), rgba(124, 226, 167, 0.95));
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
