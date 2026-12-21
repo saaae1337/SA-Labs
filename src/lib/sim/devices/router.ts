@@ -4,12 +4,14 @@ import {
   Frame, IcmpPacket, NodeCfg, inSubnet, ip2n, maskFromPrefix, networkOf, wildcardMatch,
   PORT_DHCP_CLIENT, PORT_DHCP_SERVER, NAT_TIMEOUT_ICMP_MS, NAT_TIMEOUT_TCP_MS, NAT_TIMEOUT_UDP_MS,
   DhcpMsg, AclRule, OSPF, OSPF3, eui64LinkLocal, networkOf6, inSubnet6, isMulticast6, norm6,
+  vrrpVirtualMac, VrrpGroupCfg,
 } from "../core";
 import { IosPingDevice, Port, mkPort } from "./base";
 import { handleIosLine, iosComplete, iosHelp } from "../cli/ios";
 import { DhcpClient, DhcpLease, poolForNetwork, leaseFromPool, existingLease, serverReply, poolPrefix, poolNetwork, ipInPoolNet, poolInRange, LeaseEntry } from "./dhcp";
 import { OspfProcess } from "../protocols/ospf";
 import { Ospf3Process, OspfRoute6 } from "../protocols/ospf3";
+import { VrrpManager } from "../protocols/vrrp";
 
 export interface RouteEntry {
   net: string;
@@ -76,6 +78,12 @@ export class Router extends IosPingDevice {
     return this._ospf3;
   }
 
+  private _vrrp?: VrrpManager;
+  get vrrp(): VrrpManager {
+    if (!this._vrrp) this._vrrp = new VrrpManager(this.makeVrrpApi());
+    return this._vrrp;
+  }
+
   applyLabConfig(cfg: NodeCfg): void {
     this.routes = [];
     this.routes6 = [];
@@ -119,7 +127,13 @@ export class Router extends IosPingDevice {
     }
     this.acls.clear();
     for (const [num, rules] of Object.entries(cfg.acls || {})) {
-      this.acls.set(parseInt(num, 10), rules.map((r) => ({ ...r })));
+      // нормализация «any» из JSON-лаб: CLI хранит 0.0.0.0/255.255.255.255
+      const norm = (v: string, def: string) => (v.trim().toLowerCase() === "any" ? def : v);
+      this.acls.set(parseInt(num, 10), rules.map((r) => ({
+        ...r,
+        src: norm(r.src, "0.0.0.0"), srcWc: norm(r.srcWc, "255.255.255.255"),
+        dst: norm(r.dst, "0.0.0.0"), dstWc: norm(r.dstWc, "255.255.255.255"),
+      })));
     }
     this.natStatic = (cfg.natStatic || []).map((x) => ({ ...x }));
     this.natOverload = cfg.natOverload ? { ...cfg.natOverload } : null;
@@ -154,6 +168,12 @@ export class Router extends IosPingDevice {
       this.ctx.scheduleLocal(100, this.id, () => this.ospf3.syncNow(), `ospf3-boot:${this.id}`);
     } else {
       this.recomputeConnected6();
+    }
+    // VRRP из сохранённой конфигурации: группы резервного шлюза
+    this.vrrp.stopAll();
+    if (cfg.vrrp?.length) {
+      for (const g of cfg.vrrp) this.vrrp.setGroup({ ...g });
+      this.ctx.scheduleLocal(100, this.id, () => this.vrrp.syncNow(), `vrrp-boot:${this.id}`);
     }
   }
 
@@ -210,6 +230,37 @@ export class Router extends IosPingDevice {
     };
   }
 
+  /* ---------------- VRRP ---------------- */
+
+  private makeVrrpApi() {
+    return {
+      id: this.id,
+      hostname: this.cfg.hostname,
+      now: () => this.ctx.now(),
+      log: (sev: "info" | "warning" | "success", text: string) => this.ctx.log(sev, text, this.id),
+      schedule: (delay: number, fn: () => void, key?: string) => this.ctx.scheduleLocal(delay, this.id, fn, key),
+      remove: (key: string) => this.ctx.removeLocal(key),
+      send: (frame: Frame, iface: string) => this.ctx.sendFrame(this.id, iface, frame),
+      ifaceIp: (iface: string) => (this.ports.get(iface) as any)?.ip || "",
+      ifaceReady: (iface: string) => {
+        const p = this.ports.get(iface);
+        return !!p && p.adminUp && p.operUp && !!this.powered;
+      },
+    };
+  }
+
+  /** сохранить текущее состояние VRRP в cfg (для running/startup/export) */
+  syncVrrpCfg(): void {
+    if (!this.vrrp.active) { delete this.cfg.vrrp; return; }
+    this.cfg.vrrp = this.vrrp.cfgOut();
+  }
+
+  /** группа VRRP на порту, чей VIP равен ip, и только если мы мастер */
+  private vrrpMasterFor(p: Port, ip: string) {
+    const g = this.vrrp.groupForVip(p.name, ip);
+    return g && this.vrrp.isMaster(g) ? g : null;
+  }
+
   linkMsg(p: Port, up: boolean): string | null {
     return `%LINK-3-UPDOWN: Interface ${p.name}, changed state to ${up ? "up" : "down"}`;
   }
@@ -238,6 +289,7 @@ export class Router extends IosPingDevice {
     this.recomputeConnected();
     this.ospf.syncNow();
     this.ospf3.syncNow();
+    this.vrrp.syncNow();
   }
 
   /** хук подклассов (MikroTik: default route от DHCP-клиента) */
@@ -584,16 +636,19 @@ export class Router extends IosPingDevice {
 
   /* ---------------- ICMP ---------------- */
 
-  /** proxy-ARP для статических NAT-адресов: роутер отвечает за опубликованные хосты */
+  /** proxy-ARP для статических NAT-адресов: роутер отвечает за опубликованные хосты.
+      Также мастер VRRP отвечает на ARP-запросы к виртуальному IP — с виртуальным MAC. */
   protected handleArp(frame: Frame, inPort: Port): void {
     super.handleArp(frame, inPort);
     const a = frame.arp!;
     if (a.op === "request" && a.targetIp) {
       const st = this.natStatic.find((s) => s.global === a.targetIp);
-      if (st && inPort.operUp) {
+      const g = this.vrrpMasterFor(inPort, a.targetIp);
+      if ((st || g) && inPort.operUp) {
+        const repMac = g ? this.vrrp.vMacOf(g) : inPort.mac;
         const rep: Frame = {
-          srcMac: inPort.mac, dstMac: a.senderMac, ethType: "arp", bytes: 42,
-          arp: { op: "reply", senderIp: a.targetIp, senderMac: inPort.mac, targetIp: a.senderIp, targetMac: a.senderMac },
+          srcMac: repMac, dstMac: a.senderMac, ethType: "arp", bytes: 42,
+          arp: { op: "reply", senderIp: a.targetIp, senderMac: repMac, targetIp: a.senderIp, targetMac: a.senderMac },
         };
         this.ctx.scheduleLocal(0.3, this.id, () => { if (inPort.operUp) this.ctx.sendFrame(this.id, inPort.name, rep); });
       }
@@ -819,6 +874,12 @@ export class Router extends IosPingDevice {
       return;
     }
 
+    // VRRP: multicast-advertisements группы резервного шлюза
+    if (ip.proto === "vrrp" && ip.vrrp) {
+      this.vrrp.onPacket(ip.vrrp, inPortName, ip.srcIp);
+      return;
+    }
+
     // DHCP-клиент роутера (WAN)
     if (ip.udp && ip.udp.dstPort === PORT_DHCP_CLIENT && ip.udp.dhcp) {
       for (const [ifName, client] of this.dhcpClients.entries()) {
@@ -860,6 +921,16 @@ export class Router extends IosPingDevice {
       } else if (ip.icmp?.type === "time-exceeded") {
         this.onTraceTimeExceeded(ip.srcIp);
       }
+      return;
+    }
+
+    // VIP группы VRRP: мастер локально завершает ICMP echo (как реальный роутер)
+    const vg = !translated ? this.vrrpMasterFor(p, ip.dstIp) : null;
+    if (vg && ip.icmp?.type === "echo") {
+      const vip = ip.dstIp;
+      this.ctx.scheduleLocal(0.6, this.id, () => {
+        if (p.operUp) this.sendIcmp(p.name, ip.srcIp, { type: "echo-reply", id: ip.icmp!.id, seq: ip.icmp!.seq, size: ip.icmp!.size }, 255, vip);
+      });
       return;
     }
 

@@ -231,6 +231,7 @@ export interface NodeCfg {
   ospf?: OspfCfg;                           // роутер / switch-l3
   ip6Routing?: boolean;                     // роутер: ipv6 unicast-routing
   ospf3?: { pid: number; routerId?: string }; // роутер: процесс OSPFv3
+  vrrp?: VrrpGroupCfg[];                    // роутер / switch-l3: группы резервного шлюза
   ipRouting?: boolean;                      // switch-l3: маршрутизация между SVI
   wlan?: WlanCfg;                           // точка доступа Wi-Fi
   isp?: { records?: Record<string, string> };  // облако провайдера: DNS-записи
@@ -275,6 +276,7 @@ export type MissionCheck =
   | { type: "vlan-access"; node: string; iface: string; vlan: number; desc: string }
   | { type: "vlan-trunk-allows"; node: string; iface: string; vlans: number[]; desc: string }
   | { type: "ospf-neighbor-count"; node: string; min: number; desc: string }
+  | { type: "vrrp-state"; node: string; vip?: string; group?: number; state: "master" | "backup"; desc: string }
   | { type: "ip-routing-enabled"; node: string; desc: string }
   | { type: "dhcp-lease"; node: string; desc: string; prefix?: number; subnet?: string }
   | { type: "dns-resolves"; node: string; name: string; expect?: string; desc: string }
@@ -322,12 +324,41 @@ export interface LabDoc {
 /* ---------- Пакеты ---------- */
 
 export type EthType = "arp" | "ipv4" | "ipv6" | "stp" | "lldp";
-export type IpProto = "icmp" | "udp" | "tcp" | "ospf";
+export type IpProto = "icmp" | "udp" | "tcp" | "ospf" | "vrrp";
 
 /* ---------- LLDP (IEEE 802.1AB) — обнаружение соседей ---------- */
 
 export const macLldp = "0180.C200.000E";   // multicast-адрес LLDP-кадров (802.1AB)
 export const LLDP = { txInterval: 30_000, ttl: 120_000, holdMultiplier: 4 };
+
+/* ---------- VRRP (RFC 3768, упрощённо) — резервирование шлюза ---------- */
+
+export const VRRP = {
+  advIp: "224.0.0.18",            // multicast-адрес VRRP-пакетов
+  advMac: "0100.5E00.0012",       // 01:00:5e:00:00:12
+  ttl: 255,
+};
+
+/** виртуальный MAC группы: 0000.5e:00:01:<VRID> (RFC 3768 §7.3) */
+export const vrrpVirtualMac = (group: number): string =>
+  `0000.5E00.01${group.toString(16).toUpperCase().padStart(2, "0")}`;
+
+export interface VrrpPacket {
+  kind: "adv";
+  group: number;                  // VRID
+  vip: string;                    // виртуальный IP группы
+  priority: number;               // приоритет отправителя
+  intervalSec: number;            // интервал advertisements отправителя
+}
+
+export interface VrrpGroupCfg {
+  group: number;                  // VRID 1..255
+  iface: string;
+  vip: string;
+  priority: number;               // 1..254, дефолт 100
+  preempt: boolean;               // дефолт true (как в IOS)
+  advSec?: number;                // интервал advertisements, сек (дефолт 1)
+}
 
 export interface LldpPayload {
   chassisId: string;      // MAC управления или hostname
@@ -455,6 +486,7 @@ export interface Ipv4Packet {
   udp?: UdpPacket;
   tcp?: TcpPacket;
   ospf?: OspfPacket;
+  vrrp?: VrrpPacket;
 }
 
 export interface Frame {

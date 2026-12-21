@@ -18,7 +18,7 @@ const MENUS: Record<string, { label: string; items: { title: string; desc: strin
       { title: "Симулятор", desc: "Полноценный стенд в браузере: сборка, настройка, трассировка пакетов", href: "/app" },
       { title: "Физическая топология", desc: "Города → здания → стойки 42U → передние панели и порты", href: "/app" },
       { title: "Живой CLI", desc: "Cisco IOS 15.x, MikroTik RouterOS 7, Linux iproute2, Windows, Proxmox VE", href: "/documentation" },
-      { title: "Лаборатории", desc: "34 миссии в 13 лабораториях с автопроверкой и экзаменом", href: "/documentation" },
+      { title: "Лаборатории", desc: "44 миссии в 15 лабораториях с автопроверкой и экзаменом", href: "/documentation" },
     ],
   },
   cases: {

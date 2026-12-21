@@ -55,6 +55,7 @@ import {
   SecDev,
 } from "./sections-extra";
 import { SecArchitecture, SecRoles, SecIpv6 } from "./sections-net";
+import { SecVrrp, SecRedundancy, SecSecurity } from "./sections-ha";
 import usePageParallax from "@/components/landing/sa/usePageParallax";
 
 /* ---------- оглавление ---------- */
@@ -95,6 +96,9 @@ const SECTIONS = [
   { id: "architecture", no: "34", title: "Архитектура сети", hint: "участки и домены" },
   { id: "roles", no: "35", title: "Профессия: админ, инженер, архитектор", hint: "роли и чеклисты" },
   { id: "ipv6", no: "36", title: "IPv6 и OSPFv3", hint: "адресация, NDP, v3-соседства" },
+  { id: "vrrp", no: "37", title: "VRRP: резервный шлюз", hint: "выборы, failover, preempt" },
+  { id: "redundancy", no: "38", title: "Отказоустойчивость", hint: "SPOF, floating static, STP+VRRP+OSPF" },
+  { id: "security", no: "39", title: "Безопасность: зоны и харденинг", hint: "матрица потоков, DMZ, SSH" },
 ];
 
 const STORE_KEY = "sa_docs_open_v2";
@@ -136,6 +140,9 @@ const SECTION_CONTENT: Record<string, () => React.ReactNode> = {
   architecture: SecArchitecture,
   roles: SecRoles,
   ipv6: SecIpv6,
+  vrrp: SecVrrp,
+  redundancy: SecRedundancy,
+  security: SecSecurity,
 };
 
 export default function DocsPage() {

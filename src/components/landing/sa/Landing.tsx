@@ -126,8 +126,8 @@ function LogoContextMenu() {
 /* ---------- данные секций ---------- */
 
 const HERO_STATS = [
-  { v: "268", l: "автотестов DES-ядра" },
-  { v: "34", l: "миссии в 13 лабораториях" },
+  { v: "292", l: "автотестов DES-ядра" },
+  { v: "44", l: "миссии в 15 лабораториях" },
   { v: "19", l: "типов кабелей и разъёмов" },
   { v: "7", l: "CLI-диалектов устройств" },
 ];
@@ -154,7 +154,7 @@ const FEATURES = [
   {
     id: "labs",
     title: "Лаборатории с автопроверкой",
-    desc: "34 миссии в 13 лабораториях: автогрейдер по конечному состоянию, экзамен с таймером, снимки с диффом и откатом.",
+    desc: "44 миссии в 15 лабораториях: автогрейдер по конечному состоянию, экзамен с таймером, снимки с диффом и откатом.",
     media: "mission",
   },
 ];
@@ -192,7 +192,7 @@ const RELEASES = [
     tag: "Инфраструктура",
     date: "v0.1713",
     title: "CI и ядро под наблюдением",
-    desc: "GitHub Actions: typecheck → 268 проверок DES-ядра → production-build на каждый push.",
+    desc: "GitHub Actions: typecheck → 292 проверки DES-ядра → production-build на каждый push.",
     icon: "hub",
   },
 ];
@@ -356,6 +356,8 @@ export default function Landing() {
 
       {/* ================= AGENT-FIRST (волна иконок) ================= */}
       <section className="sa-agentfirst">
+        {/* параллакс-декор: мягкое свечение под волной иконок */}
+        <div className="sa-deco sa-agentfirst-glow" data-para="0.1" aria-hidden="true" />
         <Bouncers />
         <div className="sa-container">
           <Typed
@@ -556,7 +558,7 @@ export default function Landing() {
 
       {/* ================= DOWNLOAD (тёмная секция с частицами) ================= */}
       <section className="sa-download">
-        <div className="sa-download-bg">
+        <div className="sa-download-bg" data-para="-0.08">
           <ParticleField
             dark
             density={220}

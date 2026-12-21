@@ -783,7 +783,196 @@ export const LAB_OSPF: LabDoc = {
   ],
 };
 
-/* ---------- Лаборатория 8: VLAN + L3-коммутатор ---------- */
+/* ---------- Лаборатория 8: VRRP — резервный шлюз ---------- */
+
+export const LAB_VRRP: LabDoc = {
+  version: "1.1",
+  meta: {
+    id: "lab-vrrp",
+    title: "Резервный шлюз: VRRP",
+    author: "SA Labs",
+    description:
+      "Два роутера делят виртуальный шлюз 192.168.40.254 (VRRP-группа 10). Настройте группу на обоих, сделайте R-V1 мастером (priority 120), убедитесь, что ПК ходит в интернет через виртуальный IP, затем выключите R-V1 и посмотрите, как R-V2 перехватывает роль без смены шлюза на ПК.",
+    difficulty: "intermediate",
+    tags: ["vrrp", "fhrp", "ha", "cisco", "ccna"],
+    examMinutes: 14,
+  },
+  simulation: { seed: 4242, timeScale: 1 },
+  nodes: [
+    {
+      id: "pc-v", type: "pc", os: "linux", label: "PC-V",
+      position: { x: 110, y: 210 },
+      config: {
+        hostname: "pc-v",
+        interfaces: [{ name: "eth0", ip: "192.168.40.10", prefix: 24, gateway: "192.168.40.254", mac: "AA.BB.CC.00.40.10", up: true }],
+      },
+    },
+    {
+      id: "sw-v", type: "switch-l2", os: "cisco-ios-15", label: "SW-V",
+      position: { x: 330, y: 210 },
+      config: { hostname: "SW-V", vlans: [{ id: 1, name: "default" }], interfaces: [] },
+    },
+    {
+      id: "r-v1", type: "router", os: "cisco-ios-15", label: "R-V1 (мастер)",
+      position: { x: 560, y: 130 },
+      config: {
+        hostname: "R-V1",
+        interfaces: [
+          { name: "Gi0/0", ip: "192.168.40.1", prefix: 24, up: true, nat: "inside" },
+          { name: "Gi0/1", ip: "203.0.113.17", prefix: 24, up: true, nat: "outside" },
+        ],
+        routes: [{ dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "203.0.113.1", distance: 1 }],
+        acls: { 1: [{ action: "permit", proto: "ip", src: "192.168.40.0", srcWc: "0.0.0.255", dst: "any", dstWc: "any" }] },
+        natOverload: { acl: 1, outsideIf: "Gi0/1", insideIf: "Gi0/0" },
+      },
+    },
+    {
+      id: "r-v2", type: "router", os: "cisco-ios-15", label: "R-V2 (резерв)",
+      position: { x: 560, y: 300 },
+      config: {
+        hostname: "R-V2",
+        interfaces: [
+          { name: "Gi0/0", ip: "192.168.40.2", prefix: 24, up: true, nat: "inside" },
+          { name: "Gi0/1", ip: "203.0.113.18", prefix: 24, up: true, nat: "outside" },
+        ],
+        routes: [{ dest: "0.0.0.0", mask: "0.0.0.0", nextHop: "203.0.113.1", distance: 1 }],
+        acls: { 1: [{ action: "permit", proto: "ip", src: "192.168.40.0", srcWc: "0.0.0.255", dst: "any", dstWc: "any" }] },
+        natOverload: { acl: 1, outsideIf: "Gi0/1", insideIf: "Gi0/0" },
+      },
+    },
+    {
+      id: "sw-isp", type: "switch-l2", os: "cisco-ios-15", label: "SW-ISP",
+      position: { x: 760, y: 210 },
+      config: { hostname: "SW-ISP", vlans: [{ id: 1, name: "default" }], interfaces: [] },
+    },
+    {
+      id: "r-isp", type: "router", os: "cisco-ios-15", label: "R-ISP (провайдер)",
+      position: { x: 900, y: 210 },
+      config: {
+        hostname: "R-ISP",
+        interfaces: [
+          { name: "Gi0/0", ip: "203.0.113.1", prefix: 24, up: true },
+          { name: "Gi0/1", ip: "8.8.8.1", prefix: 24, up: true },
+        ],
+        routes: [],
+      },
+    },
+    {
+      id: "web-v", type: "server", os: "linux-debian", label: "WEB 8.8.8.8",
+      position: { x: 1120, y: 210 },
+      config: {
+        hostname: "web-v",
+        interfaces: [{ name: "eth0", ip: "8.8.8.8", prefix: 24, gateway: "8.8.8.1", mac: "AA.BB.CC.08.08.08", up: true }],
+        services: {
+          sshd: { running: true },
+          nginx: { running: true, index: "<!doctype html>\n<html>\n  <head><title>8.8.8.8</title></head>\n  <body>\n    <h1>dns.google</h1>\n    <p>Публичный узел лаборатории VRRP: страница отдаётся через резервный шлюз.</p>\n  </body>\n</html>" },
+        },
+      },
+    },
+  ],
+  links: [
+    { id: "gv1", from: "pc-v:eth0", to: "sw-v:Gi0/1", type: "copper", length: 5 },
+    { id: "gv2", from: "sw-v:Gi0/2", to: "r-v1:Gi0/0", type: "copper", length: 3 },
+    { id: "gv3", from: "sw-v:Gi0/3", to: "r-v2:Gi0/0", type: "copper", length: 3 },
+    { id: "gv4", from: "r-v1:Gi0/1", to: "sw-isp:Gi0/1", type: "fiber", length: 400 },
+    { id: "gv5", from: "r-v2:Gi0/1", to: "sw-isp:Gi0/2", type: "fiber", length: 400 },
+    { id: "gv6", from: "sw-isp:Gi0/3", to: "r-isp:Gi0/0", type: "fiber", length: 40 },
+    { id: "gv7", from: "r-isp:Gi0/1", to: "web-v:eth0", type: "fiber", length: 800 },
+  ],
+  missions: [
+    {
+      id: "vm1",
+      title: "Шаг 1. VRRP-группа на обоих роутерах",
+      description:
+        "На R-V1 и R-V2 (Gi0/0) настройте VRRP-группу 10 с виртуальным IP 192.168.40.254: vrrp 10 ip 192.168.40.254. Дождитесь выборов: приоритеты пока равны (100), мастером станет роутер с бо́льшим физическим IP — R-V2 (192.168.40.2).",
+      difficulty: "intermediate",
+      checks: [
+        { type: "vrrp-state", node: "r-v1", vip: "192.168.40.254", state: "master", desc: "R-V1 — мастер группы 10 (после шага 2)" },
+        { type: "vrrp-state", node: "r-v2", vip: "192.168.40.254", state: "backup", desc: "R-V2 — backup группы 10" },
+      ],
+      hints: [
+        "enable → conf t → interface Gi0/0 → vrrp 10 ip 192.168.40.254.",
+        "VIP должен быть в подсети интерфейса, но не равен его физическому адресу.",
+        "Состояние смотрите через show vrrp (или show vrrp brief).",
+        "Выборы занимают ~3 секунды виртуального времени — ускорьте часы кнопкой 5x.",
+      ],
+      solution: "на обоих: conf t → interface Gi0/0 → vrrp 10 ip 192.168.40.254 → end",
+    },
+    {
+      id: "vm2",
+      title: "Шаг 2. Управляемый выбор: приоритет 120 на R-V1",
+      description:
+        "Сделайте R-V1 мастером: vrrp 10 priority 120 на R-V1 (диапазон 1–254, дефолт 100; больше — сильнее). Preemption включён по умолчанию, поэтому R-V1 вытеснит R-V2 без перезагрузок. Проверьте ping 192.168.40.254 с PC-V — VIP должен отвечать.",
+      difficulty: "intermediate",
+      checks: [
+        { type: "vrrp-state", node: "r-v1", vip: "192.168.40.254", state: "master", desc: "R-V1 — мастер (priority 120)" },
+        { type: "vrrp-state", node: "r-v2", vip: "192.168.40.254", state: "backup", desc: "R-V2 отошёл в backup" },
+        { type: "ping", from: "pc-v", to: "192.168.40.254", desc: "Виртуальный IP отвечает на ping с PC-V" },
+      ],
+      hints: [
+        "interface Gi0/0 → vrrp 10 priority 120.",
+        "В show vrrp видны приоритет и виртуальный MAC 0000.5E00.010A.",
+        "ARP-кэш ПК: ip neigh show — VIP резолвится в виртуальный MAC, а не в MAC роутера.",
+      ],
+      solution: "на R-V1: conf t → interface Gi0/0 → vrrp 10 priority 120 → end → write memory",
+    },
+    {
+      id: "vm3",
+      title: "Шаг 3. Сквозной трафик через виртуальный шлюз",
+      description:
+        "PC-V шлюзом имеет 192.168.40.254 (уже задано). Добейтесь успешного curl http://8.8.8.8 с PC-V: пакет должен уйти через мастера VRRP (R-V1), его маршрут по умолчанию и канал провайдера.",
+      difficulty: "intermediate",
+      checks: [
+        { type: "ping", from: "pc-v", to: "8.8.8.8", desc: "PC-V → 8.8.8.8: сквозной ping через VRRP-мастера" },
+        { type: "http-ok", from: "pc-v", host: "8.8.8.8", desc: "curl http://8.8.8.8 возвращает HTTP 200" },
+      ],
+      hints: [
+        "Проверьте ip route show на PC-V: default via 192.168.40.254.",
+        "На R-V1 должен быть маршрут по умолчанию (уже настроен: show ip route, код S).",
+        "В режиме «Пакеты» видно, как кадр на виртуальный MAC приходит к мастеру.",
+      ],
+      solution: "ping -c 4 8.8.8.8 и curl http://8.8.8.8 (с PC-V)",
+    },
+    {
+      id: "vm4",
+      title: "Шаг 4. Отказ мастера: непрерывность сервиса",
+      description:
+        "Главный эффект VRRP: выключите питание R-V1 (ПКМ → «Выключить питание»). За ~3 секунды R-V2 (backup) перехватывает VIP: шлёт advertisement с виртуальным MAC, коммутатор переучивает адрес, трафик ПК не меняет шлюз. Для проверки отказа перед выключением R-V1 выполните на нём write memory — иначе после возврата питания конфигурация VRRP пропадёт.",
+      difficulty: "advanced",
+      checks: [
+        { type: "vrrp-state", node: "r-v2", vip: "192.168.40.254", state: "master", desc: "После отказа R-V1: R-V2 — мастер группы 10" },
+        { type: "ping", from: "pc-v", to: "8.8.8.8", desc: "Трафик ПК идёт через нового мастера" },
+      ],
+      hints: [
+        "Журнал (лог событий) покажет %VRRP-5-STATECHANGE: ... Backup -> Master.",
+        "Пока master-down-таймер не истёк (3×интервал + skew), backup молчит — это нормально.",
+        "Запустите длинный ping -c 20 8.8.8.8 с PC-V и выключите R-V1 прямо во время него: потери ограничатся парой пакетов.",
+        "Перед выключением сделайте write memory на R-V1 — проверка возврата в шаге 5 требует сохранённого конфига.",
+      ],
+      solution: "R-V1: write memory → ПКМ → выключить питание → наблюдать failover в журнале",
+    },
+    {
+      id: "vm5",
+      title: "Шаг 5. Возврат мастера: preemption",
+      description:
+        "Включите питание R-V1 (ПКМ → «Включить питание», затем в CLI: enable). Сохранённая конфигурация загрузится из startup-config, priority 120 и включённый preemption вернут R-V1 роль мастера — R-V2 отойдёт в backup. Это конечное состояние отказоустойчивой сети: шлюз всегда жив.",
+      difficulty: "advanced",
+      checks: [
+        { type: "vrrp-state", node: "r-v1", vip: "192.168.40.254", state: "master", desc: "R-V1 снова мастер (preemption по priority 120)" },
+        { type: "vrrp-state", node: "r-v2", vip: "192.168.40.254", state: "backup", desc: "R-V2 отошёл в backup" },
+      ],
+      hints: [
+        "ПКМ по R-V1 → «Включить питание»; в терминале сначала enable — после загрузки CLI снова в user-mode.",
+        "show vrrp на R-V1: State is Master через ~3–4 секунды виртуального времени.",
+        "Если роль не вернулась — проверьте priority (vrrp 10 priority 120) и что preempt включён.",
+        "Финальная проверка: ping 8.8.8.8 с PC-V — шлюз один и тот же, путь уже через R-V1.",
+      ],
+      solution: "ПКМ R-V1 → включить питание → enable → show vrrp → R-V2 отошёл в backup",
+    },
+  ],
+};
+
+/* ---------- Лаборатория 9: VLAN + L3-коммутатор ---------- */
 
 export const LAB_VLAN_L3: LabDoc = {
   version: "1.2",
@@ -3198,4 +3387,4 @@ function tidyCityLab(lab: LabDoc): LabDoc {
 
 export const LAB_CITY: LabDoc = tidyCityLab(LAB_CITY_RAW);
 
-export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE, LAB_WIFI_OFFICE, LAB_CAM_PI, LAB_PROVIDER_MAP, LAB_CITY];
+export const DEMO_LABS: LabDoc[] = [LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL, LAB_OSPF, LAB_VRRP, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE, LAB_WIFI_OFFICE, LAB_CAM_PI, LAB_PROVIDER_MAP, LAB_CITY];

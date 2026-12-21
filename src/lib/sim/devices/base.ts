@@ -153,6 +153,7 @@ export abstract class SimDevice {
     if (on) {
       // загрузка: конфигурация из сохранённой (как в жизни — после reboot)
       this.applyStartup();
+      this.recalcOper();   // поднять operUp по живым линкам — иначе после power-on не заработают ARP/OSPF/VRRP
       this.ctx.log("success", `${this.cfg.hostname}: питание включено, загрузка завершена`, this.id);
     } else {
       for (const p of this.ports.values()) {

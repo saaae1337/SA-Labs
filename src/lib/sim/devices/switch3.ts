@@ -8,6 +8,7 @@ import { Port, mkPort } from "./base";
 import { SwitchL2 } from "./switch";
 import { handleIosLine, iosComplete, iosHelp, normalizeSviName } from "../cli/ios";
 import { OspfProcess } from "../protocols/ospf";
+import { VrrpManager } from "../protocols/vrrp";
 
 export interface L3Route {
   net: string;
@@ -26,6 +27,12 @@ export class SwitchL3 extends SwitchL2 {
   get ospf(): OspfProcess {
     if (!this._ospf) this._ospf = new OspfProcess(this.makeOspfApi());
     return this._ospf;
+  }
+
+  private _vrrp?: VrrpManager;
+  get vrrp(): VrrpManager {
+    if (!this._vrrp) this._vrrp = new VrrpManager(this.makeVrrpApi());
+    return this._vrrp;
   }
 
   applyLabConfig(cfg: NodeCfg): void {
@@ -60,6 +67,12 @@ export class SwitchL3 extends SwitchL2 {
       for (const n of cfg.ospf.networks || []) this.ospf.addNetwork(n.net, n.prefix, n.area);
       for (const p of cfg.ospf.passive || []) this.ospf.setPassive(p, true);
       this.ctx.scheduleLocal(100, this.id, () => this.ospf.syncNow(), `ospf-boot:${this.id}`);
+    }
+    // VRRP из сохранённой конфигурации: группы на SVI
+    this.vrrp.stopAll();
+    if (cfg.vrrp?.length) {
+      for (const g of cfg.vrrp) this.vrrp.setGroup({ ...g });
+      this.ctx.scheduleLocal(100, this.id, () => this.vrrp.syncNow(), `vrrp-boot:${this.id}`);
     }
     this.recomputeConnected();
   }
@@ -180,6 +193,7 @@ export class SwitchL3 extends SwitchL2 {
   onIfOperChange(_p: Port): void {
     this.recomputeConnected();
     this.ospf.syncNow();
+    this.vrrp.syncNow();
   }
 
   /* ---------------- маршрутизация ---------------- */
@@ -219,6 +233,11 @@ export class SwitchL3 extends SwitchL2 {
     };
   }
 
+  syncVrrpCfg(): void {
+    if (!this.vrrp.active) { delete this.cfg.vrrp; return; }
+    this.cfg.vrrp = this.vrrp.cfgOut();
+  }
+
   lookup(dstIp: string): L3Route | undefined {
     let best: L3Route | undefined;
     for (const r of this.routes) {
@@ -233,6 +252,31 @@ export class SwitchL3 extends SwitchL2 {
   }
 
   /* ---------------- OSPF API ---------------- */
+
+  private makeVrrpApi() {
+    return {
+      id: this.id,
+      hostname: this.cfg.hostname,
+      now: () => this.ctx.now(),
+      log: (sev: "info" | "warning" | "success", text: string) => this.ctx.log(sev, text, this.id),
+      schedule: (delay: number, fn: () => void, key?: string) => this.ctx.scheduleLocal(delay, this.id, fn, key),
+      remove: (key: string) => this.ctx.removeLocal(key),
+      send: (frame: Frame, iface: string) => {
+        // SVI → multicast в VLAN через физические порты; иначе напрямую
+        if (iface.startsWith("Vl")) {
+          const vlan = parseInt(iface.slice(2), 10);
+          for (const p of this.vlanPorts(vlan)) this.l3Egress(p.name, vlan, frame);
+          return;
+        }
+        this.ctx.sendFrame(this.id, iface, frame);
+      },
+      ifaceIp: (iface: string) => (this.ports.get(iface) as any)?.ip || "",
+      ifaceReady: (iface: string) => {
+        const p = this.ports.get(iface);
+        return !!p && p.adminUp && p.operUp && !!this.powered;
+      },
+    };
+  }
 
   private makeOspfApi() {
     return {
@@ -278,6 +322,14 @@ export class SwitchL3 extends SwitchL2 {
       return;
     }
 
+    // VRRP: multicast-advertisements, SVI входящего VLAN
+    if (frame.ethType === "ipv4" && frame.ip?.proto === "vrrp" && frame.ip.vrrp) {
+      const vlanIn = p.mode === "trunk" ? (frame.vlan || 1) : (p.vlan ?? 1);
+      const svi = this.sviForVlan(vlanIn);
+      if (svi) this.vrrp.onPacket(frame.ip.vrrp, svi.name, frame.ip.srcIp);
+      return;
+    }
+
     // ARP: запросы к SVI отвечаем сами, остальное — L2
     if (frame.ethType === "arp" && frame.arp) {
       const a = frame.arp;
@@ -286,6 +338,22 @@ export class SwitchL3 extends SwitchL2 {
           const svi = this.sviByIp(a.targetIp);
           if (svi && svi.adminUp) {
             this.handleSviArp(frame, inPortName, svi);
+            return;
+          }
+          // VRRP: запрос к VIP — отвечает только мастер, и только виртуальным MAC
+          const vlanIn = p.mode === "trunk" ? (frame.vlan || 1) : (p.vlan ?? 1);
+          const sviIn = this.sviForVlan(vlanIn);
+          const vg = sviIn && sviIn.adminUp ? this.vrrp.groupForVip(sviIn.name, a.targetIp) : null;
+          if (vg && this.vrrp.isMaster(vg)) {
+            if (a.senderIp && a.senderIp !== "0.0.0.0") this.arpStore(a.senderIp, a.senderMac, inPortName);
+            const vMac = this.vrrp.vMacOf(vg);
+            const rep: Frame = {
+              srcMac: vMac, dstMac: a.senderMac, ethType: "arp", bytes: 42,
+              arp: { op: "reply", senderIp: a.targetIp, senderMac: vMac, targetIp: a.senderIp, targetMac: a.senderMac },
+            };
+            this.ctx.scheduleLocal(0.3, this.id, () => {
+              if (this.ports.get(inPortName)?.operUp) this.ctx.sendFrame(this.id, inPortName, rep);
+            });
             return;
           }
         }
@@ -310,6 +378,19 @@ export class SwitchL3 extends SwitchL2 {
       }
       if (svi && (svi as any).ip && frame.dstMac === svi.mac) {
         this.l3Process(frame, inPortName, svi);
+        return;
+      }
+      // VRRP: кадр на виртуальный MAC — принимает только мастер группы
+      const vgs = svi && (svi as any).ip ? this.vrrp.groupForVip(svi.name, frame.ip.dstIp) : null;
+      if (vgs && this.vrrp.isMaster(vgs) && this.vrrp.vMacOf(vgs) === frame.dstMac && frame.ip.icmp?.type === "echo") {
+        const sviIn = svi!;
+        const vip = frame.ip.dstIp;
+        const id = frame.ip.icmp.id, seq = frame.ip.icmp.seq, size = frame.ip.icmp.size;
+        this.ctx.scheduleLocal(0.6, this.id, () => {
+          if (sviIn.adminUp && sviIn.operUp) {
+            this.sendIcmpFromSvi(sviIn, frame.ip!.srcIp, { type: "echo-reply", id, seq, size }, 255, vip);
+          }
+        });
         return;
       }
     }
@@ -480,7 +561,7 @@ export class SwitchL3 extends SwitchL2 {
     this.l3Send(sviOut, nextHop, fwd);
   }
 
-  private sendIcmpFromSvi(sviSrc: Port, dstIp: string, icmp: IcmpPacket, ttl = 255): void {
+  private sendIcmpFromSvi(sviSrc: Port, dstIp: string, icmp: IcmpPacket, ttl = 255, srcOverride?: string): void {
     if (!sviSrc.adminUp || !(sviSrc as any).ip) return;
     const r = this.lookup(dstIp);
     if (!r?.iface) return;
@@ -493,7 +574,7 @@ export class SwitchL3 extends SwitchL2 {
     const frame: Frame = {
       srcMac: sviOut.mac, dstMac: "FFFF.FFFF.FFFF", ethType: "ipv4",
       bytes: 14 + 20 + (icmp.size || 56),
-      ip: { srcIp: (sviSrc as any).ip, dstIp, ttl, proto: "icmp", icmp },
+      ip: { srcIp: srcOverride || (sviSrc as any).ip, dstIp, ttl, proto: "icmp", icmp },
     };
     (frame as any)._dstVlan = this.vlanOfSvi(sviOut);
     this.l3Send(sviOut, nextHop, frame);

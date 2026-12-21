@@ -441,10 +441,10 @@ export function SecDev() {
 cd SA-Labs && npm install
 npm run dev          # http://localhost:3000
 npm run typecheck    # tsc --noEmit
-npm run test:sim     # 268 интеграционных проверок DES-ядра
+npm run test:sim     # 292 интеграционных проверок DES-ядра
 npm run build        # production-сборка`}</Code>
         <p>
-          CI (GitHub Actions) на каждый push и PR: <b>typecheck → 268 интеграционных проверок ядра →
+          CI (GitHub Actions) на каждый push и PR: <b>typecheck → 292 интеграционных проверок ядра →
           production-build</b>. Зелёный CI — обязательное условие для merge: ядро не должно терять
           воспроизводимость между версиями.
         </p>

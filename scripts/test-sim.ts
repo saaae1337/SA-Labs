@@ -8,7 +8,7 @@ import { LAB_OSPF, LAB_VLAN_L3, LAB_DC_SPINE_LEAF, LAB_PROXMOX_OFFICE, LAB_WIFI_
 import {
   LAB_HOME, LAB_STATIC, LAB_TROUBLE, LAB_DHCP_DNS, LAB_NAT, LAB_ACL,
 } from "../src/lib/sim/labs";
-import { deepClone } from "../src/lib/sim/core";
+import { deepClone, vrrpVirtualMac, type LabDoc } from "../src/lib/sim/core";
 
 let passed = 0, failed = 0;
 function ok(cond: boolean, name: string, extra = "") {
@@ -1252,6 +1252,103 @@ console.log("=== Тест N+1: IPv6 и OSPFv3 (адресация, NDP, сосе
   e.fastForward(30000);
   const trOut = collectOutput(e);
   ok(trOut.includes("2001:db8:20::23") || tr.length > 0, "traceroute6: стартовал по IPv6-цели");
+}
+
+/* ================= Тест VRRP: резервирование шлюза ================= */
+console.log("=== Тест: VRRP (резервный шлюз, failover, preemption) ===");
+{
+  const lab: LabDoc = {
+    version: "1.1",
+    meta: { id: "lab-vrrp-test", title: "VRRP test" },
+    simulation: { seed: 4242 },
+    nodes: [
+      {
+        id: "pc-vrrp", type: "pc", os: "linux", label: "PC-VRRP",
+        position: { x: 100, y: 150 },
+        config: {
+          hostname: "pc-vrrp",
+          interfaces: [{ name: "eth0", ip: "192.168.50.10", prefix: 24, gateway: "192.168.50.254", mac: "AA.BB.CC.00.5E.01", up: true }],
+        },
+      },
+      {
+        id: "sw-vrrp", type: "switch-l2", os: "cisco-ios-15", label: "SW-VRRP",
+        position: { x: 320, y: 150 },
+        config: { hostname: "SW-VRRP", vlans: [{ id: 1, name: "default" }], interfaces: [] },
+      },
+      {
+        id: "r-vrrp-1", type: "router", os: "cisco-ios-15", label: "R-VRRP-1",
+        position: { x: 540, y: 120 },
+        config: {
+          hostname: "R-VRRP-1",
+          interfaces: [{ name: "Gi0/0", ip: "192.168.50.1", prefix: 24, up: true }],
+        },
+      },
+      {
+        id: "r-vrrp-2", type: "router", os: "cisco-ios-15", label: "R-VRRP-2",
+        position: { x: 540, y: 220 },
+        config: {
+          hostname: "R-VRRP-2",
+          interfaces: [{ name: "Gi0/0", ip: "192.168.50.2", prefix: 24, up: true }],
+        },
+      },
+    ],
+    links: [
+      { id: "lv1", from: "pc-vrrp:eth0", to: "sw-vrrp:Gi0/1", type: "copper", length: 5 },
+      { id: "lv2", from: "sw-vrrp:Gi0/2", to: "r-vrrp-1:Gi0/0", type: "copper", length: 3 },
+      { id: "lv3", from: "sw-vrrp:Gi0/3", to: "r-vrrp-2:Gi0/0", type: "copper", length: 3 },
+    ],
+  };
+  const e = new Engine(deepClone(lab));
+  const pc = e.nodes.get("pc-vrrp") as Host;
+  const r1 = e.nodes.get("r-vrrp-1") as Router;
+  const r2 = e.nodes.get("r-vrrp-2") as Router;
+
+  for (const [dev, pri] of [[r1, 120], [r2, 100]] as [Router, number][]) {
+    dev.cliExec("enable");
+    dev.cliExec("configure terminal");
+    dev.cliExec("interface Gi0/0");
+    dev.cliExec("vrrp 10 ip 192.168.50.254");
+    dev.cliExec(`vrrp 10 priority ${pri}`);
+    dev.cliExec("end");
+    dev.cliExec("write memory");   // иначе после reload/power-on конфиг честно теряется
+  }
+  e.fastForward(6000);
+
+  const v1 = r1.cliExec("show vrrp").join("\n");
+  ok(v1.includes("State is Master"), "выборы: r1 (priority 120) — Master");
+  ok(v1.includes("192.168.50.254"), "show vrrp: виртуальный IP");
+  ok(v1.includes(vrrpVirtualMac(10)), "show vrrp: виртуальный MAC 0000.5E00.010A");
+  const v2 = r2.cliExec("show vrrp brief").join("\n");
+  ok(v2.includes("Backup") && v2.includes("192.168.50.1"), "r2 — Backup, знает мастера 192.168.50.1");
+
+  const p0 = pingViaCli(e, "pc-vrrp", "192.168.50.254");
+  ok(p0.includes("2 received"), "ping VIP с ПК — отвечает мастер");
+
+  // failover: «сгорает» r1 → r2 перехватывает VIP
+  r1.setPower(false);
+  e.fastForward(9000);
+  const v2b = r2.cliExec("show vrrp").join("\n");
+  ok(v2b.includes("State is Master"), "failover: r2 стал Master после смерти r1");
+  const p1 = pingViaCli(e, "pc-vrrp", "192.168.50.254");
+  ok(p1.includes("2 received"), "ping VIP после failover — 0% потерь");
+
+  // preemption: r1 возвращается и забирает роль
+  r1.setPower(true);          // после перезагрузки CLI снова в user mode — как в реальном IOS
+  r1.cliExec("enable");
+  e.fastForward(9000);
+  const v1b = r1.cliExec("show vrrp").join("\n");
+  ok(v1b.includes("State is Master"), "preemption: r1 вернул роль мастера");
+  const v2c = r2.cliExec("show vrrp").join("\n");
+  ok(v2c.includes("State is Backup"), "r2 отошёл в Backup после preemption");
+
+  // running-config и reload
+  const run = r1.cliExec("show running-config").join("\n");
+  ok(run.includes("vrrp 10 ip 192.168.50.254") && run.includes("vrrp 10 priority 120"), "running-config: строки vrrp сохранены");
+  r1.cliExec("write memory");
+  r1.cliExec("reload");
+  e.fastForward(7000);
+  const v1c = r1.cliExec("show vrrp").join("\n");
+  ok(v1c.includes("192.168.50.254") && v1c.includes("Master"), "reload: VRRP-конфигурация переживает перезагрузку и выборы повторяются");
 }
 
 console.log(`\nИтог: ${passed} OK, ${failed} FAIL`);

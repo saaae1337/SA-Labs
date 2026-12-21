@@ -1,10 +1,11 @@
 /* SA Labs — Cisco IOS CLI: дерево команд, префиксное сопоставление (IOS-стиль),
    Tab-автодополнение, контекстная справка «?», ошибки вида % Invalid input.
    v1: + DHCP-пулы, ACL, NAT/PAT, traceroute. */
-import { deepClone, isValidIp, isValidIp6, isValidMask, isValidWildcard, AclRule, ip2n, maskFromPrefix, n2ip, networkOf, prefixFromWildcard, splitIp6, norm6, fmt6 } from "../core";
+import { deepClone, isValidIp, isValidIp6, isValidMask, isValidWildcard, AclRule, ip2n, maskFromPrefix, n2ip, networkOf, prefixFromWildcard, splitIp6, norm6, fmt6, inSubnet, vrrpVirtualMac } from "../core";
 import type { Ospf3Process } from "../protocols/ospf3";
 import { Port } from "../devices/base";
 import type { OspfProcess } from "../protocols/ospf";
+import type { VrrpManager } from "../protocols/vrrp";
 
 export interface IosDev {
   id: string;
@@ -23,8 +24,10 @@ export interface IosDev {
   dhcpLeases?: Map<string, { ip: string; mac: string; hostname?: string; expires: number }>;
   ospf?: OspfProcess;
   ospf3?: Ospf3Process;
+  vrrp?: VrrpManager;
   syncOspfCfg?(): void;
   syncOspf3Cfg?(): void;
+  syncVrrpCfg?(): void;
   recomputeConnected6?(): void;
   ospfAvailable?(): boolean;
   setAdminUp(name: string, up: boolean): void;
@@ -284,6 +287,9 @@ const CMD: CmdDef[] = [
   { words: "show ip ospf", modes: ["priv", "user"], kinds: ["router", "switch-l3", "cloud"], help: "Состояние OSPF-процесса", exec: execShowOspf },
   { words: "show ip ospf neighbor", modes: ["priv", "user"], kinds: ["router", "switch-l3", "cloud"], help: "Соседи OSPF и их состояния", exec: execShowOspfNeighbor },
   { words: "show ip ospf interface [<word>]", modes: ["priv", "user"], kinds: ["router", "switch-l3", "cloud"], help: "OSPF на интерфейсах (brief)", exec: execShowOspfIfaces },
+  { words: "show vrrp", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "Состояние VRRP-групп (master/backup, VIP, приоритеты)", exec: execShowVrrp },
+  { words: "show vrrp brief", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "VRRP-группы одной таблицей", exec: execShowVrrp },
+  { words: "show vrrp interface <sif>", modes: ["priv", "user"], kinds: ["router", "switch-l3"], help: "VRRP на выбранном интерфейсе", exec: execShowVrrp },
   { words: "show ip ospf database", modes: ["priv", "user"], kinds: ["router", "switch-l3", "cloud"], help: "LSDB: база данных Router-LSA", exec: execShowOspfDb },
   { words: "show ip protocols", modes: ["priv", "user"], kinds: ["router", "switch-l3", "cloud"], help: "Активные протоколы маршрутизации", exec: execShowIpProtocols },
   { words: "show ip nat translations", modes: ["priv", "user"], kinds: ["router", "cloud"], help: "Таблица трансляций NAT", exec: execShowNat },
@@ -525,6 +531,11 @@ const CMD: CmdDef[] = [
       d.syncNatAcl?.();
       return [];
     } },
+  { words: "vrrp <num> ip <ip>", modes: ["if"], kinds: ["router", "switch-l3"], help: "Группа VRRP и виртуальный IP шлюза (VRID 1-255)", exec: execVrrpIp },
+  { words: "no vrrp <num> ip", modes: ["if"], kinds: ["router", "switch-l3"], help: "Удалить VRRP-группу с интерфейса", exec: execNoVrrpIp },
+  { words: "vrrp <num> priority <num2>", modes: ["if"], kinds: ["router", "switch-l3"], help: "Приоритет группы 1-254 (100 по умолчанию; больше — сильнее)", exec: execVrrpPriority },
+  { words: "vrrp <num> preempt", modes: ["if"], kinds: ["router", "switch-l3"], help: "Вернуть роль мастера при восстановлении (по умолчанию включён)", exec: (d, a) => execVrrpPreempt(d, a, true) },
+  { words: "no vrrp <num> preempt", modes: ["if"], kinds: ["router", "switch-l3"], help: "Запретить preemption — мастер остаётся backup до нового сбоя", exec: (d, a) => execVrrpPreempt(d, a, false) },
 
   /* ---- interface config: коммутатор ---- */
   { words: "switchport mode access|trunk", modes: ["if"], kinds: ["switch-l2", "switch-l3", "ap"], help: "Режим порта", exec: (d, a) => {
@@ -875,6 +886,102 @@ function execNoOspfPassive(d: IosDev, a: Record<string, string>): string[] {
   if (!o.setPassive(canon, false)) return ["% Interface not passive"];
   d.syncOspfCfg?.();
   return [];
+}
+
+/* ================= VRRP ================= */
+
+function vrrpOf(d: IosDev): VrrpManager | null {
+  if (d.type !== "router" && d.type !== "switch-l3") return null;
+  return d.vrrp || null;
+}
+
+function execVrrpIp(d: IosDev, a: Record<string, string>): string[] {
+  const v = vrrpOf(d);
+  if (!v) return ["% VRRP недоступен на этом устройстве"];
+  const g = parseInt(a.num, 10);
+  if (!(g >= 1 && g <= 255)) return ["% Group range is 1-255"];
+  if (!isValidIp(a.ip)) return ["% Invalid input: ожидался IP-адрес"];
+  const ifSel = d.cli.ifSel!;
+  const p = d.ports.get(ifSel);
+  if (!p) return ["% Invalid interface"];
+  const ip = (p as any).ip, prefix = (p as any).prefix ?? 24;
+  if (!ip) return ["% Назначьте интерфейсу IPv4-адрес до настройки VRRP"];
+  if (a.ip === ip) return ["% VIP совпадает с физическим адресом интерфейса — выберите другой адрес подсети"];
+  if (!inSubnet(a.ip, ip, prefix)) return [`% VIP ${a.ip} не входит в подсеть интерфейса ${ip}/${prefix}`];
+  const cur = v.getCfg(ifSel, g);
+  v.setGroup({ group: g, iface: ifSel, vip: a.ip, priority: cur?.priority ?? 100, preempt: cur?.preempt ?? true, advSec: cur?.advSec ?? 1 });
+  d.syncVrrpCfg?.();
+  return [`% VRRP группа ${g} на ${fullIfName(ifSel)}: VIP ${a.ip} — выборы мастера идут`];
+}
+
+function execNoVrrpIp(d: IosDev, a: Record<string, string>): string[] {
+  const v = vrrpOf(d);
+  if (!v) return ["% VRRP недоступен на этом устройстве"];
+  const g = parseInt(a.num, 10);
+  if (!(g >= 1 && g <= 255)) return ["% Group range is 1-255"];
+  if (!v.removeGroup(d.cli.ifSel!, g)) return [`% VRRP group ${g} not configured on ${d.cli.ifSel!}`];
+  d.syncVrrpCfg?.();
+  return [`% VRRP группа ${g} удалена`];
+}
+
+function execVrrpPriority(d: IosDev, a: Record<string, string>): string[] {
+  const v = vrrpOf(d);
+  if (!v) return ["% VRRP недоступен на этом устройстве"];
+  const g = parseInt(a.num, 10);
+  const pri = parseInt(a.num2, 10);
+  if (!(g >= 1 && g <= 255)) return ["% Group range is 1-255"];
+  if (!(pri >= 1 && pri <= 254)) return ["% Priority range is 1-254 (100 — по умолчанию)"];
+  const cur = v.getCfg(d.cli.ifSel!, g);
+  if (!cur) return [`% VRRP group ${g} not configured — сначала "vrrp ${g} ip <vip>"`];
+  v.setGroup({ ...cur, priority: pri });
+  d.syncVrrpCfg?.();
+  return [`% Приоритет группы ${g} изменён на ${pri} — выборы пересчитаны`];
+}
+
+function execVrrpPreempt(d: IosDev, a: Record<string, string>, on: boolean): string[] {
+  const v = vrrpOf(d);
+  if (!v) return ["% VRRP недоступен на этом устройстве"];
+  const g = parseInt(a.num, 10);
+  if (!(g >= 1 && g <= 255)) return ["% Group range is 1-255"];
+  const cur = v.getCfg(d.cli.ifSel!, g);
+  if (!cur) return [`% VRRP group ${g} not configured — сначала "vrrp ${g} ip <vip>"`];
+  v.setGroup({ ...cur, preempt: on });
+  d.syncVrrpCfg?.();
+  return [`% Preemption группы ${g}: ${on ? "enabled" : "disabled"}`];
+}
+
+function execShowVrrp(d: IosDev, a: Record<string, string>): string[] {
+  const v = vrrpOf(d);
+  if (!v) return ["% VRRP недоступен на этом устройстве"];
+  const rows = v.rows();
+  const selTok = a.sif || a.word || "";
+  const sel = selTok && selTok !== "brief" ? normalizeIfName(selTok) || normalizeSviName(selTok) : null;
+  if (selTok && selTok !== "brief" && !sel) return ["% Invalid interface"];
+  const shown = rows.filter((r) => !sel || r.iface === sel);
+  if (!shown.length) return ["% VRRP не настроен (interface → vrrp <group> ip <vip>)"];
+  const brief = a.word === "brief" || !!(selTok && selTok === "brief");
+  if (brief) {
+    const out = ["Interface          Grp Pri  Pre  State     Master addr      VIP"];
+    for (const r of shown) {
+      out.push(
+        `${fullIfName(r.iface).padEnd(18)} ${String(r.group).padEnd(3)} ${String(r.priority).padEnd(4)} ${r.preempt ? "on " : "off"} ${r.state.padEnd(9)} ${(r.masterIp || "?").padEnd(16)} ${r.vip}`,
+      );
+    }
+    return out;
+  }
+  const out: string[] = [];
+  for (const r of shown) {
+    out.push(`${fullIfName(r.iface)} - Group ${r.group}`);
+    out.push(`  State is ${r.state === "master" ? "Master" : r.state === "backup" ? "Backup" : "Init"}`);
+    out.push(`  Virtual IP address is ${r.vip}`);
+    out.push(`  Virtual MAC address is ${vrrpVirtualMac(r.group)}`);
+    out.push(`  Advertisement interval is ${r.intervalSec} sec`);
+    out.push(`  Priority is ${r.priority}${r.priority === 100 ? " (default 100)" : ""}`);
+    out.push(`  Preemption ${r.preempt ? "enabled" : "disabled"}`);
+    if (r.state === "backup" && r.masterIp) out.push(`  Master Router is ${r.masterIp}, priority is unknown`);
+    out.push("");
+  }
+  return out;
 }
 
 function execShowOspf(d: IosDev): string[] {
@@ -1302,6 +1409,12 @@ function execShowRun(d: IosDev): string[] {
       if (ip6) out.push(` ipv6 address ${ip6}/${pref6 ?? 64}`);
       const o6 = (p as any).ospf6;
       if (ip6 && o6) out.push(` ipv6 ospf ${o6.pid} area ${o6.area}`);
+      // VRRP-группы на интерфейсе
+      for (const g of (d.cfg.vrrp || []).filter((x: any) => x.iface === p.name)) {
+        out.push(` vrrp ${g.group} ip ${g.vip}`);
+        if (g.priority !== 100) out.push(` vrrp ${g.group} priority ${g.priority}`);
+        if (!g.preempt) out.push(` no vrrp ${g.group} preempt`);
+      }
       if (!p.adminUp) out.push(" shutdown");
     } else {
       if (p.mode === "trunk") {

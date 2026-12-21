@@ -90,7 +90,7 @@ export default function Bouncers() {
   }, []);
 
   return (
-    <ul className="sa-bouncers" ref={listRef} aria-hidden="true">
+    <ul className="sa-bouncers" ref={listRef} aria-hidden="true" data-para="-0.05">
       {ICONS.map((icon) => (
         <li key={icon} className="sa-bouncer">
           <Ico n={icon} />

@@ -1865,6 +1865,19 @@ export class Engine {
         const full = [...o.neighbors.values()].filter((n) => n.state === "full").length;
         return { pass: full >= c.min, detail: `${dev.hostname}: соседей FULL ${full} из требуемых ${c.min}` };
       }
+      case "vrrp-state": {
+        const dev = this.nodes.get(c.node!);
+        if (!dev) return { pass: false, detail: "Устройство не найдено" };
+        const v = (dev as any).vrrp as { active: boolean; rows(): { iface: string; group: number; vip: string; state: string }[] } | undefined;
+        if (!v?.active) return { pass: false, detail: `${dev.hostname}: VRRP не настроен` };
+        const rows = v.rows().filter((r) => (!c.vip || r.vip === c.vip) && (!c.group || r.group === c.group));
+        if (!rows.length) return { pass: false, detail: `${dev.hostname}: VRRP-группа с VIP ${c.vip ?? "(любой)"} не найдена` };
+        const pass = rows.some((r) => r.state === c.state);
+        return {
+          pass,
+          detail: `${dev.hostname}: ${rows.map((r) => `Grp ${r.group} (${r.vip}) → ${r.state}`).join(", ")}, ожидалось «${c.state}»`,
+        };
+      }
       case "ip-routing-enabled": {
         const dev = this.nodes.get(c.node!);
         if (!dev) return { pass: false, detail: "Устройство не найдено" };
